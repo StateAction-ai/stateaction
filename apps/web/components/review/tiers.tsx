@@ -176,7 +176,7 @@ export function Tiers({
               {h} {model.handCounts[h].toLocaleString()}
             </span>
           ))}
-          <span>Segments by hand presence</span>
+          <span>Hands named in captions</span>
         </span>
         <span className="flex-1" />
         <div className="flex gap-1.5">

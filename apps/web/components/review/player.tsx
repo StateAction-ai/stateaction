@@ -71,6 +71,8 @@ export function Player({
             data-testid="review-video"
             className="h-full w-full bg-black object-contain"
             playsInline
+            // The public demo plays silently.
+            muted={embedded}
             preload="metadata"
             onLoadedMetadata={playback.onLoadedMetadata}
             onError={playback.onVideoError}

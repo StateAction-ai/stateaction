@@ -10,7 +10,7 @@ import styles from "./_research/research.module.css";
 export const metadata = {
   title: "Egocentric data for robot learning | StateAction.ai",
   description:
-    "Open-source Android capture and processing with free setup and hosting. Request a free sample collection for your robotics research.",
+    "Open-source Android capture and processing for egocentric video, with free setup and hosting for researchers. Request a free sample for your study.",
 };
 
 const repository = "https://github.com/StateAction-ai/stateaction";
@@ -43,11 +43,11 @@ export default function HomePage() {
               >
                 <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
               </svg>
-              Open-source stack
+              GitHub
             </a>
             <SectionLink targetId="pipeline">Pipeline</SectionLink>
-            <SectionLink targetId="collectors">Join collectors</SectionLink>
-            <SectionLink targetId="collection">Data collection</SectionLink>
+            <SectionLink targetId="collectors">Record for us</SectionLink>
+            <SectionLink targetId="collection">Request data</SectionLink>
             <Link href="/login">Sign in</Link>
           </nav>
         </div>
@@ -60,13 +60,13 @@ export default function HomePage() {
               <h1>Open-source egocentric data pipeline</h1>
               <div>
                 <p className={styles.lead}>
-                  Use the included Android app or adapt the pipeline to your own
-                  capture devices. Review action segments, captions, and
-                  estimated hand pose in the browser.
+                  Run the pipeline yourself or have us collect the data. Review
+                  action segments, captions, and estimated hand pose in the
+                  browser.
                 </p>
                 <div className={styles.actions}>
                   <SectionLink className={styles.primary} targetId="stack">
-                    Try the open-source pipeline
+                    Use the pipeline
                   </SectionLink>
                   <SectionLink
                     className={styles.secondary}
@@ -93,14 +93,21 @@ export default function HomePage() {
             <Braces aria-hidden="true" size={29} />
             <h2>Use the open-source stack</h2>
             <p>
-              Adapt the Apache-2.0 Android app, processing pipeline, and web
-              review console to your lab. Every processing stage is
-              customizable. We can help set up and tailor the stack at no
-              charge.
+              The Android app, processing pipeline, and web review console are
+              Apache-2.0. Segmentation and captioning use NVIDIA FLORA, which
+              has a non-commercial research license.
             </p>
             <p className={styles.cost}>
-              We cover hosting and infrastructure. Provide a Modal access token
-              during setup and pay only for your own Modal usage.
+              Free for researchers: we help you set it up and pay for hosting
+              and infrastructure. GPU jobs run on your Modal account, so give us
+              an access token during setup and pay only for your own usage. In
+              our benchmark, segmentation and captioning used about $0.58 of GPU
+              time per hour of video at Modal list prices. Model loading, CPU,
+              and hand pose are extra.
+            </p>
+            <p className={styles.cost}>
+              Commercial pipelines will run on our own models, trained from
+              scratch, and will be charged per hour of uploaded video.
             </p>
             <div className={styles.cardActions}>
               <a href={repository}>View source on GitHub</a>
@@ -109,15 +116,14 @@ export default function HomePage() {
           </article>
           <article id="collection" className={styles.offer}>
             <Clapperboard aria-hidden="true" size={29} />
-            <h2>Have us collect it</h2>
+            <h2>Have us collect the data</h2>
             <p>
-              Tell us the tasks, environments, and outputs you need. We’ll scope
-              a free sample collection around your study so you can evaluate the
-              data.
+              Tell us the tasks, environments, and outputs you need. We’ll plan
+              a free sample for your study so you can judge the data.
             </p>
             <p className={styles.cost}>
-              If the sample fits, we can draw on our large network of collectors
-              to scale up.
+              We are hiring repair technicians as collectors and can record more
+              as we hire.
             </p>
             <div className={styles.cardActions}>
               <a href={sample}>Email us for a free sample</a>
