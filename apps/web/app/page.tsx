@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Braces, Clapperboard } from "lucide-react";
+import { BrandMark } from "../components/brand";
 import { PipelineDiagram } from "./_research/pipeline-diagram";
 import { ResearchClip } from "./_research/research-clip";
 import styles from "./_research/research.module.css";
@@ -21,6 +22,7 @@ export default function HomePage() {
       <header className={styles.header}>
         <div className={styles.inner}>
           <Link href="/" className={styles.brand}>
+            <BrandMark />
             StateAction.ai
           </Link>
           <nav aria-label="Research">
@@ -103,6 +105,7 @@ export default function HomePage() {
       <footer className={styles.footer}>
         <div className={styles.inner}>
           <Link href="/" className={styles.brand}>
+            <BrandMark />
             StateAction.ai
           </Link>
           <a href={contact}>contact@stateaction.ai</a>

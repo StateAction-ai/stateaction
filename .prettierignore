@@ -14,3 +14,7 @@ apps/web/test-e2e/fixtures/*.mp4
 recipes/compiled/
 examples/compiled/
 modules/*/module.lock.json
+
+# Icon assets: Prettier has no parser for them.
+apps/web/app/icon.svg
+apps/web/app/apple-icon.png

@@ -13,3 +13,5 @@ Imported revision: `8044ad672dbf03cd6db8690f260c145b9acd51ea` (2026-10-31). The 
 The initial source inventory and three Gradle-wrapper bootstrap additions are retained in [the historical receipt](../../docs/validation/mobile-source-import.json). The current [SA-10 qualification record](../../docs/validation/sa-10-import.json) records subsequent whitespace normalization, pinned Dart formatting, generated-state exclusions, the internal recorder dependency lock, bounded Gradle build memory and Nx adapters. These are import/tooling adaptations; the inherited JPEG-in-MCAP recorder behavior is retained. H.264 and later UI/processing work are excluded.
 
 Original Apache-2.0 LICENSE and NOTICE are retained beside this file; the plugin LICENSE and font OFL notice remain in their source directories. No claim of physical camera, upload-service or iOS qualification follows from this source import.
+
+SA-162 replaced the imported launcher, app, launch, in-app and web icons in `apps/mobile/` with files generated from [the StateAction logo](../../brand/README.md).
