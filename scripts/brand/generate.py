@@ -74,7 +74,6 @@ IOS_ICONS = {
     "AppIcon-83.5@2x~ipad": 167,
     "AppIcon~ios-marketing": 1024,
 }
-SMALL_UP_TO = 40
 CANVAS = 1024
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -128,6 +127,16 @@ def placed(mark: list[Circle], ink: str, accent: str, width: float) -> str:
     return f'<g transform="translate({tx:.3f} {ty:.3f}) scale({scale:.5f})">{dots}</g>'
 
 
+def bare_view_box(mark: list[Circle]) -> str:
+    """A square just around the dots, for the mark without its tile."""
+    left = min(x - r for x, _, r, _ in mark)
+    right = max(x + r for x, _, r, _ in mark)
+    top = min(y - r for _, y, r, _ in mark)
+    bottom = max(y + r for _, y, r, _ in mark)
+    side = max(right - left, bottom - top) * 1.04
+    return f"{(left + right - side) / 2:.2f} {(top + bottom - side) / 2:.2f} {side:.2f} {side:.2f}"
+
+
 def svg_document(body: str) -> str:
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {CANVAS} {CANVAS}">\n  {body}\n</svg>\n'
 
@@ -143,6 +152,7 @@ def web_module(
         f"// Generated from {SOURCE} by {GENERATOR}. Do not edit.\n"
         "export const LOGO = {\n"
         f'  viewBox: "{view_box}",\n'
+        f'  bareViewBox: "{bare_view_box(mark)}",\n'
         f"  tile: {{ x: {tile['x']}, y: {tile['y']}, size: {tile['width']}, rx: {tile['rx']} }},\n"
         f'  tileColor: "{colors["tile"]}",\n'
         f'  dotColor: "{colors["dot"]}",\n'
@@ -156,7 +166,7 @@ def web_module(
 
 def generate(root: Path) -> list[str]:
     colors, view_box, tile, marks = load_source(root / SOURCE)
-    full, small = marks["full"], marks["small"]
+    mark = marks["mark"]
     background, dot, accent = colors["tile"], colors["dot"], colors["accent"]
     written: list[str] = []
 
@@ -202,7 +212,7 @@ def generate(root: Path) -> list[str]:
         square = f'<rect width="{CANVAS}" height="{CANVAS}" fill="{background}"/>'
         circle = f'<circle cx="512" cy="512" r="470" fill="{background}"/>'
         rounded = f'<rect width="{CANVAS}" height="{CANVAS}" rx="{CANVAS * float(tile["rx"]) / float(tile["width"]):.1f}" fill="{background}"/>'
-        large = placed(full, dot, accent, 720)
+        large = placed(mark, dot, accent, 720)
 
         for density, factor in ANDROID_DENSITIES.items():
             folder = f"{RES}/mipmap-{density}"
@@ -212,22 +222,21 @@ def generate(root: Path) -> list[str]:
             png(
                 f"{folder}/ic_launcher_foreground.png",
                 layer,
-                placed(full, dot, accent, 460),
+                placed(mark, dot, accent, 460),
             )
             png(
                 f"{folder}/ic_launcher_monochrome.png",
                 layer,
-                placed(full, "#ffffff", "#ffffff", 460),
+                placed(mark, "#ffffff", "#ffffff", 460),
             )
             png(
                 f"{folder}/ic_launcher.png",
                 round(48 * factor),
-                circle + placed(full, dot, accent, 640),
+                circle + placed(mark, dot, accent, 640),
             )
-        png(f"{RES}/play_store_512.png", 512, square + placed(full, dot, accent, 700))
+        png(f"{RES}/play_store_512.png", 512, square + placed(mark, dot, accent, 700))
 
         for name, size in IOS_ICONS.items():
-            mark = small if size <= SMALL_UP_TO else full
             png(
                 f"{IOS}/AppIcon.appiconset/{name}.png",
                 size,
@@ -235,10 +244,10 @@ def generate(root: Path) -> list[str]:
                 opaque=True,
             )
 
-        # The app picks logo_light or logo_dark by theme; the tile suits both.
+        # The app picks by theme: tile on light, transparent background on dark.
         for folder in (IN_APP, f"{IOS}/LaunchLogo.imageset"):
             png(f"{folder}/logo_light.png", 120, rounded + large)
-            png(f"{folder}/logo_dark.png", 120, rounded + large)
+            png(f"{folder}/logo_dark.png", 120, large)
         for suffix, size in (("", 200), ("@2x", 400), ("@3x", 600)):
             png(
                 f"{IOS}/LaunchImage.imageset/LaunchImage{suffix}.png",
@@ -246,23 +255,23 @@ def generate(root: Path) -> list[str]:
                 rounded + large,
             )
 
-        png(f"{FLUTTER_WEB}/favicon.png", 16, rounded + placed(small, dot, accent, 780))
+        png(f"{FLUTTER_WEB}/favicon.png", 16, rounded + placed(mark, dot, accent, 780))
         for size in (192, 512):
             png(f"{FLUTTER_WEB}/icons/Icon-{size}.png", size, rounded + large)
             # Maskable icons are cropped to a circle of 80% of the width.
             png(
                 f"{FLUTTER_WEB}/icons/Icon-maskable-{size}.png",
                 size,
-                square + placed(full, dot, accent, 620),
+                square + placed(mark, dot, accent, 620),
             )
 
         png(f"{WEB}/apple-icon.png", 180, square + large, opaque=True)
 
     text(
         f"{WEB}/icon.svg",
-        svg_document(rounded + "\n  " + placed(small, dot, accent, 780)),
+        svg_document(rounded + "\n  " + placed(mark, dot, accent, 780)),
     )
-    text(WEB_MARK, web_module(view_box, tile, colors, full))
+    text(WEB_MARK, web_module(view_box, tile, colors, mark))
     return sorted(written)
 
 

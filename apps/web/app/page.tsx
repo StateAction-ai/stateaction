@@ -24,7 +24,7 @@ export default function HomePage() {
       <header className={styles.header}>
         <div className={styles.inner}>
           <Link href="/" className={styles.brand}>
-            <BrandMark />
+            <BrandMark onDark />
             StateAction.ai
           </Link>
           <nav aria-label="Research">
@@ -129,7 +129,7 @@ export default function HomePage() {
       <footer className={styles.footer}>
         <div className={styles.inner}>
           <Link href="/" className={styles.brand}>
-            <BrandMark />
+            <BrandMark onDark />
             StateAction.ai
           </Link>
           <a href={contact}>contact@stateaction.ai</a>
