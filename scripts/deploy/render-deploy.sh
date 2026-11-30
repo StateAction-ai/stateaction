@@ -18,6 +18,9 @@ scope=scripts/platform/deploy-scope.mjs
 state="artifacts/render-deploy-state.json"
 mkdir -p artifacts
 export RENDER="${RENDER:-artifacts/platform-tools/render/render}"
+# A CI runner has no saved CLI workspace, so every CLI call needs it in the environment.
+RENDER_WORKSPACE="$(node -p 'require("./config/render-deploy.json").owner.id')"
+export RENDER_WORKSPACE
 node "$engine" estimate # prices the Blueprint plans and refuses above the cap
 if [[ "$mode" == dry-run ]]; then
   node --test infra/test/*.test.mjs scripts/platform/render-deploy.test.mjs scripts/platform/deploy-scope.test.mjs

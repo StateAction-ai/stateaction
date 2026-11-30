@@ -308,26 +308,27 @@ export function planDeployActions({
   }
   const set = new Set(selected);
   const deployWeb = set.has("web");
-  const deployCron = set.has("cron");
+  // Render only builds a running cron, and a resumed one runs against production on
+  // every schedule tick during the build. A component deploy leaves it alone.
+  const skipSuspendedCron = !legacyMode && set.has("cron") && cronSuspended;
+  const deployCron = set.has("cron") && !skipSuspendedCron;
   const deployWorkflow = set.has("workflow");
   // In legacy full-stack deploy, PROCESSING_CODE_REVISION updates with the release and
-  // cron resume/suspend follows RENDER_DISPATCH_API_KEY. In surgical component deploys,
-  // unrelated env vars and active cron state are untouched; a suspended cron is temporarily
-  // resumed only to build and suspended again afterwards.
+  // cron resume/suspend follows RENDER_DISPATCH_API_KEY. Component deploys leave
+  // unrelated env vars and the cron's suspended or running state untouched.
   const shouldUpdateCodeRevision =
     deployWeb && (legacyMode || Boolean(updateCodeRevision));
   const cronPostState = legacyMode
     ? hasDispatchKey
       ? "resume"
       : "suspend"
-    : deployCron && cronSuspended
-      ? "suspend"
-      : "unchanged";
+    : "unchanged";
   return {
     legacyMode,
     services: selected,
     deployWeb,
     deployCron,
+    skipSuspendedCron,
     deployWorkflow,
     shouldUpdateCodeRevision,
     cronPostState,
@@ -389,6 +390,8 @@ function cli(args, { input, env = {}, allowFail = false } = {}) {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       RENDER_API_KEY: process.env.RENDER_API_KEY,
+      // A CI runner has no saved CLI workspace.
+      RENDER_WORKSPACE: loadConfig().owner.id,
       ...env,
       RENDER_CLI_NO_UPDATE_CHECK: "1",
     },
@@ -939,6 +942,8 @@ async function main() {
       saveState(statePath, state);
       await setEnv(api, webSvc.id, { [revKey]: ref });
     }
+    if (deployPlan.skipSuspendedCron)
+      log("cron: suspended; skipped (not resumed, not built)");
     const targets = [
       ...(deployPlan.deployWeb ? [["web", webSvc]] : []),
       ...(deployPlan.deployCron ? [["cron", cronSvc]] : []),

@@ -1,8 +1,19 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   STAFF_GRANT_SQL,
+  cli,
   extractLiveRefs,
   googleOauthEnv,
   parseEnvFile,
@@ -243,6 +254,7 @@ test("planDeployActions isolates component deploys without mutating PROCESSING_C
     services: ["web"],
     deployWeb: true,
     deployCron: false,
+    skipSuspendedCron: false,
     deployWorkflow: false,
     shouldUpdateCodeRevision: false,
     cronPostState: "unchanged",
@@ -254,9 +266,10 @@ test("planDeployActions isolates component deploys without mutating PROCESSING_C
     hasDispatchKey: true,
   });
   assert.equal(cronPaused.deployWeb, false);
-  assert.equal(cronPaused.deployCron, true);
+  assert.equal(cronPaused.deployCron, false);
+  assert.equal(cronPaused.skipSuspendedCron, true);
   assert.equal(cronPaused.deployWorkflow, true);
-  assert.equal(cronPaused.cronPostState, "suspend");
+  assert.equal(cronPaused.cronPostState, "unchanged");
 
   // Active cron stays unchanged (no redundant /resume call).
   const cronRunning = planDeployActions({
@@ -264,12 +277,17 @@ test("planDeployActions isolates component deploys without mutating PROCESSING_C
     cronSuspended: false,
     hasDispatchKey: false,
   });
+  assert.equal(cronRunning.deployCron, true);
+  assert.equal(cronRunning.skipSuspendedCron, false);
   assert.equal(cronRunning.cronPostState, "unchanged");
 
+  // A full deploy still builds a suspended cron and sets its state afterwards.
   const legacy = planDeployActions({
+    cronSuspended: true,
     hasDispatchKey: false,
   });
   assert.equal(legacy.legacyMode, true);
+  assert.equal(legacy.deployCron, true);
   assert.deepEqual(legacy.services, ["web", "cron", "workflow"]);
   assert.equal(legacy.shouldUpdateCodeRevision, true);
   assert.equal(legacy.cronPostState, "suspend");
@@ -278,4 +296,55 @@ test("planDeployActions isolates component deploys without mutating PROCESSING_C
     () => planDeployActions({ componentsArg: "auto" }),
     /explicit component names/,
   );
+});
+
+// A stand-in CLI that, like the real one on a fresh runner, needs a workspace.
+function withWorkspaceCli(run) {
+  const dir = mkdtempSync(join(tmpdir(), "render-cli-"));
+  const bin = join(dir, "render");
+  writeFileSync(
+    bin,
+    `#!/bin/sh
+[ "$RENDER_WORKSPACE" = "${loadConfig().owner.id}" ] || { echo "no workspace specified" >&2; exit 1; }
+echo "workspace ok: $*"
+`,
+  );
+  chmodSync(bin, 0o755);
+  try {
+    return run(bin, dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("the deploy engine selects the configured workspace for CLI calls", () => {
+  withWorkspaceCli((bin) => {
+    const previous = process.env.RENDER;
+    process.env.RENDER = bin;
+    try {
+      assert.match(cli(["workflows", "list"]).stdout, /workspace ok/);
+    } finally {
+      if (previous === undefined) delete process.env.RENDER;
+      else process.env.RENDER = previous;
+    }
+  });
+});
+
+test("the deploy script validates the Blueprint with no saved workspace", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  // "none" selects no component, so the ref is never looked up in git.
+  const ref = "a".repeat(40);
+  withWorkspaceCli((bin, home) => {
+    const output = execFileSync(
+      "bash",
+      ["scripts/deploy/render-deploy.sh", "components", ref, "none"],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, HOME: home, RENDER: bin },
+      },
+    );
+    assert.match(output, /workspace ok: blueprints validate render\.yaml/);
+    assert.match(output, /no Render components changed/);
+  });
 });
