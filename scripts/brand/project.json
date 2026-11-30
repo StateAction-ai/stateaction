@@ -1,0 +1,51 @@
+{
+  "name": "brand",
+  "root": "scripts/brand",
+  "projectType": "library",
+  "namedInputs": {
+    "logo": [
+      "{workspaceRoot}/brand/**/*",
+      "{workspaceRoot}/apps/web/app/icon.svg",
+      "{workspaceRoot}/apps/web/app/apple-icon.png",
+      "{workspaceRoot}/apps/web/app/favicon*",
+      "{workspaceRoot}/apps/web/components/logo.generated.ts",
+      "{workspaceRoot}/apps/mobile/assets/icon/**/*",
+      "{workspaceRoot}/apps/mobile/android/app/src/main/res/**/*",
+      "{workspaceRoot}/apps/mobile/ios/Runner/Assets.xcassets/**/*",
+      "{workspaceRoot}/apps/mobile/web/**/*"
+    ]
+  },
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "python3 -m unittest discover -s scripts/brand -p 'test_*.py' -v"
+      },
+      "inputs": ["default", "logo"]
+    },
+    "syntax": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --project workers/processing --locked ruff check --config workers/processing/pyproject.toml scripts/brand"
+      },
+      "inputs": ["default", "pythonToolchain"]
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "uv run --project workers/processing --locked ruff format --check --config workers/processing/pyproject.toml scripts/brand",
+          "pnpm exec prettier --check scripts/brand/project.json brand/README.md apps/web/components/logo.generated.ts"
+        ],
+        "parallel": false
+      },
+      "inputs": [
+        "default",
+        "logo",
+        "{workspaceRoot}/.prettierignore",
+        "prettier",
+        "pythonToolchain"
+      ]
+    }
+  }
+}

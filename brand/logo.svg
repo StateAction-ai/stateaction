@@ -1,0 +1,28 @@
+<!--
+  The StateAction logo. This is the only file that defines the mark.
+  After editing it, run: python3 scripts/brand/generate.py (see brand/README.md).
+
+  "full" is the mark. "small" has fewer, larger dots for favicons and iOS icons of 40px or less.
+  The mark always sits on its dark tile, on light and dark backgrounds alike.
+  The data-* attributes on the root are the logo colours. The fill attributes
+  only preview them here and must match; a test checks that.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -6.75 76 76"
+     data-tile="#101619" data-dot="#f4f5ef" data-accent="#b6f55c">
+  <rect x="-5" y="-6.75" width="76" height="76" rx="18" fill="#101619"/>
+  <g id="full" fill="#f4f5ef">
+    <circle cx="8" cy="14" r="3.5"/>
+    <circle cx="9" cy="48" r="4"/>
+    <circle cx="18" cy="31" r="5"/>
+    <circle cx="26" cy="13" r="3"/>
+    <circle cx="24" cy="50" r="3.5"/>
+    <circle cx="33" cy="33" r="7"/>
+    <circle class="action" cx="49" cy="32" r="12" fill="#b6f55c"/>
+  </g>
+  <g id="small" fill="#f4f5ef" display="none">
+    <circle cx="10" cy="16" r="6"/>
+    <circle cx="10" cy="48" r="6"/>
+    <circle cx="25" cy="32" r="8"/>
+    <circle class="action" cx="47" cy="32" r="15" fill="#b6f55c"/>
+  </g>
+</svg>
