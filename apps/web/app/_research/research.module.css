@@ -208,6 +208,10 @@
   color: #445346;
 }
 
+.offer .cost + .cost {
+  margin-top: 0;
+}
+
 .cardActions a {
   border-color: #879581;
 }
@@ -236,21 +240,11 @@
   margin-bottom: 1.5rem;
 }
 
-.workflowKicker {
-  margin: 0 0 0.5rem;
-  color: #4c7028;
-  font-family: ui-monospace, monospace;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .workflow h2 {
   margin-bottom: 0.65rem;
 }
 
-.workflowIntro p:not(.workflowKicker) {
+.workflowIntro p {
   max-width: 46rem;
   color: #2f3b31;
   line-height: 1.55;
@@ -756,45 +750,6 @@
   animation: none;
 }
 
-.scaleHighlights {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  margin-top: 1px;
-  border: 1px solid #c9d0c4;
-  border-top: 0;
-  background: #c9d0c4;
-}
-
-.scaleItem {
-  padding: clamp(1.1rem, 2.4vw, 1.65rem);
-  background: #fafbf7;
-}
-
-.scaleTag {
-  display: block;
-  margin-bottom: 0.45rem;
-  color: #4c7028;
-  font-family: ui-monospace, monospace;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.scaleItem h3 {
-  margin: 0 0 0.4rem;
-  font-size: 1.05rem;
-  font-weight: 740;
-  letter-spacing: -0.025em;
-}
-
-.scaleItem p {
-  margin: 0;
-  color: #445346;
-  font-size: 0.88rem;
-  line-height: 1.5;
-}
-
 @keyframes dash-flow {
   from {
     stroke-dashoffset: 24;
@@ -860,10 +815,6 @@
   .modalTopTrack {
     grid-template-columns: 1fr;
     gap: 0.75rem;
-  }
-
-  .scaleHighlights {
-    grid-template-columns: 1fr;
   }
 }
 

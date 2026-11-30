@@ -1,7 +1,6 @@
 import {
   ArrowUpRight,
   Check,
-  CheckCircle2,
   ClipboardList,
   Smartphone,
   Video,
@@ -15,9 +14,8 @@ const joinCollectorHref =
 const STEPS = [
   {
     num: "01",
-    title: "Pick a specialist brief",
-    detail:
-      "Multi-step instructions for contact-rich tool use, assembly, or repair",
+    title: "Pick a task",
+    detail: "Multi-step instructions for repair, assembly, or other tool work",
     tag: "Repair · Assembly · Benchwork",
     Icon: ClipboardList,
   },
@@ -25,16 +23,15 @@ const STEPS = [
     num: "02",
     title: "Record hands-free",
     detail:
-      "Capture fine-grained bimanual work on an Android head or chest mount",
-    tag: "Hands & tools in frame · Consent logged",
+      "Wear the phone on your head or chest and keep hands and tools in frame",
+    tag: "Head or chest mount",
     Icon: Video,
   },
   {
     num: "03",
-    title: "Upload & get approved",
-    detail:
-      "Automated quality checks verify video, framing, and step completeness",
-    tag: "Verified · Paid per session",
+    title: "Upload for review",
+    detail: "We review every upload by hand",
+    tag: "Paid per approved task",
     Icon: Check,
   },
 ] as const;
@@ -48,42 +45,30 @@ export function CollectorNetwork() {
     >
       <div className={styles.collectorGrid}>
         <div className={styles.collectorCopy}>
-          <p className={styles.workflowKicker}>
-            Specialized manipulation · Open to contributors
-          </p>
-          <h2 id="collector-network-title">Data collector network</h2>
+          <h2 id="collector-network-title">Record for us</h2>
           <p className={styles.collectorLead}>
-            Robotics labs need more than household clips—they need fine-grained,
-            tool-use manipulation data. We partner with technicians, makers, and
-            field specialists to capture real electronics repair, hardware and
-            furniture assembly, mechanical maintenance, and lab benchwork from a
-            first-person view.
+            We are hiring repair technicians to record hands-on work from a
+            first-person view, such as electronics repair, hardware and
+            furniture assembly, mechanical maintenance, and lab benchwork.
           </p>
 
           <ul className={styles.collectorPerks}>
             <li>
               <Smartphone aria-hidden="true" size={16} />
               <span>
-                No robot needed—record with an Android phone head or chest mount
-              </span>
-            </li>
-            <li>
-              <CheckCircle2 aria-hidden="true" size={16} />
-              <span>
-                Focus on electronics repair, assembly, wiring, and tool-use work
+                Record with an Android phone on a head or chest mount. No robot
+                needed.
               </span>
             </li>
             <li>
               <Wallet aria-hidden="true" size={16} />
-              <span>
-                Flexible sessions with transparent QA, paid per approved task
-              </span>
+              <span>Flexible sessions</span>
             </li>
           </ul>
 
           <div className={styles.collectorActions}>
             <a className={styles.collectorJoinBtn} href={joinCollectorHref}>
-              Join us
+              Apply to record
               <ArrowUpRight aria-hidden="true" size={16} />
             </a>
             <span className={styles.collectorNote}>
@@ -95,11 +80,10 @@ export function CollectorNetwork() {
         <div
           role="region"
           className={styles.collectorFlowPanel}
-          aria-label="How a collector session works: pick a specialist brief, record hands-free, upload and get approved"
+          aria-label="How a session works: pick a task, record hands-free, upload for review"
         >
           <div className={styles.collectorFlowHeader}>
             <span>HOW A SESSION WORKS</span>
-            <span>3 simple steps</span>
           </div>
 
           <ol className={styles.collectorSteps}>

@@ -41,8 +41,8 @@ const PHASES: readonly Phase[] = [
     id: 0,
     code: "01 / 05",
     label: "Capture",
-    detail: "Recording egocentric video and synchronized timestamps on device.",
-    gpuStatus: "0 GPUs · scaled to zero",
+    detail: "Recording egocentric video and timestamps on the device.",
+    gpuStatus: "No GPUs running",
     gpuActive: false,
     gpuBars: 0,
     activeNodes: ["capture"],
@@ -52,10 +52,10 @@ const PHASES: readonly Phase[] = [
   {
     id: 1,
     code: "02 / 05",
-    label: "Orchestrate on Render",
+    label: "Prepare on Render",
     detail:
-      "Storing the raw source, planning clips, and dispatching durable workflow jobs on Render.",
-    gpuStatus: "Warming Modal workers…",
+      "Storing the raw video, planning clips, and starting workflow jobs.",
+    gpuStatus: "Starting GPUs",
     gpuActive: false,
     gpuBars: 1,
     activeNodes: ["prepare"],
@@ -65,10 +65,10 @@ const PHASES: readonly Phase[] = [
   {
     id: 2,
     code: "03 / 05",
-    label: "Parallel fan-out on Modal",
+    label: "Segment and track hands",
     detail:
-      "Serverless Modal GPU & CPU containers spin up in parallel per clip—segmenting actions while tracking hand joints.",
-    gpuStatus: "Auto-scaling N GPU workers",
+      "Modal runs the clips in parallel, finding action segments and tracking hand joints.",
+    gpuStatus: "GPUs running",
     gpuActive: true,
     gpuBars: 5,
     activeNodes: ["segment", "pose"],
@@ -78,10 +78,9 @@ const PHASES: readonly Phase[] = [
   {
     id: 3,
     code: "04 / 05",
-    label: "Caption & converge on Modal",
-    detail:
-      "GPU workers caption each detected action segment in parallel while hand-pose tracks complete and converge.",
-    gpuStatus: "N GPU workers active",
+    label: "Caption",
+    detail: "Each action segment gets a caption while hand tracking finishes.",
+    gpuStatus: "GPUs running",
     gpuActive: true,
     gpuBars: 4,
     activeNodes: ["caption", "pose"],
@@ -93,8 +92,8 @@ const PHASES: readonly Phase[] = [
     code: "05 / 05",
     label: "Review in browser",
     detail:
-      "Verified video, timeline, captions, and hand overlay stream to the Render console; Modal GPUs scale back to zero.",
-    gpuStatus: "0 GPUs · scaled to zero",
+      "Review the video, timeline, captions, and hand overlay in the browser. The GPUs shut down.",
+    gpuStatus: "No GPUs running",
     gpuActive: false,
     gpuBars: 0,
     activeNodes: ["review"],
@@ -280,16 +279,12 @@ export function PipelineDiagram() {
     >
       <div className={styles.workflowIntro}>
         <div>
-          <p className={styles.workflowKicker}>
-            Render orchestration · Modal GPU-as-a-service
-          </p>
-          <h2 id="workflow-title">How the pipeline fits together</h2>
+          <h2 id="workflow-title">How the pipeline works</h2>
           <p>
-            Built on Render for durable workflow orchestration and Modal for
-            serverless GPU-as-a-service, the pipeline scales elastically from a
-            single clip to lab-scale datasets—fanning out parallel GPU workers
-            on demand and scaling to zero when idle. Every stage is customizable
-            in a Python recipe.
+            Render runs the web app and the workflow, and you can rerun a single
+            stage. Modal processes clips in parallel on GPUs that shut down when
+            idle. Each stage is a Python module, so you can swap a model or add
+            a stage.
           </p>
         </div>
         <button
@@ -380,7 +375,7 @@ export function PipelineDiagram() {
               <span>RENDER</span>
             </div>
             <strong>Upload &amp; prepare</strong>
-            <p>Store raw video, plan clips, and fan out workflow jobs</p>
+            <p>Store raw video, plan clips, and start jobs</p>
             <div className={styles.stageProgress} aria-hidden="true">
               <span key={`prepare-${phase.id}-${selectionTick}`} />
             </div>
@@ -392,16 +387,16 @@ export function PipelineDiagram() {
             animated={playing}
           />
 
-          {/* Stage 3: Modal Elastic GPU-as-a-service Cluster */}
+          {/* Stage 3: Modal GPUs */}
           <div className={styles.modalCluster} data-active={modalActive}>
             <div className={styles.modalClusterHeader}>
               <div className={styles.modalClusterTitle}>
                 <Cpu aria-hidden="true" size={14} />
-                <span>Modal · Serverless GPU-as-a-service</span>
+                <span>Modal GPUs</span>
               </div>
               <div
                 className={styles.clipLanes}
-                aria-label="Elastic parallel clip workers"
+                aria-label="Clips processed in parallel"
               >
                 {CLIP_LANES.map((lane, index) => (
                   <span
@@ -480,12 +475,11 @@ export function PipelineDiagram() {
               >
                 <div className={styles.stageMeta}>
                   <Hand aria-hidden="true" size={14} />
-                  <span>MODAL PARALLEL · CPU / GPU</span>
+                  <span>MODAL CPU / GPU</span>
                 </div>
                 <strong>Estimate hand pose</strong>
                 <p>
-                  Track 21 hand joints in parallel with segmentation and
-                  captioning
+                  Track 21 hand joints alongside segmentation and captioning
                 </p>
                 <div className={styles.stageProgress} aria-hidden="true">
                   <span key={`pose-${phase.id}-${selectionTick}`} />
@@ -542,36 +536,6 @@ export function PipelineDiagram() {
             ))}
           </div>
         </div>
-      </div>
-
-      <div className={styles.scaleHighlights}>
-        <article className={styles.scaleItem}>
-          <span className={styles.scaleTag}>RENDER CONTROL PLANE</span>
-          <h3>Durable cloud orchestration</h3>
-          <p>
-            Managed web review console, Postgres catalog, and Render Workflows
-            coordinate uploads, clip fan-out, and per-stage retries without
-            managing servers.
-          </p>
-        </article>
-        <article className={styles.scaleItem}>
-          <span className={styles.scaleTag}>MODAL GPU-AS-A-SERVICE</span>
-          <h3>Elastic parallel GPU scaling</h3>
-          <p>
-            Heavy vision and VLM stages spin up serverless GPU containers in
-            parallel across clips, handle bursts effortlessly, and scale to zero
-            between runs.
-          </p>
-        </article>
-        <article className={styles.scaleItem}>
-          <span className={styles.scaleTag}>PYTHON RECIPES</span>
-          <h3>Swap any stage or model</h3>
-          <p>
-            Every node is a versioned Python module. Swap segmentation,
-            captioning, or hand-pose models—or add new stages—without rewriting
-            the pipeline.
-          </p>
-        </article>
       </div>
     </section>
   );
