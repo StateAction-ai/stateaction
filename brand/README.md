@@ -2,7 +2,8 @@
 
 `logo.svg` is the only file that defines the StateAction mark and its colours.
 Every product icon and the web mark are generated from it. Do not edit the
-outputs.
+outputs. On dark backgrounds the mark has a transparent background; elsewhere it
+sits on its dark tile.
 
 After changing `logo.svg` or the generator, regenerate and commit the result.
 This needs ImageMagick (`magick`).

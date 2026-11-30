@@ -1,6 +1,8 @@
 """The committed icons match brand/logo.svg and the check notices drift."""
 
+import itertools
 import json
+import math
 import shutil
 import sys
 import tempfile
@@ -22,14 +24,14 @@ class CommittedOutputs(unittest.TestCase):
         )
         self.assertEqual(
             (generate.ROOT / generate.WEB_MARK).read_text(),
-            generate.web_module(view_box, tile, colors, marks["full"]),
+            generate.web_module(view_box, tile, colors, marks["mark"]),
         )
 
     def test_web_icon_follows_the_source(self):
         colors, _, _, marks = generate.load_source(generate.ROOT / generate.SOURCE)
         icon = (generate.ROOT / generate.WEB / "icon.svg").read_text()
         self.assertIn(
-            generate.placed(marks["small"], colors["dot"], colors["accent"], 780), icon
+            generate.placed(marks["mark"], colors["dot"], colors["accent"], 780), icon
         )
 
     def test_source_preview_matches_the_colours_and_tile(self):
@@ -51,9 +53,15 @@ class CommittedOutputs(unittest.TestCase):
                     circle.get("fill"), colors["accent"] if action else None
                 )
 
-    def test_source_has_one_action_dot_per_variant(self):
+    def test_dots_never_overlap(self):
         _, _, _, marks = generate.load_source(generate.ROOT / generate.SOURCE)
-        self.assertEqual(sorted(marks), ["full", "small"])
+        for first, second in itertools.combinations(marks["mark"], 2):
+            gap = math.dist(first[:2], second[:2]) - first[2] - second[2]
+            self.assertGreater(gap, 2, (first, second))
+
+    def test_source_has_one_action_dot(self):
+        _, _, _, marks = generate.load_source(generate.ROOT / generate.SOURCE)
+        self.assertEqual(list(marks), ["mark"])
         for mark in marks.values():
             self.assertEqual(sum(action for *_, action in mark), 1)
 

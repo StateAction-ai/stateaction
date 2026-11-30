@@ -1,22 +1,30 @@
 import Link from "next/link";
 import { LOGO } from "./logo.generated";
 
-export function BrandMark({ className = "h-8 w-8" }: { className?: string }) {
+export function BrandMark({
+  className = "h-8 w-8",
+  onDark = false,
+}: {
+  className?: string;
+  onDark?: boolean;
+}) {
   const { tile } = LOGO;
   return (
     <svg
       aria-hidden="true"
-      viewBox={LOGO.viewBox}
+      viewBox={onDark ? LOGO.bareViewBox : LOGO.viewBox}
       className={`shrink-0 ${className}`}
     >
-      <rect
-        x={tile.x}
-        y={tile.y}
-        width={tile.size}
-        height={tile.size}
-        rx={tile.rx}
-        fill={LOGO.tileColor}
-      />
+      {onDark ? null : (
+        <rect
+          x={tile.x}
+          y={tile.y}
+          width={tile.size}
+          height={tile.size}
+          rx={tile.rx}
+          fill={LOGO.tileColor}
+        />
+      )}
       {LOGO.dots.map(({ cx, cy, r, action }) => (
         <circle
           key={`${cx}-${cy}`}
