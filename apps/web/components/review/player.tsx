@@ -98,7 +98,7 @@ export function Player({
             path={handFramesPath}
             mediaOffsetS={mediaOffsetS}
             enabled={overlay}
-            initialFrameAtZero={embedded === true && mediaOffsetS === 0}
+            initialFrameAtZero={embedded === true}
           />
         ) : null}
         <div className="absolute top-3 left-3.5 flex flex-wrap gap-1.5">
@@ -123,7 +123,7 @@ export function Player({
       </div>
       <div
         data-testid="review-caption"
-        className="min-h-[3.5rem] bg-[#080a0f] px-3.5 py-1.5 text-center text-[13.5px] text-[#f1f2f6]"
+        className="flex min-h-[4.75rem] flex-col items-center justify-center bg-[#080a0f] px-3.5 py-2 text-center text-[13.5px] leading-[1.35] text-[#f1f2f6]"
       >
         {active ? (
           <>

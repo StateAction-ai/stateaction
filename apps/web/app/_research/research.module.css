@@ -22,7 +22,12 @@
 }
 
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   border-bottom: 1px solid #30393c;
+  background: rgba(16, 22, 25, 0.94);
+  backdrop-filter: blur(10px);
 }
 
 .header .inner,
@@ -55,6 +60,12 @@
 .header nav a,
 .footer a {
   padding-block: 0.5rem;
+}
+
+.navGitLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
 }
 
 .header nav a:hover,
@@ -162,7 +173,7 @@
   align-items: flex-start;
   padding: clamp(1.45rem, 3.3vw, 3rem);
   background: #fafbf7;
-  scroll-margin-top: 1rem;
+  scroll-margin-top: 5.5rem;
 }
 
 .offer:target {
@@ -213,161 +224,646 @@
 }
 
 .workflow {
-  padding-block: clamp(2rem, 5vw, 4rem) 0;
-  scroll-margin-top: 1rem;
+  padding-block: clamp(2.25rem, 5vw, 4.25rem) 0;
+  scroll-margin-top: 4.75rem;
 }
 
 .workflowIntro {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.25rem;
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.workflowKicker {
+  margin: 0 0 0.5rem;
+  color: #4c7028;
+  font-family: ui-monospace, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .workflow h2 {
   margin-bottom: 0.65rem;
 }
 
-.workflowIntro button {
+.workflowIntro p:not(.workflowKicker) {
+  max-width: 46rem;
+  color: #2f3b31;
+  line-height: 1.55;
+}
+
+.playbackToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   flex: none;
   min-height: 2.75rem;
-  padding: 0.55rem 0.9rem;
+  padding: 0.55rem 0.95rem;
   border: 1px solid var(--midnight);
   background: var(--midnight);
   color: var(--paper);
-  font-size: 0.9rem;
-  font-weight: 700;
-}
-
-.workflowIntro button:hover {
-  background: #344130;
-}
-
-.pipelineGraph,
-.pipelineBranch {
-  display: grid;
-  gap: 1.5rem;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.pipelineGraph {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.65fr) minmax(
-      0,
-      1fr
-    );
-  align-items: center;
-  padding: clamp(1rem, 3vw, 1.75rem);
-  border: 1px solid #c9d0c4;
-  background: #e9ede4;
-}
-
-.pipelineBranch {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.pipelineNode,
-.pipelineProcessing {
-  position: relative;
-  min-width: 0;
-}
-
-.pipelineNode {
-  height: 100%;
-  padding: 0.85rem;
-  border: 1px solid #aab6a4;
-  background: #fafbf7;
-}
-
-.pipelineGraph > .pipelineNode {
-  height: auto;
-}
-
-.pipelineNode strong,
-.pipelineNode span {
-  display: block;
-}
-
-.pipelineNode span {
-  margin-top: 0.2rem;
-  color: #445346;
   font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.playbackToggle:hover {
+  background: #23302b;
+  color: var(--accent);
+}
+
+.pipelineCanvas {
+  --teal: #5eead4;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #263237;
+  background-color: var(--midnight);
+  background-image:
+    radial-gradient(circle at 52% 0%, rgba(182, 245, 92, 0.1), transparent 55%),
+    radial-gradient(rgba(244, 245, 239, 0.07) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    20px 20px;
+  color: var(--paper);
+}
+
+.pipelineTelemetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding: 0.85rem clamp(1rem, 2.6vw, 1.6rem);
+  border-bottom: 1px solid #263237;
+  background: rgba(27, 35, 39, 0.72);
+  font-family: ui-monospace, monospace;
+  font-size: 0.78rem;
+}
+
+.telemetryLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.liveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #6d7c76;
+  flex: none;
+}
+
+.liveDot[data-playing="true"] {
+  background: var(--accent);
+  box-shadow: 0 0 0 0 rgba(182, 245, 92, 0.7);
+  animation: live-pulse 1.8s ease-out infinite;
+}
+
+.phaseCode {
+  color: var(--accent);
+  letter-spacing: 0.06em;
+}
+
+.phaseLabel {
+  color: var(--paper);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.gpuMeter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid #303d42;
+  background: #121a1d;
+  color: #9fb0a8;
+  transition:
+    border-color 260ms ease,
+    color 260ms ease,
+    box-shadow 260ms ease;
+}
+
+.gpuMeter[data-active="true"] {
+  border-color: rgba(182, 245, 92, 0.65);
+  color: var(--accent);
+  box-shadow: 0 0 18px rgba(182, 245, 92, 0.16);
+}
+
+.gpuMeterText {
+  white-space: nowrap;
+}
+
+.gpuBars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 12px;
+}
+
+.gpuBars i {
+  display: block;
+  width: 3px;
+  height: 4px;
+  background: #2f3d42;
+  transition:
+    height 260ms ease,
+    background-color 260ms ease;
+}
+
+.gpuBars i[data-lit="true"] {
+  height: 12px;
+  background: var(--accent);
+  animation: gpu-bar 880ms ease-in-out infinite alternate;
+}
+
+.pipelineDiagramGrid {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.05fr)
+    42px
+    minmax(0, 1.15fr)
+    46px
+    minmax(0, 2.7fr)
+    46px
+    minmax(0, 1.1fr);
+  align-items: center;
+  padding: clamp(1.2rem, 3vw, 2rem) clamp(1rem, 2.6vw, 1.6rem);
+}
+
+.stageCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+  padding: 0.9rem 0.95rem 1.05rem;
+  border: 1px solid #2e3b40;
+  background: rgba(27, 35, 39, 0.92);
+  color: var(--paper);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 260ms ease,
+    background-color 260ms ease,
+    transform 260ms ease,
+    box-shadow 260ms ease;
+}
+
+.stageCard:hover {
+  border-color: #63796c;
+}
+
+.stageCard[data-state="done"] {
+  border-color: rgba(182, 245, 92, 0.35);
+}
+
+.stageCard[data-state="active"] {
+  border-color: var(--accent);
+  background: linear-gradient(
+    180deg,
+    rgba(182, 245, 92, 0.14) 0%,
+    rgba(27, 35, 39, 0.98) 70%
+  );
+  box-shadow:
+    0 0 0 1px rgba(182, 245, 92, 0.35),
+    0 12px 28px rgba(0, 0, 0, 0.35),
+    0 0 26px rgba(182, 245, 92, 0.14);
+  transform: translateY(-2px);
+}
+
+.stageCard[data-accent="teal"][data-state="done"] {
+  border-color: rgba(94, 234, 212, 0.35);
+}
+
+.stageCard[data-accent="teal"][data-state="active"] {
+  border-color: var(--teal);
+  background: linear-gradient(
+    180deg,
+    rgba(94, 234, 212, 0.14) 0%,
+    rgba(27, 35, 39, 0.98) 72%
+  );
+  box-shadow:
+    0 0 0 1px rgba(94, 234, 212, 0.35),
+    0 12px 28px rgba(0, 0, 0, 0.35),
+    0 0 26px rgba(94, 234, 212, 0.14);
+}
+
+.stageMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.45rem;
+  color: #8fa399;
+  font-family: ui-monospace, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.stageCard[data-state="active"] .stageMeta {
+  color: var(--accent);
+}
+
+.stageCard[data-accent="teal"][data-state="active"] .stageMeta {
+  color: var(--teal);
+}
+
+.stageCard strong {
+  display: block;
+  font-size: 0.96rem;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.stageCard p {
+  margin: 0.3rem 0 0;
+  color: #b7c4bd;
+  font-size: 0.8rem;
   line-height: 1.4;
 }
 
-.pipelineProcessing {
-  display: grid;
-  gap: 0.65rem;
-  padding: 0.75rem;
-  border: 1px dashed #788b70;
-  background: #f0f3ed;
-}
-
-.pipelineGroupTitle {
-  font-size: 0.875rem;
-  font-weight: 700;
-}
-
-.pipelineGraph > li:not(:last-child)::after,
-.segmentNode::after {
-  content: "";
+.stageProgress {
   position: absolute;
-  top: calc(50% - 4px);
-  left: calc(100% + 0.41rem);
-  width: 7px;
-  height: 7px;
-  transform: rotate(45deg);
-  border-top: 2px solid #4f7429;
-  border-right: 2px solid #4f7429;
-  pointer-events: none;
+  inset: auto 0 0 0;
+  height: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
 }
 
-.captureNode {
-  --delay: 0ms;
-}
-.prepareNode {
-  --delay: 720ms;
-}
-.segmentNode,
-.poseNode {
-  --delay: 1440ms;
-}
-.captionNode {
-  --delay: 2160ms;
-}
-.reviewNode {
-  --delay: 2880ms;
+.stageProgress span {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
 }
 
-.pipelineGraph[data-playing="true"] .pipelineNode {
-  animation: pipeline-step 780ms var(--delay) both;
+.stageCard[data-accent="teal"] .stageProgress span {
+  background: var(--teal);
 }
 
-@keyframes pipeline-step {
+.stageCard[data-state="done"] .stageProgress span {
+  width: 100%;
+  opacity: 0.4;
+}
+
+.stageCard[data-state="active"] .stageProgress span {
+  width: 100%;
+  animation: stage-sweep 2300ms linear;
+}
+
+.modalCluster {
+  position: relative;
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+  padding: 0.9rem;
+  border: 1px dashed #3d524c;
+  background: rgba(16, 22, 25, 0.82);
+  box-shadow:
+    0 6px 0 -3px #141d21,
+    0 6px 0 -2px #2c3b37,
+    0 12px 0 -6px #10171a,
+    0 12px 0 -5px #24312d;
+  transition:
+    border-color 280ms ease,
+    box-shadow 280ms ease;
+}
+
+.modalCluster[data-active="true"] {
+  border-color: rgba(182, 245, 92, 0.7);
+  box-shadow:
+    0 6px 0 -3px #141d21,
+    0 6px 0 -2px rgba(182, 245, 92, 0.38),
+    0 12px 0 -6px #10171a,
+    0 12px 0 -5px rgba(94, 234, 212, 0.25),
+    0 0 36px rgba(182, 245, 92, 0.09);
+}
+
+.modalClusterHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.modalClusterTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #dce6de;
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.modalCluster[data-active="true"] .modalClusterTitle {
+  color: var(--accent);
+}
+
+.clipLanes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.clipLanePill {
+  padding: 0.16rem 0.42rem;
+  border: 1px solid #2e3b40;
+  background: #151d21;
+  color: #82948b;
+  font-family: ui-monospace, monospace;
+  font-size: 0.66rem;
+  transition:
+    border-color 240ms ease,
+    color 240ms ease,
+    background-color 240ms ease;
+}
+
+.clipLanePill[data-active="true"] {
+  border-color: rgba(182, 245, 92, 0.65);
+  background: rgba(182, 245, 92, 0.12);
+  color: var(--accent);
+  animation: lane-pulse 1.5s ease-in-out infinite;
+}
+
+.modalTracks {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.modalTopTrack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+}
+
+.poseCard {
+  width: 100%;
+}
+
+.edgeConnector,
+.branchConnector {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.edgeConnector svg {
+  width: 100%;
+  height: 36px;
+  overflow: visible;
+}
+
+.branchConnector svg {
+  width: 100%;
+  height: 220px;
+  overflow: visible;
+}
+
+.edgeTrack {
+  stroke: #334247;
+  stroke-width: 1.75;
+}
+
+.edgeStream {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 5 7;
+  opacity: 0.18;
+  transition: opacity 220ms ease;
+}
+
+.edgeTeal {
+  stroke: var(--teal);
+}
+
+.edgeConnector[data-active="true"] .edgeStream,
+.branchConnector[data-active="true"] .edgeStream {
+  opacity: 0.95;
+  animation: dash-flow 0.75s linear infinite;
+}
+
+.edgeArrow {
+  stroke: #4d6166;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 220ms ease;
+}
+
+.edgeArrowTeal {
+  stroke: #4d6166;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 220ms ease;
+}
+
+.edgeConnector[data-active="true"] .edgeArrow,
+.branchConnector[data-active="true"] .edgeArrow {
+  stroke: var(--accent);
+}
+
+.branchConnector[data-active="true"] .edgeArrowTeal {
+  stroke: var(--teal);
+}
+
+.edgePacket {
+  fill: var(--accent);
+  filter: drop-shadow(0 0 6px rgba(182, 245, 92, 0.95));
+}
+
+.edgePacketTeal {
+  fill: var(--teal);
+  filter: drop-shadow(0 0 6px rgba(94, 234, 212, 0.95));
+}
+
+.pipelineFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding: 0.85rem clamp(1rem, 2.6vw, 1.6rem);
+  border-top: 1px solid #263237;
+  background: rgba(16, 22, 25, 0.92);
+}
+
+.workflow .phaseDetail {
+  margin: 0;
+  max-width: 48rem;
+  color: #cdd8d1;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.phaseDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.phaseDot {
+  display: inline-flex;
+  align-items: center;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.phaseDot::before {
+  content: "";
+  display: block;
+  width: 24px;
+  height: 5px;
+  background: #303d42;
+  transition:
+    background-color 200ms ease,
+    width 200ms ease;
+}
+
+.phaseDot[data-active="true"]::before {
+  width: 38px;
+  background: var(--accent);
+}
+
+.pipelineCanvas[data-playing="false"] .gpuBars i,
+.pipelineCanvas[data-playing="false"] .clipLanePill,
+.pipelineCanvas[data-playing="false"] .edgeStream,
+.pipelineCanvas[data-playing="false"] .stageProgress span {
+  animation: none;
+}
+
+.scaleHighlights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: 1px;
+  border: 1px solid #c9d0c4;
+  border-top: 0;
+  background: #c9d0c4;
+}
+
+.scaleItem {
+  padding: clamp(1.1rem, 2.4vw, 1.65rem);
+  background: #fafbf7;
+}
+
+.scaleTag {
+  display: block;
+  margin-bottom: 0.45rem;
+  color: #4c7028;
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.scaleItem h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.05rem;
+  font-weight: 740;
+  letter-spacing: -0.025em;
+}
+
+.scaleItem p {
+  margin: 0;
+  color: #445346;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+@keyframes dash-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(182, 245, 92, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(182, 245, 92, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(182, 245, 92, 0);
+  }
+}
+
+@keyframes gpu-bar {
+  from {
+    transform: scaleY(0.55);
+    transform-origin: bottom;
+  }
+  to {
+    transform: scaleY(1);
+    transform-origin: bottom;
+  }
+}
+
+@keyframes lane-pulse {
   0%,
   100% {
-    border-color: #aab6a4;
-    background: #fafbf7;
+    opacity: 0.72;
   }
-  30%,
-  75% {
-    border-color: #4f7429;
-    background: #dcefc8;
+  50% {
+    opacity: 1;
   }
 }
 
-@media (max-width: 920px) {
-  .pipelineGraph {
+@keyframes stage-sweep {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+@media (max-width: 1080px) {
+  .pipelineDiagramGrid {
     grid-template-columns: 1fr;
+    gap: 0.75rem;
   }
 
-  .pipelineGraph > li:not(:last-child)::after {
-    top: calc(100% + 0.47rem);
-    left: calc(50% - 4px);
-    transform: rotate(135deg);
+  .edgeConnector,
+  .branchConnector {
+    display: none;
+  }
+
+  .modalTopTrack {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+
+  .scaleHighlights {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -379,11 +875,16 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pipelineGraph[data-playing="true"] .pipelineNode {
-    animation: none;
+  .liveDot,
+  .gpuBars i,
+  .clipLanePill,
+  .edgeStream,
+  .stageProgress span {
+    animation: none !important;
   }
 
-  .workflowIntro button {
+  .edgePacket,
+  .edgePacketTeal {
     display: none;
   }
 }
@@ -396,6 +897,10 @@
   .heroIntro,
   .offers {
     grid-template-columns: 1fr;
+  }
+
+  .header {
+    position: static;
   }
 
   .header .inner {
@@ -431,4 +936,249 @@
 .clipAttribution a {
   text-decoration: underline;
   text-underline-offset: 0.18em;
+}
+
+.collectorSection {
+  margin-top: clamp(2rem, 5vw, 4rem);
+  scroll-margin-top: 5.5rem;
+}
+
+.collectorGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 1px;
+  border: 1px solid #c9d0c4;
+  background: #c9d0c4;
+}
+
+.collectorCopy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(1.5rem, 3.3vw, 3rem);
+  background: #fafbf7;
+}
+
+.collectorCopy h2 {
+  margin: 0 0 0.75rem;
+  font-size: clamp(1.85rem, 3.5vw, 2.85rem);
+  font-weight: 750;
+  letter-spacing: -0.055em;
+  line-height: 1.08;
+}
+
+.collectorLead {
+  margin: 0;
+  max-width: 34rem;
+  color: #2f3b31;
+  line-height: 1.55;
+}
+
+.collectorPerks {
+  display: grid;
+  gap: 0.55rem;
+  margin: 1.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.collectorPerks li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: #2c392e;
+  font-size: 0.92rem;
+  font-weight: 560;
+}
+
+.collectorPerks svg {
+  flex: none;
+  color: #4c7028;
+}
+
+.collectorActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem 1.15rem;
+  margin-top: 1.65rem;
+}
+
+.collectorJoinBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.875rem;
+  padding: 0.55rem 1.15rem;
+  border: 1px solid var(--midnight);
+  background: var(--midnight);
+  color: var(--paper);
+  font-size: 0.92rem;
+  font-weight: 700;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.collectorJoinBtn:hover {
+  background: var(--accent);
+  color: var(--midnight);
+}
+
+.collectorNote {
+  color: #445346;
+  font-size: 0.84rem;
+}
+
+.collectorFlowPanel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: clamp(1.35rem, 3vw, 2.25rem);
+  background: #eef2e9;
+  color: var(--ink);
+}
+
+.collectorFlowHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: #4c7028;
+  font-family: ui-monospace, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+}
+
+.collectorFlowHeader span:last-child {
+  color: #556657;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.collectorSteps {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.collectorStep {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.8rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #c9d2c2;
+  background: #fafbf7;
+  animation: collector-step-cycle 7.2s ease-in-out infinite;
+}
+
+.collectorStepIcon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid #d1dacb;
+  background: #f1f5ec;
+  color: #3a5620;
+}
+
+.collectorStepBody {
+  min-width: 0;
+}
+
+.collectorStepHead {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.collectorStepNum {
+  color: #4c7028;
+  font-family: ui-monospace, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.collectorStepBody strong {
+  font-size: 0.96rem;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+
+.collectorStepBody p {
+  margin: 0.2rem 0 0.45rem;
+  color: #445346;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.collectorStepTag {
+  display: inline-block;
+  padding: 0.14rem 0.48rem;
+  background: #edf2e6;
+  color: #3c5328;
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+}
+
+.collectorFlowBar {
+  height: 3px;
+  overflow: hidden;
+  background: #d5ded0;
+}
+
+.collectorFlowBar span {
+  display: block;
+  width: 34%;
+  height: 100%;
+  background: #4c7028;
+  animation: collector-bar-slide 7.2s ease-in-out infinite;
+}
+
+@keyframes collector-step-cycle {
+  0%,
+  30% {
+    border-color: #4c7028;
+    background: #ffffff;
+    box-shadow: 0 6px 18px rgba(22, 32, 25, 0.06);
+  }
+  38%,
+  100% {
+    border-color: #c9d2c2;
+    background: #fafbf7;
+    box-shadow: none;
+  }
+}
+
+@keyframes collector-bar-slide {
+  0% {
+    transform: translateX(0%);
+  }
+  33% {
+    transform: translateX(97%);
+  }
+  66% {
+    transform: translateX(194%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+@media (max-width: 900px) {
+  .collectorGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collectorStep,
+  .collectorFlowBar span {
+    animation: none !important;
+  }
 }

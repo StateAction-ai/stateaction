@@ -1,7 +1,12 @@
 {
   "schema": "stateaction.r2-bucket-policy.v1",
   "buckets": {
-    "stateaction-prod": { "origins": ["https://stateaction-web.onrender.com"] },
+    "stateaction-prod": {
+      "origins": [
+        "https://stateaction.ai",
+        "https://stateaction-web.onrender.com"
+      ]
+    },
     "stateaction-stage": { "origins": [] }
   },
   "cors": {

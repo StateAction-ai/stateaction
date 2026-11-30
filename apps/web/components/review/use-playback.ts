@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { shouldRestartFromEnd } from "../../lib/review/playback";
 import type { VideoSource } from "../../lib/review/types";
 import { fetchVideoUrl, MAX_RENEWALS } from "../../lib/review/video-url";
 
@@ -30,6 +31,7 @@ export function usePlayback(
   const awaitingMedia = useRef(false);
   const expiresAt = useRef(0);
   const wantPlay = useRef(false);
+  const endedAtRange = useRef(false);
   const readPath = source.kind === "broker" ? source.readPath : null;
   const readMethod =
     source.kind === "broker" ? (source.readMethod ?? "POST") : "POST";
@@ -146,6 +148,7 @@ export function usePlayback(
         const next = Math.max(0, el.currentTime - offset);
         if (rangeDuration !== undefined && next >= rangeDuration) {
           wantPlay.current = false;
+          endedAtRange.current = true;
           el.pause();
           el.currentTime = lastSourceTime;
           commit(rangeDuration);
@@ -188,6 +191,7 @@ export function usePlayback(
         rangeDuration ??
         (el && Number.isFinite(el.duration) ? el.duration : durationS);
       const next = Math.min(Math.max(0, to), end);
+      endedAtRange.current = false;
       commit(next);
       setSeekCount((count) => count + 1);
       const play = startPlaying && rangeDuration !== 0;
@@ -225,7 +229,16 @@ export function usePlayback(
       setPlaying(false);
       return;
     }
-    if (el?.ended || tRef.current >= durationS) {
+    if (
+      shouldRestartFromEnd({
+        currentTimeS: tRef.current,
+        durationS,
+        rangeDurationS: rangeDuration,
+        mediaDurationS: el?.duration,
+        mediaEnded: Boolean(el?.ended),
+        endedAtRange: endedAtRange.current,
+      })
+    ) {
       seek(0, true);
       return;
     }
