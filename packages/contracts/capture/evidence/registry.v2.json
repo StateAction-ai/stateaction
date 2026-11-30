@@ -1,0 +1,13 @@
+{
+  "schema": "stateaction.capture.evidence_registry.v2",
+  "evidence": {
+    "stateaction.capture.android_camera2_evidence.v2": {
+      "file": "android-camera2-evidence.v2.schema.json",
+      "sha256": "7427fcbbc1edc47e7f215d95b47f90868f365bc9409ee6be903672e9653fad88",
+      "capture_source_role": "recorder_metadata",
+      "filename": "camera2-evidence.jsonl",
+      "format": "utf8_json_lines",
+      "max_line_bytes": 65536
+    }
+  }
+}

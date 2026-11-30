@@ -2,10 +2,10 @@ import "dart:convert";
 import "dart:io";
 import "dart:typed_data";
 
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
 
 /// Pure-Dart reader for the MCAP files produced by the app's own recorder
-/// (`ios/Runner/ar_recorder/data/MCAPWriter.swift`): chunked, indexed,
+/// (`ios/Runner/capture_recorder/data/MCAPWriter.swift`): chunked, indexed,
 /// **uncompressed** MCAP v0 with a full summary section.
 ///
 /// Reads the footer + summary for the topic list, then uses ChunkIndex /
@@ -37,6 +37,7 @@ class McapReader {
   static const int _opMetadataIndex = 0x0D;
 
   final RandomAccessFile _file;
+  String get path => _file.path;
   final int _fileLength;
 
   /// Serializes async ops on [_file] — RandomAccessFile forbids concurrent use.
@@ -111,7 +112,14 @@ class McapReader {
   /// the MessageIndex records of every chunk that contains it. Sorted by
   /// logTime.
   Future<List<McapMessageRef>> buildTopicIndex(int channelId) async {
-    final refs = <McapMessageRef>[];
+    final refs = await streamTopicIndex(channelId).toList();
+    refs.sort((a, b) => a.logTimeNs.compareTo(b.logTimeNs));
+    return refs;
+  }
+
+  /// Reads bounded index batches in file order. Native RGB is written in
+  /// timestamp order, so replay can remux a long take without indexing it all.
+  Stream<McapMessageRef> streamTopicIndex(int channelId) async* {
     for (final chunk in chunkIndexes) {
       final indexOffset = chunk.messageIndexOffsets[channelId];
       if (indexOffset == null) continue;
@@ -127,16 +135,12 @@ class McapReader {
       while (buf.offset < entriesEnd) {
         final logTime = buf.uint64();
         final offsetInChunk = buf.uint64();
-        refs.add(
-          McapMessageRef(
-            logTimeNs: logTime,
-            fileOffset: recordsBase + offsetInChunk,
-          ),
+        yield McapMessageRef(
+          logTimeNs: logTime,
+          fileOffset: recordsBase + offsetInChunk,
         );
       }
     }
-    refs.sort((a, b) => a.logTimeNs.compareTo(b.logTimeNs));
-    return refs;
   }
 
   /// Reads the full Message record at [ref] (header + raw CDR payload).

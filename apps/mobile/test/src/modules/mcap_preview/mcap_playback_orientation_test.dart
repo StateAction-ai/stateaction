@@ -6,13 +6,13 @@ import "dart:ui" as ui;
 import "package:flutter/material.dart";
 import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
-import "package:stera/src/modules/mcap_preview/helpers/mcap_playback_orientation.dart";
-import "package:stera/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/player/mcap_frame_view.dart";
-import "package:stera/src/services/mcap_reader/cdr/scene3d.dart";
-import "package:stera/src/services/mcap_reader/mcap_reader.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_file_tile/mcap_recording_thumbnail.dart";
+import "package:stateaction_collector/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/helpers/mcap_playback_orientation.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/player/mcap_frame_view.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/scene3d.dart";
+import "package:stateaction_collector/src/services/mcap_reader/mcap_reader.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_file_tile/mcap_recording_thumbnail.dart";
 
 Pose3D roll(double radians) => Pose3D(
   x: 0,

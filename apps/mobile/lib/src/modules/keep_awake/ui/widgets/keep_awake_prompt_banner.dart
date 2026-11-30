@@ -1,10 +1,10 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_toggle_switch.dart";
-import "package:stera/src/core/common/widgets/pressable.dart";
-import "package:stera/src/modules/keep_awake/helpers/keep_awake_controller.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toggle_switch.dart";
+import "package:stateaction_collector/src/core/common/widgets/pressable.dart";
+import "package:stateaction_collector/src/modules/keep_awake/helpers/keep_awake_controller.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/material.dart";
 
 /// Inline control shown while uploads are active. Uploads always keep running,

@@ -1,6 +1,6 @@
 import "dart:convert";
 
-import "package:stera/src/services/upload_service/data/models/s3_presign_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/s3_presign_response.dart";
 import "package:drift/drift.dart";
 
 /// Type converter for storing S3PresignResponse in the database as JSON string

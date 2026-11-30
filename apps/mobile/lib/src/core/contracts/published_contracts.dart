@@ -1,7 +1,7 @@
 import "dart:convert";
 
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.g.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.g.dart";
 
 /// Shared validator ([ContractRegistry] from `packages/contracts/dart`) built
 /// from exact published auth, recording registration, source and seal documents,

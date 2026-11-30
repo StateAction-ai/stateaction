@@ -1,20 +1,20 @@
 import "dart:async";
 import "dart:io";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/modules/upload_estimate/services/upload_speed_tracker.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/modules/upload_estimate/services/upload_speed_tracker.dart";
 import "package:drift/drift.dart" show Value;
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/upload_db.dart";
-import "package:stera/src/services/db/upload_session_db.dart";
-import "package:stera/src/services/db/schema/enums/session_state.dart";
-import "package:stera/src/services/upload_service/coordinator/windowed_upload_coordinator.dart";
-import "package:stera/src/services/upload_service/channels/ios_windowed_uploader_service.dart";
-import "package:stera/src/services/upload_service/data/typedef/upload_progress.dart";
-import "package:stera/src/services/upload_service/diagnostics/upload_log.dart";
-import "package:stera/src/services/upload_service/utils/mcap_finalization.dart";
-import "package:stera/src/services/upload_service/utils/resolve_file_path.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/upload_db.dart";
+import "package:stateaction_collector/src/services/db/upload_session_db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/session_state.dart";
+import "package:stateaction_collector/src/services/upload_service/coordinator/windowed_upload_coordinator.dart";
+import "package:stateaction_collector/src/services/upload_service/channels/ios_windowed_uploader_service.dart";
+import "package:stateaction_collector/src/services/upload_service/data/typedef/upload_progress.dart";
+import "package:stateaction_collector/src/services/upload_service/diagnostics/upload_log.dart";
+import "package:stateaction_collector/src/services/upload_service/utils/mcap_finalization.dart";
+import "package:stateaction_collector/src/services/upload_service/utils/resolve_file_path.dart";
 import "package:rxdart/rxdart.dart";
 
 /// Service responsible for managing uploads to S3 using multipart upload.

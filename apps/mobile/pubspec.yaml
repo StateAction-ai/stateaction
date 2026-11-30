@@ -1,4 +1,4 @@
-name: stera
+name: stateaction_collector
 description: "infra for spatial intelligence"
 publish_to: "none"
 version: 0.0.1+1
@@ -42,8 +42,8 @@ dependencies:
   uuid: ^4.4.0
   video_player: ^2.8.2
   wakelock_plus: ^1.4.0
-  stera_recorder:
-    path: ../../packages/stera_recorder
+  capture_recorder:
+    path: ../../packages/capture_recorder
   stateaction_contracts:
     path: ../../packages/contracts/dart
 
@@ -59,8 +59,6 @@ flutter:
   uses-material-design: true
   assets:
     - .env
-    - assets/images/
-    - assets/images/onboarding/
     - assets/images/ui/
     - assets/fonts/
     - assets/icon/

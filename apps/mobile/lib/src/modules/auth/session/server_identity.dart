@@ -1,5 +1,5 @@
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
 
 /// Server-owned identity from `GET /api/v1/me`, bound to the published
 /// `http.me.v1` contract (inside `http.success-envelope.v1`).

@@ -1,5 +1,5 @@
 import "dart:developer";
-import "package:stera/src/core/config/constants/app_constants.dart";
+import "package:stateaction_collector/src/core/config/constants/app_constants.dart";
 import "package:flutter/widgets.dart";
 import "package:url_launcher/url_launcher_string.dart";
 

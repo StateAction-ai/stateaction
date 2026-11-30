@@ -1,8 +1,7 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 
 /// Shown when cold-boot bootstrap throws. Offers a single retry that re-runs
@@ -18,12 +17,7 @@ class StartupErrorView extends StatelessWidget {
       backgroundColor: context.colors.surfaceTertiary,
       body: Container(
         width: context.w,
-        decoration: const BoxDecoration(
-          image: DecorationImage(
-            image: AssetImage(AppAssets.texture),
-            fit: BoxFit.cover,
-          ),
-        ),
+        color: context.colors.surfacePrimary,
         child: Center(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),

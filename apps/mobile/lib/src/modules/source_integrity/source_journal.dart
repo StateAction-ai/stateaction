@@ -434,6 +434,26 @@ class SourceJournal {
     });
   }
 
+  Set<String> get serverReceivedFileIds => {
+    for (final entry in _entries)
+      if (entry.name == "file_server_received") entry.data["fileId"]! as String,
+  };
+
+  Future<void> recordServerReceived(OwnerContext ctx, String fileId) {
+    return _tx(() async {
+      _checkOwner(ctx);
+      if (hasConflict) throw const SourceConflict("journal");
+      if (state != "seal_ready" ||
+          !reservations.values.any((fact) => fact["serverFileId"] == fileId)) {
+        throw const JournalCorrupt(
+          "received file is outside the sealed inventory",
+        );
+      }
+      if (serverReceivedFileIds.contains(fileId)) return;
+      await _appendNow("event", "file_server_received", {"fileId": fileId});
+    });
+  }
+
   /// Durable sticky conflict for a frozen fact the caller found to differ.
   /// Returns the exception to throw.
   Future<SourceConflict> recordConflict(

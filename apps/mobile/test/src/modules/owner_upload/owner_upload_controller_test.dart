@@ -2,26 +2,26 @@ import "dart:convert";
 import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/core/contracts/published_contracts.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/auth/session/backend_origin.dart";
-import "package:stera/src/modules/auth/session/offline_eligibility.dart";
-import "package:stera/src/modules/auth/session/secret_store.dart";
-import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera/src/modules/owner_upload/create_request_builder.dart";
-import "package:stera/src/modules/owner_upload/native_session_binder.dart";
-import "package:stera/src/modules/owner_upload/owner_control_api.dart";
-import "package:stera/src/modules/owner_upload/owner_upload_controller.dart";
-import "package:stera/src/modules/owner_upload/take_upload_view.dart";
-import "package:stera/src/modules/source_integrity/session_path.dart";
-import "package:stera/src/modules/source_integrity/posix_fd_hash_backend.dart";
-import "package:stera/src/modules/source_integrity/source_journal.dart";
-import "package:stera/src/modules/source_integrity/source_sealer.dart";
-import "package:stera/src/modules/source_integrity/stable_hasher.dart";
-import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/offline_eligibility.dart";
+import "package:stateaction_collector/src/modules/auth/session/secret_store.dart";
+import "package:stateaction_collector/src/modules/auth/session/session_cookie_jar.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/owner_upload/create_request_builder.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_session_binder.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_control_api.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_upload_controller.dart";
+import "package:stateaction_collector/src/modules/owner_upload/take_upload_view.dart";
+import "package:stateaction_collector/src/modules/source_integrity/session_path.dart";
+import "package:stateaction_collector/src/modules/source_integrity/posix_fd_hash_backend.dart";
+import "package:stateaction_collector/src/modules/source_integrity/source_journal.dart";
+import "package:stateaction_collector/src/modules/source_integrity/source_sealer.dart";
+import "package:stateaction_collector/src/modules/source_integrity/stable_hasher.dart";
+import "package:stateaction_collector/src/services/recordings_service/data/models/recording_session.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 import "../auth/session/fake_better_auth_server.dart";
 import "../source_integrity/native_closed_source_ack_test.dart" as native;
@@ -545,6 +545,35 @@ void main() {
       ),
     );
   }
+
+  test(
+    "missing sealed files keep Resume available until acknowledged",
+    () async {
+      await bindOwner(aliceId);
+      await signIn("alice@example.test");
+      await controller.startOrResume(session);
+      expect(port.tasks, hasLength(3));
+      markNativeState("completed", state: NativeTaskState.uploaded);
+      final missing = port.tasks.keys.last;
+      port.tasks.remove(missing);
+      await controller.refresh([session]);
+      expect(controller.viewFor(dirName).stage, UploadStage.needsResume);
+      expect(controller.viewFor(dirName).action, UploadAction.resume);
+
+      backend.uploadState = "completed";
+      port.resumeResult = const NativeResumeResult(
+        rearmed: 0,
+        scheduled: false,
+        scheduler: NativeUploadScheduler.uidt,
+        reason: "nothing_to_upload",
+      );
+      await controller.startOrResume(session);
+      expect(controller.viewFor(dirName).stage, UploadStage.serverReceived);
+      expect(port.tasks, hasLength(2));
+      await controller.refresh([session]);
+      expect(controller.viewFor(dirName).stage, UploadStage.serverReceived);
+    },
+  );
 
   test(
     "a returning owner can visibly resume native work blocked on logout",

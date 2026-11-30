@@ -3,10 +3,10 @@ import "dart:ui" as ui;
 
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
-import "package:stera/src/modules/mcap_preview/helpers/mcap_playback_orientation.dart";
-import "package:stera/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
-import "package:stera/src/services/mcap_reader/mcap_reader.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/helpers/mcap_playback_orientation.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/services/mcap_reader/mcap_reader.dart";
 
 /// Playback controller for one MCAP topic: builds the message index, then
 /// plays messages back on their recorded timeline (or scrubs/steps through

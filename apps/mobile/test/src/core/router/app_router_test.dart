@@ -1,13 +1,13 @@
 import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/modules/auth/ui/login_page.dart";
-import "package:stera/src/modules/capture/ui/capture_page.dart";
-import "package:stera/src/modules/home/ui/navigation_page.dart";
-import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/modules/auth/ui/login_page.dart";
+import "package:stateaction_collector/src/modules/capture/ui/capture_page.dart";
+import "package:stateaction_collector/src/modules/home/ui/navigation_page.dart";
+import "package:stateaction_collector/src/modules/recordings/providers/recordings_provider.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 void main() {
   setUp(() {
@@ -31,7 +31,7 @@ void main() {
         MultiProvider(
           providers: [
             ChangeNotifierProvider(
-              create: (_) => ArRecorderProvider(
+              create: (_) => CaptureRecorderProvider(
                 preferences: InMemoryRecorderPreferences(),
                 permissions: const _DeniedRecorderPermissions(),
               ),

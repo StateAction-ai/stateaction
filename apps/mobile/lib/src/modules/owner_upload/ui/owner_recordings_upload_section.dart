@@ -3,27 +3,29 @@ import "dart:async";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_sizes.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/common/widgets/app_card.dart";
-import "package:stera/src/core/common/widgets/app_slider_dialog.dart";
-import "package:stera/src/core/common/widgets/section_header.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/modules/auth/ui/widgets/login_modal.dart";
-import "package:stera/src/modules/home/data/enums/current_page.dart";
-import "package:stera/src/modules/home/providers/navigation_provider.dart";
-import "package:stera/src/modules/owner_upload/native_source_guard.dart";
-import "package:stera/src/modules/owner_upload/owner_upload_controller.dart";
-import "package:stera/src/modules/owner_upload/owner_upload_services.dart";
-import "package:stera/src/modules/owner_upload/take_upload_view.dart";
-import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera/src/modules/recordings/ui/widgets/recording_session_tile.dart";
-import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_sizes.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_card.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_slider_dialog.dart";
+import "package:stateaction_collector/src/core/common/widgets/section_header.dart";
+import "package:stateaction_collector/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/modules/auth/ui/widgets/login_modal.dart";
+import "package:stateaction_collector/src/modules/home/data/enums/current_page.dart";
+import "package:stateaction_collector/src/modules/home/providers/navigation_provider.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/mcap_preview_page.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_source_guard.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_upload_controller.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_upload_services.dart";
+import "package:stateaction_collector/src/modules/owner_upload/take_upload_view.dart";
+import "package:stateaction_collector/src/modules/recordings/providers/recordings_provider.dart";
+import "package:stateaction_collector/src/modules/recordings/ui/widgets/recording_session_tile.dart";
+import "package:stateaction_collector/src/services/recordings_service/data/models/recording_session.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 /// Upload / Resume controls for the signed-in user's own recorded takes.
 /// Renders nothing unless the owner-bound native uploader is enabled, so the
@@ -67,8 +69,9 @@ class _OwnerRecordingsUploadSectionState
     }
     if (!TickerMode.valuesOf(context).enabled) return false;
     if (ModalRoute.of(context)?.isCurrent == false) return false;
-    final recorder = context.read<ArRecorderProvider>();
-    return !recorder.isRecording && recorder.state != ArRecorderState.stopping;
+    final recorder = context.read<CaptureRecorderProvider>();
+    return !recorder.isRecording &&
+        recorder.state != CaptureRecorderState.stopping;
   }
 
   void _onNavigation() {
@@ -190,6 +193,17 @@ class _OwnerRecordingsUploadSectionState
                 session: session,
                 view: view,
                 onAction: () => _act(controller, session, view),
+                onPreview:
+                    context.read<RecordingsProvider>().isFinalizing(session)
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => McapPreviewPage(
+                            sessionDir: session.fullPath,
+                            title: RecordingSessionTile.titleFor(session),
+                          ),
+                        ),
+                      ),
               ),
           ],
         ),
@@ -232,12 +246,14 @@ class OwnerTakeRow extends StatelessWidget {
     required this.session,
     required this.view,
     required this.onAction,
+    this.onPreview,
     super.key,
   });
 
   final RecordingSession session;
   final TakeUploadView view;
   final VoidCallback onAction;
+  final VoidCallback? onPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -248,6 +264,27 @@ class OwnerTakeRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Semantics(
+            button: onPreview != null,
+            label: "Preview recording",
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onPreview,
+              child: VideoThumbnail(
+                filePath: session.thumbnailPath,
+                durationMs: (session.durationSeconds * 1000).round(),
+                overlay: onPreview == null
+                    ? null
+                    : const Center(
+                        child: Icon(
+                          Icons.play_circle_fill,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+            ),
+          ),
+          AppSpacing.gapSm,
           Text(
             RecordingSessionTile.titleFor(session),
             maxLines: 1,

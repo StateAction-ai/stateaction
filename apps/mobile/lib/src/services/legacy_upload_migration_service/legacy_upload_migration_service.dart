@@ -1,11 +1,11 @@
 import "dart:io";
 import "package:drift/drift.dart";
 import "package:flutter/foundation.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/part_state.dart";
-import "package:stera/src/services/db/schema/enums/session_state.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/upload_service/chunk_plan/upload_chunk_planner.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/part_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/session_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/upload_service/chunk_plan/upload_chunk_planner.dart";
 
 /// Safe entrypoint for legacy upload migration.
 ///

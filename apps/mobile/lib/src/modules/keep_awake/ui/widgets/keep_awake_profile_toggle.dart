@@ -1,6 +1,6 @@
-import "package:stera/src/core/common/widgets/toggle_row.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/keep_awake/helpers/keep_awake_controller.dart";
+import "package:stateaction_collector/src/core/common/widgets/toggle_row.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/keep_awake/helpers/keep_awake_controller.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 

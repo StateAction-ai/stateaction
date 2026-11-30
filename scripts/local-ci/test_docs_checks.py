@@ -60,8 +60,10 @@ class LinkCheckTests(unittest.TestCase):
 
     def test_ignored_and_submodule_targets_are_not_broken_links(self):
         self.write(".gitignore", "captures/\n")
-        self.write(".gitmodules", '[submodule "s"]\n\tpath = stera-sdk\n\turl = x\n')
-        self.write("docs/a.md", "[c](../captures/a.json) [s](../stera-sdk/src/x.py)\n")
+        self.write(".gitmodules", '[submodule "s"]\n\tpath = fixture-sdk\n\turl = x\n')
+        self.write(
+            "docs/a.md", "[c](../captures/a.json) [s](../fixture-sdk/src/x.py)\n"
+        )
         self.assertEqual(self.check("docs/a.md"), [])
 
     def test_heading_slugs_follow_github(self):

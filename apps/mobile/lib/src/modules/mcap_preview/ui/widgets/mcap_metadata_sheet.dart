@@ -1,8 +1,8 @@
 import "package:flutter/material.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/sheet_header.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/sheet_header.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 
 /// Bottom sheet showing one MCAP metadata record as selectable key/value
 /// text. Open it with [show].

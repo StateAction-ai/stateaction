@@ -1,16 +1,14 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/material.dart";
 
 /// Marks a build running with `NO_AUTH_MODE=true`: no account, no upload, no
 /// network. Shown in the settings screen so it's never a mystery why the
 /// account and upload surfaces are missing.
 ///
-/// Shaped like [OpenSourceBadge] but keyed off [C.textSecondary] rather than
-/// the brand accent — this states a build configuration, and shouldn't compete
-/// with the one chromatic cue the UI already spends on "open source".
+/// Marks the local capture mode.
 class NoAuthModeBadge extends StatelessWidget {
   const NoAuthModeBadge({super.key});
 

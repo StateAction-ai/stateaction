@@ -1,13 +1,13 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/common/widgets/pressable.dart";
-import "package:stera/src/modules/upload/helpers/upload_utils.dart";
-import "package:stera/src/modules/upload_estimate/helpers/upload_estimate_format.dart";
-import "package:stera/src/modules/upload_estimate/services/upload_speed_tracker.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/common/widgets/pressable.dart";
+import "package:stateaction_collector/src/modules/upload/helpers/upload_utils.dart";
+import "package:stateaction_collector/src/modules/upload_estimate/helpers/upload_estimate_format.dart";
+import "package:stateaction_collector/src/modules/upload_estimate/services/upload_speed_tracker.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/material.dart";
 
 /// Shown right after an upload starts to give the user an approximate time to

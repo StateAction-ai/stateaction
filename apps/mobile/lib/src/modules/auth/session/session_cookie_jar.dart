@@ -1,8 +1,8 @@
 import "dart:convert";
 import "dart:io" show Cookie;
 
-import "package:stera/src/modules/auth/session/backend_origin.dart";
-import "package:stera/src/modules/auth/session/secret_store.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/secret_store.dart";
 
 /// One stored Better Auth cookie. Values are credentials: [toString] redacts.
 class StoredCookie {

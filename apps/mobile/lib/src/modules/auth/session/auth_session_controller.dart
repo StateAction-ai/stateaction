@@ -1,7 +1,7 @@
 import "package:flutter/foundation.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
-import "package:stera/src/modules/auth/session/offline_eligibility.dart";
-import "package:stera/src/modules/auth/session/server_identity.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/modules/auth/session/offline_eligibility.dart";
+import "package:stateaction_collector/src/modules/auth/session/server_identity.dart";
 
 /// Session state as the capture/upload owner fence sees it.
 ///

@@ -1,23 +1,22 @@
 import "dart:async";
 
 import "package:flutter/material.dart";
+import "package:capture_recorder/capture_recorder.dart";
 import "package:provider/provider.dart";
 import "package:solar_icons/solar_icons.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_sizes.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/common/widgets/app_header.dart";
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
-import "package:stera/src/modules/ar_recorder/helpers/ar_recorder_launcher.dart";
-import "package:stera/src/modules/ar_recorder/ui/widgets/ar_recording_settings_pannel/ar_recording_settings_header_button.dart";
-import "package:stera/src/modules/capture/ui/widgets/capture_recordings_section.dart";
-import "package:stera/src/modules/demo/ui/widgets/app_demo_video_inline_intro_card.dart";
-import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_sizes.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_header.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/modules/capture_recorder/helpers/capture_recorder_launcher.dart";
+import "package:stateaction_collector/src/modules/capture/ui/widgets/capture_recordings_section.dart";
+import "package:stateaction_collector/src/modules/home/ui/widgets/recording_guide_button.dart";
+import "package:stateaction_collector/src/modules/recordings/providers/recordings_provider.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
 
 /// The whole app shell in a `NO_AUTH_MODE` build: record, then browse and
 /// preview what was recorded.
@@ -67,7 +66,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     if (_launching) return;
     setState(() => _launching = true);
 
-    final (sessionDir, failure) = await ArRecorderLauncher.launch(context);
+    final (sessionDir, failure) = await CaptureRecorderLauncher.launch(context);
 
     if (!mounted) return;
     setState(() => _launching = false);
@@ -90,42 +89,49 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    // Outer Scaffold + textured Container + inner transparent Scaffold, the
+    // Outer Scaffold, background Container and inner transparent Scaffold, the
     // same shell `ProfilePage` uses. In the authed build `NavigationPage`
     // supplies the outer Scaffold (it owns the bottom nav) and `HomePage` the
     // inner one; with no bottom nav this page has to carry both itself, or the
-    // texture stops short of the screen edges.
+    // background stops short of the screen edges.
     return Scaffold(
       body: Container(
         width: context.w,
         height: context.h,
-        decoration: BoxDecoration(
-          image: DecorationImage(
-            image: const AssetImage(AppAssets.texture),
-            fit: BoxFit.cover,
-            colorFilter: ColorFilter.mode(
-              context.colors.surfacePrimary,
-              BlendMode.modulate,
-            ),
-          ),
-        ),
+        color: context.colors.surfacePrimary,
         child: SafeArea(
           child: Scaffold(
             backgroundColor: Colors.transparent,
             appBar: AppHeader(
-              text1: "Stera",
-              text2: " by FPV Labs",
+              text1: "StateAction",
+              text2: " Collector",
               customStyle2: context.textTheme.head3XlHandjet.copyWith(
                 fontWeight: AppType.bold,
                 fontSize: AppType.xl3Plus,
               ),
-              actions: const [ArRecordingSettingsHeaderButton()],
+              actions: [
+                IconButton(
+                  tooltip: "Export device capability report",
+                  icon: const Icon(Icons.ios_share),
+                  onPressed: () async {
+                    try {
+                      await CaptureRecorderChannel.channel.invokeMethod<void>(
+                        "exportDeviceCapabilityReport",
+                      );
+                    } catch (_) {
+                      if (context.mounted) {
+                        AppToast.show(
+                          title: "Device report could not be exported",
+                          appToastType: AppToastType.error,
+                        );
+                      }
+                    }
+                  },
+                ),
+              ],
             ),
             // The content scrolls as one column and only the action is pinned —
             // the same footer layout `AddUploadPage` uses for `UploadActions`.
-            // The demo card has an intrinsic height, so leaving it and the
-            // recordings grid as siblings of a pinned button overflows a short
-            // screen.
             body: Column(
               children: [
                 Expanded(
@@ -138,8 +144,6 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                       physics: AlwaysScrollableScrollPhysics(),
                       child: Column(
                         children: [
-                          // Still thumbnail when DEMO_VIDEO_URL is unset (common
-                          // in NO_AUTH_MODE); inline playback when it is set.
                           Padding(
                             padding: EdgeInsets.fromLTRB(
                               AppSpacing.lg,
@@ -147,7 +151,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                               AppSpacing.lg,
                               AppSpacing.none,
                             ),
-                            child: AppDemoVideoInlineIntroCard(),
+                            child: RecordingGuideButton(),
                           ),
                           AppSpacing.gapLg,
                           CaptureRecordingsSection(),
@@ -165,14 +169,14 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                     key: const ValueKey("start-recording-button"),
                     type: ButtonType.primary,
                     size: ButtonSizes.lg,
-                    text: "Start Recording",
+                    text: "Open camera",
                     isLoading: _launching,
                     leadingIcon: Icon(
                       SolarIconsOutline.videocameraRecord,
                       size: 20,
                       color: context.colors.textInversePrimary,
                     ),
-                    onPressed: _startRecording,
+                    onPressed: () => _startRecording(),
                   ),
                 ),
               ],

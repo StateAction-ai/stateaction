@@ -23,7 +23,7 @@ Passwords, cookies and server secrets never enter `.env`, the APK, test source, 
 ## Build the separate dev package
 
 `-PstateactionApplicationId` is the supported Gradle mechanism (see `apps/mobile/android/app/build.gradle.kts`); the label
-becomes `StateAction Dev`. The original `open.fpvlabs.stera` package is untouched.
+becomes `StateAction Dev`. The original `ai.stateaction.collector` package is untouched.
 
 ```sh
 source scripts/env.sh

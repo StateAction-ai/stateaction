@@ -8,4 +8,4 @@ test `actualAndroidEncoderAndMcapWriterExportCrossClockFixture`.
 SHA-256: `61b06cdda3bbb67adf40fa8b7149166e0a1c4d1131cb949680bc1a825c55002a`.
 No physical camera/depth data or contributor footage is included. This frozen
 fixture exercises the app's Dart MCAP reader and version-gated viewing defaults.
-Source generation is in `packages/stera_recorder/android/src/androidTest/`.
+Source generation is in `packages/capture_recorder/android/src/androidTest/`.

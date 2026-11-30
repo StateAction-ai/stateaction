@@ -1,8 +1,8 @@
 import "dart:convert";
 
-import "package:stera/src/modules/auth/session/backend_origin.dart";
-import "package:stera/src/modules/auth/session/secret_store.dart";
-import "package:stera/src/modules/auth/session/server_identity.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/secret_store.dart";
+import "package:stateaction_collector/src/modules/auth/session/server_identity.dart";
 
 /// Proof that the server last saw [authUserId] as an active collector.
 ///

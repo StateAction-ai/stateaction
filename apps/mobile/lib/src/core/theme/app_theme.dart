@@ -1,5 +1,5 @@
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/colors.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/colors.dart";
 // `CupertinoPageTransitionsBuilder` is not re-exported by material.dart on this
 // Flutter version, so this import is load-bearing despite the analyzer hint.
 // ignore: unnecessary_import

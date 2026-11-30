@@ -1,5 +1,5 @@
 import "package:drift/drift.dart";
-import "package:stera/src/services/db/schema/enums/session_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/session_state.dart";
 
 /// One row per file the user wants uploaded.
 ///

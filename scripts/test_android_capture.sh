@@ -18,19 +18,19 @@ mkdir -p "$CAPTURE_TEST_RESULTS"
 # Incremental Gradle tasks; no production app install and no connectedAndroidTest.
 (
   cd "$CAPTURE_APP_ROOT/android"
-  ./gradlew :stera_recorder:testDebugUnitTest :stera_recorder:assembleDebugAndroidTest --console=plain
+  ./gradlew :capture_recorder:testDebugUnitTest :capture_recorder:assembleDebugAndroidTest --console=plain
 ) | tee "$CAPTURE_TEST_RESULTS/build.log"
-CAPTURE_TEST_APK="$CAPTURE_APP_ROOT/build/stera_recorder/outputs/apk/androidTest/debug/stera_recorder-debug-androidTest.apk"
+CAPTURE_TEST_APK="$CAPTURE_APP_ROOT/build/capture_recorder/outputs/apk/androidTest/debug/capture_recorder-debug-androidTest.apk"
 # Verify the personal full user and exact package scope before any mutation.
 python3 "$SCRIPT_DIR/android_personal_device.py" --serial "$CAPTURE_EMULATOR_SERIAL" --user 0 install \
-  --package open.fpvlabs.stera.ar_recorder.test --apk "$CAPTURE_TEST_APK" --test-apk
+  --package ai.stateaction.capture.recorder.test --apk "$CAPTURE_TEST_APK" --test-apk
 python3 "$SCRIPT_DIR/android_personal_device.py" --serial "$CAPTURE_EMULATOR_SERIAL" --user 0 check \
-  --package open.fpvlabs.stera.ar_recorder.test
+  --package ai.stateaction.capture.recorder.test
 adb -s "$CAPTURE_EMULATOR_SERIAL" shell am instrument --user 0 -w -r \
-  open.fpvlabs.stera.ar_recorder.test/androidx.test.runner.AndroidJUnitRunner \
+  ai.stateaction.capture.recorder.test/androidx.test.runner.AndroidJUnitRunner \
   | tee "$CAPTURE_TEST_RESULTS/instrumentation.log"
 python3 "$SCRIPT_DIR/android_personal_device.py" --serial "$CAPTURE_EMULATOR_SERIAL" --user 0 check \
-  --package open.fpvlabs.stera.ar_recorder.test
+  --package ai.stateaction.capture.recorder.test
 # Android's am command can exit zero despite test failures.
 python3 - "$CAPTURE_TEST_RESULTS/instrumentation.log" <<'PY'
 import pathlib, re, sys
@@ -38,7 +38,7 @@ result = pathlib.Path(sys.argv[1]).read_text()
 if not re.search(r'OK \([1-9][0-9]* tests?\)', result) or 'FAILURES!!!' in result:
     raise SystemExit('Android instrumentation did not report a successful test suite')
 PY
-adb -s "$CAPTURE_EMULATOR_SERIAL" exec-out run-as open.fpvlabs.stera.ar_recorder.test --user 0 \
+adb -s "$CAPTURE_EMULATOR_SERIAL" exec-out run-as ai.stateaction.capture.recorder.test --user 0 \
   tar -C files -cf - geometry-fixtures > "$CAPTURE_TEST_RESULTS/geometry-fixtures.tar"
 tar -xf "$CAPTURE_TEST_RESULTS/geometry-fixtures.tar" -C "$CAPTURE_TEST_RESULTS"
 printf 'Tests passed. Native producer fixtures and logs: %s\n' "$CAPTURE_TEST_RESULTS"

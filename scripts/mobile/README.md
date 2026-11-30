@@ -9,12 +9,8 @@ memory reserve prevent unbounded Gradle/emulator work. Install and verify the
 refusal never permits an unbounded retry. Local `run.py` enters it automatically.
 
 The existing collector is `apps/mobile`; its reusable recorder is
-`packages/stera_recorder`. Both are real Nx projects using Flutter/pub and Gradle,
-not Node packages. Imported upstream ancestry and source evidence are retained in
-[the import record](../../third_party/stera-app/IMPORT.md) and
-[historical receipt](../../docs/validation/mobile-source-import.json). Current
-SA-10 checks and intentional import adaptations are in the
-[qualification record](../../docs/validation/sa-10-import.json).
+`packages/capture_recorder`. Both are real Nx projects using Flutter/pub and Gradle,
+not Node packages. [Capture and calibration](../../docs/components/android-camera2-collector.md) describes the current Camera2 recorder. [Mobile presentation reuse](../../docs/mobile-ui-reuse.md) records the UI provenance.
 
 Use the pinned [mobile toolchain](../../config/mobile-toolchain.json): Flutter
 3.44.6/Dart 3.12.2, JDK 21, Android SDK 36, NDK 28.2.13676358 and Gradle 8.14.
@@ -83,17 +79,17 @@ assembly using the [command-line build tools](https://developer.android.com/buil
 Instrumentation APK assembly compiles test code; it does not execute tests in an
 emulator or on a device.
 
-`prepare` runs locked pub resolution, including the retained recorder example.
+`prepare` runs locked pub resolution,.
 It creates only a missing `.env` asset with
 `NO_AUTH_MODE=true`; an existing private asset is preserved. Keep both app and
-recorder and recorder-example `pubspec.lock` files committed. The app depends on the recorder in the
+recorder `pubspec.lock` files committed. The app depends on the recorder in the
 Nx graph. Native JVM tests and instrumentation APK assembly complete before the
 actual app APK build, avoiding concurrent Gradle writes. They do not run or
 install instrumentation on a device. Gradle has a 3 GB heap, 1 GB metaspace cap,
 two workers and a 512 MB Kotlin daemon heap to fit the small Linux CI runner.
 
 Format targets check Git-visible Dart and supported config/docs throughout each
-project, including tools and examples. Generated build/SDK state is excluded;
+project, including tools. Generated build/SDK state is excluded;
 the Dart language floor and formatter match the installed staged hook.
 
 The app APK target has caching disabled: Flutter bundles `.env`, and private
@@ -102,12 +98,13 @@ private assets and build outputs are excluded from source inputs. Analysis,
 unit tests and public native fixture outputs use declared source/toolchain
 inputs. Real device/capture checks must always run uncached.
 
-The inherited recorder uses JPEG messages in MCAP. H.264 processing, cloud
-workers, auth/upload replacement and UI changes belong to subsequent tickets.
+The recorder writes H.264 and calibrated IMU to MCAP and seals a raw Camera2 evidence companion.
 The synthetic checked-in MCAP regression fixture is not contributor footage.
 
 Before any physical test, finish local checks and follow the
 [personal-profile rules](../../AGENTS.md) and
-[guarded helper](../ANDROID_PERSONAL_DEVICE.md). This source import performs no
-device operation, and no passing host build qualifies physical camera behavior,
-thermal performance or iOS signing.
+[guarded helper](../ANDROID_PERSONAL_DEVICE.md). A host build does not qualify physical camera or thermal behavior.
+
+## Camera2 collector on the guarded emulator
+
+Build the debug collector with application ID ai.stateaction.collector.sa139sim and Dart define STATEACTION_H264_SIMULATION=true. Run scripts/mobile/check_collector_camera2.py under the emulator lane with --serial emulator-5582, --apk pointing to that build, --output under artifacts, and --runs 20. Install the jsonschema and mcap Python packages in the test environment. Use the shared hardware-accelerated VirtualScene profile. The check uses the real Mount check, random Stop times, both landscapes and local playback, and verifies the closed source files and sensor rows.

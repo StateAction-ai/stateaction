@@ -1,15 +1,14 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_card.dart";
-import "package:stera/src/core/common/widgets/app_header_action_button.dart";
-import "package:stera/src/core/common/widgets/app_popup_menu/app_popup_menu.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/modules/ar_recorder/ui/widgets/ar_recording_settings_pannel/ar_recording_settings_header_button.dart";
-import "package:stera/src/modules/upload/ui/views/not_started_videos_grid_view.dart";
-import "package:stera/src/modules/upload/ui/widgets/recover_recordings_action.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_actions.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_guidelines_bottomsheet.dart";
-import "package:stera/src/core/common/widgets/app_header.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_card.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_header_action_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_popup_menu/app_popup_menu.dart";
+import "package:stateaction_collector/src/modules/capture_recorder/ui/widgets/capture_recording_settings_panel/capture_recording_settings_header_button.dart";
+import "package:stateaction_collector/src/modules/upload/ui/views/not_started_videos_grid_view.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/recover_recordings_action.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_actions.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_guidelines_bottomsheet.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_header.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 
 class AddUploadPage extends StatefulWidget {
@@ -65,7 +64,7 @@ class _AddUploadPageState extends State<AddUploadPage> {
             semanticLabel: action.label,
             onTap: action.onTap,
           ),
-      const ArRecordingSettingsHeaderButton(),
+      const CaptureRecordingSettingsHeaderButton(),
     ];
   }
 
@@ -74,16 +73,7 @@ class _AddUploadPageState extends State<AddUploadPage> {
     return Container(
       width: context.w,
       height: context.h,
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: const AssetImage(AppAssets.texture),
-          fit: BoxFit.cover,
-          colorFilter: ColorFilter.mode(
-            context.colors.surfacePrimary,
-            BlendMode.modulate,
-          ),
-        ),
-      ),
+      color: context.colors.surfacePrimary,
       child: SafeArea(
         child: Scaffold(
           backgroundColor: Colors.transparent,

@@ -1,34 +1,34 @@
-import "package:stera/src/modules/owner_upload/native_source_guard.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_source_guard.dart";
 import "dart:async";
 import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
 
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/modules/ar_recorder/helpers/ar_recorder_launcher.dart";
-import "package:stera/src/modules/ar_recorder/ui/widgets/ar_unsupported_device_bottom_sheet.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/home/data/models/video_metadata.dart";
-import "package:stera/src/modules/upload/providers/managers/upload_selection_manager.dart";
-import "package:stera/src/modules/upload/ui/widgets/duplicate_videos_bottomsheet.dart";
-import "package:stera/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera/src/modules/capture_ownership/owner_fence.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/db/upload_db.dart";
-import "package:stera/src/services/upload_service/utils/mcap_finalization.dart";
-import "package:stera/src/services/upload_service/utils/resolve_file_path.dart";
-import "package:stera/src/services/video_picker_service/video_picker_service.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/modules/capture_recorder/helpers/capture_recorder_launcher.dart";
+import "package:stateaction_collector/src/modules/capture_recorder/ui/widgets/ar_unsupported_device_bottom_sheet.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/home/data/models/video_metadata.dart";
+import "package:stateaction_collector/src/modules/upload/providers/managers/upload_selection_manager.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/duplicate_videos_bottomsheet.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/owner_fence.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/db/upload_db.dart";
+import "package:stateaction_collector/src/services/upload_service/utils/mcap_finalization.dart";
+import "package:stateaction_collector/src/services/upload_service/utils/resolve_file_path.dart";
+import "package:stateaction_collector/src/services/video_picker_service/video_picker_service.dart";
 import "package:drift/drift.dart" hide Column;
 import "package:path_provider/path_provider.dart";
 import "package:flutter/material.dart" hide Column;
 import "package:provider/provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 class VideoSourceManager extends ChangeNotifier {
   bool _loading = false;
@@ -68,7 +68,7 @@ class VideoSourceManager extends ChangeNotifier {
     // `recordVideosForUpload` already ran the Android AR-availability check
     // before its network calls, so the launcher skips it here rather than
     // showing the unsupported-device sheet a second time on the same tap.
-    final (sessionDir, launchFailure) = await ArRecorderLauncher.launch(
+    final (sessionDir, launchFailure) = await CaptureRecorderLauncher.launch(
       null,
       checkArSupport: false,
     );
@@ -95,7 +95,7 @@ class VideoSourceManager extends ChangeNotifier {
 
   /// Builds an [Upload] DB row for an AR session directory and inserts it.
   /// Used by both the single-device record flow (`recordVideos`) and the
-  /// recorder finalize handler in ArRecorderPage — both end up
+  /// recorder finalize handler in CaptureRecorderPage — both end up
   /// with a session dir on disk and need the same DB-side bookkeeping so
   /// the recording shows up in `NotStartedVideosGridView`.
   Future<(Upload?, Failure?)> createUploadFromSessionDir({
@@ -489,7 +489,8 @@ class VideoSourceManager extends ChangeNotifier {
     await Future<void>.delayed(const Duration(seconds: 1));
 
     if (Platform.isAndroid) {
-      final isArSupported = await ArRecorderService.checkArAvailability();
+      final isArSupported =
+          await CaptureRecorderService.checkCaptureAvailability();
       if (!isArSupported) {
         loading = false;
         if (context.mounted) {

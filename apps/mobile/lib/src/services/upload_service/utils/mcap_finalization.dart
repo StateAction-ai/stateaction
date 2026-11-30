@@ -7,7 +7,7 @@ import "dart:io";
 /// complete" signal.
 ///
 /// `metadata.json` is NOT that signal: native finalization writes it BEFORE
-/// `mcapWriter.finish()` (ArRecorderImpl.finalizationQueue), and for long
+/// `mcapWriter.finish()` (CaptureRecorderImpl.finalizationQueue), and for long
 /// recordings the footer write is the slow step. Snapshotting a file size
 /// while the footer is still being written froze a truncated chunk plan —
 /// the upload then "completed" but held a truncated (or empty) object.

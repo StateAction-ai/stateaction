@@ -23,10 +23,9 @@ NX = ROOT / "node_modules" / ".bin" / "nx"
 
 MOBILE_PROJECTS = {
     "mobile",
-    "stera-recorder",
+    "capture-recorder",
     "contracts-dart",
     "capture-conformance-mobile",
-    "android-capture-spike",
     "android-upload-spike",
     "android-upload-spike-native",
     "mobile-auth-backend-e2e",
@@ -180,7 +179,6 @@ class NxGraphTests(unittest.TestCase):
     # SA-113: the three mobile build targets are cached verification tasks.
     CACHED_MOBILE_BUILDS = [
         ("mobile", "build"),
-        ("android-capture-spike", "build"),
         ("android-upload-spike-native", "build"),
     ]
 
@@ -234,8 +232,7 @@ class NxGraphTests(unittest.TestCase):
         )
         roots = [
             ROOT / "apps/mobile/android",
-            ROOT / "packages/stera_recorder/android",
-            ROOT / "spikes/android/capture",
+            ROOT / "packages/capture_recorder/android",
             ROOT / "spikes/android/upload",
         ]
         checked = 0
@@ -414,7 +411,7 @@ class NxGraphTests(unittest.TestCase):
     def test_web_only_change_does_not_reach_mobile_or_contracts_dart(self):
         reached = self.affected("apps/web/app/page.tsx")
         self.assertIn("web", reached)
-        self.assertFalse({"mobile", "contracts-dart", "stera-recorder"} & reached)
+        self.assertFalse({"mobile", "contracts-dart", "capture-recorder"} & reached)
 
     def test_runner_script_change_reaches_tooling_and_no_application_project(self):
         self.assertEqual(self.affected("scripts/local-ci/local_ci.py"), {"tooling"})
@@ -589,20 +586,6 @@ class NxGraphTests(unittest.TestCase):
             self.assertEqual(listed, direct, project)
             checked += 1
         self.assertGreaterEqual(checked, 5)
-
-    def test_a_stera_sdk_pointer_bump_reaches_the_root_python_tests(self):
-        """The submodule path (a gitlink, absent from worktrees) is a changed file.
-
-        Nx's file map holds no file below a populated submodule, so the glob alone
-        selects nothing; the bare path selects the project when the pointer moves, and
-        the `git ls-files -s` runtime input changes the hash with it.
-        """
-        self.assertIn("root-python", self.affected("stera-sdk"))
-        target = self.graph["nodes"]["root-python"]["data"]["targets"]["test"]
-        self.assertIn(
-            {"runtime": "git ls-files -s stera-sdk | sha256sum"}, target["inputs"]
-        )
-        self.assertIn("{workspaceRoot}/stera-sdk", target["inputs"])
 
     def test_every_affected_stage_is_reachable_and_selects_tasks(self):
         spec = json.loads((Path(__file__).parent / "stages.json").read_text())

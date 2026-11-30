@@ -1,8 +1,8 @@
 import "package:drift/native.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/part_state.dart";
-import "package:stera/src/services/db/schema/enums/session_state.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/part_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/session_state.dart";
 import "package:drift/drift.dart";
 
 void main() {

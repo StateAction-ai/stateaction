@@ -1,6 +1,6 @@
 # Android native background upload (SA-57)
 
-StateAction.ai · 2026-11-02 · **Implemented behind a build gate, not enabled, not physically qualified.** This document describes the code in `packages/stera_recorder/android/src/main/kotlin/open/fpvlabs/stera/upload/` and its Dart bridge. It replaces the old "Android uploads are unsupported" guard only once SA-22 wires the owner-bound orchestrator and the gate is flipped by a reviewed build. Public Start does not enable it.
+StateAction.ai · 2026-11-02 · **Implemented behind a build gate, not enabled, not physically qualified.** This document describes the code in `packages/capture_recorder/android/src/main/kotlin/ai/stateaction/collector/upload/` and its Dart bridge. It replaces the old "Android uploads are unsupported" guard only once SA-22 wires the owner-bound orchestrator and the gate is flipped by a reviewed build. Public Start does not enable it.
 
 ## Scope and authorities
 
@@ -71,14 +71,14 @@ Not guaranteed: a durable-failure with no writable disk at all cannot persist an
 
 ## Emulator OS qualification harness
 
-Build `:stera_recorder:assembleDebugAndroidTest` with `-Psa57Qualification` under the resource guard. That build uses the dedicated `open.fpvlabs.stera.upload.qualification` package. Its test manifest enables the native upload gate and loopback cleartext. Both settings default to false in production.
+Build `:capture_recorder:assembleDebugAndroidTest` with `-Psa57Qualification` under the resource guard. That build uses the dedicated `ai.stateaction.capture.upload.qualification` package. Its test manifest enables the native upload gate and loopback cleartext. Both settings default to false in production.
 
 The driver requires one verified emulator, the production web and server builds, and `E2E_EXTERNAL_FIXTURES` pointing to the bounded PostgreSQL and SeaweedFS fixtures. The example below uses API 33. Use `emulator-5580` and `--api 35` for UIDT.
 
 ```sh
 agent-resource run -- node scripts/mobile/sa57_os_driver.mjs \
   --runtime "$PWD" --serial emulator-5582 --api 33 \
-  --test-apk apps/mobile/build/stera_recorder/outputs/apk/androidTest/debug/stera_recorder-debug-androidTest.apk \
+  --test-apk apps/mobile/build/capture_recorder/outputs/apk/androidTest/debug/capture_recorder-debug-androidTest.apk \
   --scenario complete
 ```
 

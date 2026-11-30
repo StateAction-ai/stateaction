@@ -3,13 +3,13 @@ import "dart:io";
 import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/theme/app_theme.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/auth/session/backend_origin.dart";
-import "package:stera/src/modules/auth/session/secret_store.dart";
-import "package:stera/src/modules/auth/ui/widgets/local_password_sign_in_form.dart";
+import "package:stateaction_collector/src/core/theme/app_theme.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/secret_store.dart";
+import "package:stateaction_collector/src/modules/auth/ui/widgets/local_password_sign_in_form.dart";
 
 import "session/fake_better_auth_server.dart";
 

@@ -1,13 +1,13 @@
-import "package:stera/src/core/common/formatters/format_date.dart";
-import "package:stera/src/core/common/formatters/format_file_name.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/pressable.dart";
-import "package:stera/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
-import "package:stera/src/modules/home/data/models/video_metadata.dart";
-import "package:stera/src/modules/uploaded_videos/ui/widgets/uploaded_video_details_bottomsheet.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_date.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_file_name.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/pressable.dart";
+import "package:stateaction_collector/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
+import "package:stateaction_collector/src/modules/home/data/models/video_metadata.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/ui/widgets/uploaded_video_details_bottomsheet.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/material.dart";
 
 class UploadedVideoTile extends StatelessWidget {

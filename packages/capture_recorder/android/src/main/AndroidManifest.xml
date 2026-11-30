@@ -1,0 +1,53 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+
+
+    <!-- SA-57 native upload (gated off by default; see meta-data below). UIDT needs
+         RUN_USER_INITIATED_JOBS; the API 33 WorkManager fallback runs a dataSync
+         foreground service; setPersisted(true) needs RECEIVE_BOOT_COMPLETED. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <service android:name=".Camera2CaptureService"
+            android:foregroundServiceType="camera"
+            android:exported="false" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.capture-capability"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/capture_capability_paths" />
+        </provider>
+        <!-- Both switches default to false. A host/test manifest overlay may flip them explicitly:
+             enabled=true only after SA-22 orchestration is reviewed; cleartext loopback is emulator-only. -->
+        <meta-data android:name="ai.stateaction.native_upload.enabled" android:value="false" />
+        <meta-data android:name="ai.stateaction.native_upload.allow_cleartext_loopback" android:value="false" />
+
+        <service
+            android:name="ai.stateaction.capture.upload.UploadJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <receiver
+            android:name="ai.stateaction.capture.upload.UploadControlReceiver"
+            android:exported="false" />
+
+        <!-- WorkManager's foreground service must declare the dataSync type on API 34+. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"
+            tools:node="merge" />
+
+    </application>
+</manifest>

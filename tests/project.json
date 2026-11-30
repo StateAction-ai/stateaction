@@ -11,17 +11,11 @@
         "{projectRoot}/**/*",
         "!{projectRoot}/**/__pycache__/**/*",
         "{workspaceRoot}/scripts/*.py",
-        "{workspaceRoot}/requirements-stera.txt",
-        "{workspaceRoot}/stera-sdk",
-        "{workspaceRoot}/stera-sdk/**/*",
         "pythonToolchain",
-        {
-          "runtime": "git ls-files -s stera-sdk | sha256sum"
-        },
         "externalDeps"
       ],
       "options": {
-        "command": "uv run --no-project --python 3.11 --with-requirements requirements-stera.txt python -m unittest discover -s tests -p 'test_*.py' -v"
+        "command": "uv run --no-project --python 3.11 --with opencv-python-headless==4.12.0.88 --with reportlab==4.5.1 python -m unittest discover -s tests -p 'test_*.py' -v"
       }
     }
   }

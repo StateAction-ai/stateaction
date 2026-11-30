@@ -1,9 +1,9 @@
 import "dart:convert";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/modules/auth/session/backend_origin.dart";
-import "package:stera/src/modules/auth/session/secret_store.dart";
-import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/secret_store.dart";
+import "package:stateaction_collector/src/modules/auth/session/session_cookie_jar.dart";
 
 /// Everything stored except the non-secret credential revision floor.
 Map<String, String> _credentials(MemorySecretStore store) => {

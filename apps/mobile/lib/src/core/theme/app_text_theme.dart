@@ -1,5 +1,5 @@
-import "package:stera/src/core/theme/brand_type.dart";
-import "package:stera/src/core/theme/colors.dart";
+import "package:stateaction_collector/src/core/theme/brand_type.dart";
+import "package:stateaction_collector/src/core/theme/colors.dart";
 import "package:flutter/widgets.dart";
 
 class AppTextTheme {

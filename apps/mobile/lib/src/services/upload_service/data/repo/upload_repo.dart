@@ -1,21 +1,21 @@
 import "dart:convert";
 import "dart:developer";
 import "dart:io";
-import "package:stera/src/core/config/constants/app_endpoints.dart";
-import "package:stera/src/services/api/api.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/enums/method_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/api/network_utils.dart";
-import "package:stera/src/services/db/schema/models/upload_part.dart";
-import "package:stera/src/services/upload_service/data/models/list_parts_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_abort_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_finalize_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_complete_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_parts_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_start_response.dart";
-import "package:stera/src/services/upload_service/data/models/s3_presign_response.dart";
-import "package:stera/src/services/upload_service/utils/resolve_file_path.dart";
+import "package:stateaction_collector/src/core/config/constants/app_endpoints.dart";
+import "package:stateaction_collector/src/services/api/api.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/enums/method_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/api/network_utils.dart";
+import "package:stateaction_collector/src/services/db/schema/models/upload_part.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/list_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_abort_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_finalize_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_complete_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_start_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/s3_presign_response.dart";
+import "package:stateaction_collector/src/services/upload_service/utils/resolve_file_path.dart";
 
 class UploadRepo {
   /// Start a multipart upload.

@@ -1,5 +1,5 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/enums/interactive_list_tile_enums.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/enums/interactive_list_tile_enums.dart";
 import "package:flutter/material.dart";
 
 /// Maps tile content styles onto this app's text theme: titles use [headMd]

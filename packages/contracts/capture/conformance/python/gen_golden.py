@@ -1380,7 +1380,7 @@ def sync_contract():
     the integration owner (not by this generator).
     """
     native = (
-        CAP.parents[1] / "stera_recorder/android/src/main/assets/stateaction/capture"
+        CAP.parents[1] / "capture_recorder/android/src/main/assets/stateaction/capture"
     )
     names = sorted(
         p.name

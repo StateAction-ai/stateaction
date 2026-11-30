@@ -3110,7 +3110,7 @@ def run_pipeline(
             "fixtureServices": services,
             "submodules": submodule_pins(repo, tree),
             "requirementsSha256": sha256_bytes(
-                blob(repo, tree, "requirements-stera.txt") or b""
+                blob(repo, tree, "requirements-inspection.txt") or b""
             ),
             "unautomated": spec.get("unautomated", []),
             "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started_at)),

@@ -1,7 +1,7 @@
 import "package:flutter/material.dart";
-import "package:stera/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
-import "package:stera/src/modules/mcap_preview/helpers/mcap_playback_orientation.dart";
-import "package:stera/src/services/upload_service/utils/resolve_file_path.dart";
+import "package:stateaction_collector/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/helpers/mcap_playback_orientation.dart";
+import "package:stateaction_collector/src/services/upload_service/utils/resolve_file_path.dart";
 
 /// Applies the same native-capture presentation default as saved playback.
 /// Raw thumbnail/video bytes and all calibrated sensor data stay untouched.

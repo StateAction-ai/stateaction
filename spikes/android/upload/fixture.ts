@@ -103,7 +103,7 @@ export async function startFixture(options: {
     }
   };
   const identity = (req: IncomingMessage, res: ServerResponse) => {
-    if (req.headers["x-stera-client"] !== "android-upload-spike")
+    if (req.headers["x-stateaction-client"] !== "android-upload-spike")
       fail(403, "client_header_required");
     const token = /(?:^|;\s*)spike_session=([^;]+)/.exec(
       req.headers.cookie || "",

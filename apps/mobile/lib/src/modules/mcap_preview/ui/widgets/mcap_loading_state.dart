@@ -1,6 +1,6 @@
 import "package:flutter/cupertino.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 
 /// Centered activity indicator with an optional caption, shown while an
 /// MCAP file or topic is being read.

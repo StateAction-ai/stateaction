@@ -1,4 +1,4 @@
-import "package:stera/src/core/theme/brand_space.dart";
+import "package:stateaction_collector/src/core/theme/brand_space.dart";
 import "package:flutter/widgets.dart";
 
 /// The spacing scale, as the app consumes it.

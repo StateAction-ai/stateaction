@@ -763,7 +763,7 @@ class IdentityTest(unittest.TestCase):
 
 
 class SubmoduleSourceTest(unittest.TestCase):
-    """A fresh worktree with no environment finds the pinned stera-sdk in another checkout."""
+    """A fresh worktree with no environment finds the pinned fixture-sdk in another checkout."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="sa130-sub-"))
@@ -790,7 +790,7 @@ class SubmoduleSourceTest(unittest.TestCase):
             "update-index",
             "--add",
             "--cacheinfo",
-            f"160000,{self.sha},stera-sdk",
+            f"160000,{self.sha},fixture-sdk",
         )
         sh(self.main, "commit", "-m", "pin")
         self.sub = sub
@@ -800,25 +800,25 @@ class SubmoduleSourceTest(unittest.TestCase):
     def test_missing_everywhere_names_both_fixes(self):
         problems = local_ci.missing_submodules(self.worktree, "HEAD^{tree}")
         self.assertEqual(len(problems), 1)
-        self.assertIn("git submodule update --init stera-sdk", problems[0])
+        self.assertIn("git submodule update --init fixture-sdk", problems[0])
         self.assertIn("STATEACTION_LOCAL_CI_SUBMODULES", problems[0])
 
     def test_found_in_the_main_checkout_without_any_env(self):
         subprocess.run(
-            ["git", "clone", "-q", str(self.sub), str(self.main / "stera-sdk")],
+            ["git", "clone", "-q", str(self.sub), str(self.main / "fixture-sdk")],
             check=True,
         )
         self.assertEqual(local_ci.missing_submodules(self.worktree, "HEAD^{tree}"), [])
         out = self.tmp / "export"
         out.mkdir()
         self.assertTrue(
-            local_ci.export_submodule(self.worktree, "stera-sdk", self.sha, out)
+            local_ci.export_submodule(self.worktree, "fixture-sdk", self.sha, out)
         )
-        self.assertEqual((out / "stera-sdk" / "f").read_text(), "x")
+        self.assertEqual((out / "fixture-sdk" / "f").read_text(), "x")
 
     def test_land_refuses_with_reason_submodule_before_anything(self):
         b = Bench(self)
-        code, res = b.run(submodules=lambda: ["submodule stera-sdk missing"])
+        code, res = b.run(submodules=lambda: ["submodule fixture-sdk missing"])
         self.assertEqual((code, res["reason"]), (2, "submodule"))
         self.assertEqual(b.events, [])
 

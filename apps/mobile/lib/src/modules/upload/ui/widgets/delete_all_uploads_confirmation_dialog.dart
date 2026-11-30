@@ -1,4 +1,4 @@
-import "package:stera/src/core/common/widgets/app_confirmation_dialog.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_confirmation_dialog.dart";
 import "package:flutter/material.dart";
 
 /// Confirms deleting every active upload. Like the per-upload "Delete", this

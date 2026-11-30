@@ -1,13 +1,12 @@
-import "package:stera/src/core/common/widgets/spring_page_transition.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/modules/ar_recorder/ui/ar_recorder_page.dart";
-import "package:stera/src/modules/auth/ui/login_page.dart";
-import "package:stera/src/modules/capture/ui/capture_page.dart";
-import "package:stera/src/modules/home/ui/navigation_page.dart";
-import "package:stera/src/modules/profile/ui/profile_page.dart";
-import "package:stera/src/modules/onboarding/ui/onboarding_page.dart";
-import "package:stera/src/modules/mcap_preview/ui/mcap_preview_page.dart";
-import "package:stera/src/modules/demo/ui/demo_video_fullscreen_page.dart";
+import "package:stateaction_collector/src/core/common/widgets/spring_page_transition.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/modules/capture_recorder/ui/capture_recorder_page.dart";
+import "package:stateaction_collector/src/modules/auth/ui/login_page.dart";
+import "package:stateaction_collector/src/modules/capture/ui/capture_page.dart";
+import "package:stateaction_collector/src/modules/home/ui/navigation_page.dart";
+import "package:stateaction_collector/src/modules/profile/ui/profile_page.dart";
+import "package:stateaction_collector/src/modules/onboarding/ui/onboarding_page.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/mcap_preview_page.dart";
 import "package:go_router/go_router.dart";
 
 class AppRoutes {
@@ -34,11 +33,6 @@ class AppRoutes {
       name: OnboardingPage.routeName,
       builder: (context, state) => const OnboardingPage(),
     ),
-    GoRoute(
-      path: DemoVideoFullscreenPage.routeName,
-      name: DemoVideoFullscreenPage.routeName,
-      builder: (context, state) => const DemoVideoFullscreenPage(),
-    ),
     // Same path in both builds, so every existing `AppRouter.push("/root")` and
     // `router.go("/root")` call site keeps resolving; only the shell differs.
     GoRoute(
@@ -53,10 +47,10 @@ class AppRoutes {
       builder: (context, state) => const ProfilePage(),
     ),
     GoRoute(
-      path: ArRecorderPage.routeName,
-      name: ArRecorderPage.routeName,
+      path: CaptureRecorderPage.routeName,
+      name: CaptureRecorderPage.routeName,
       pageBuilder: (context, state) =>
-          springPage(key: state.pageKey, child: const ArRecorderPage()),
+          springPage(key: state.pageKey, child: const CaptureRecorderPage()),
     ),
     // Normally pushed with a raw Navigator from the recordings list;
     // registered so the route name resolves for observers/redirects.

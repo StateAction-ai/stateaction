@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SA-22 host driver: drives the REAL Stera app (original UI) on ONE explicitly
+// SA-22 host driver: drives the StateAction collector app on ONE explicitly
 // named emulator through the owner-bound Upload/Resume path, then asks a
 // root-provided read-only observer for the server/provider truth.
 //
@@ -394,7 +394,7 @@ class Device {
       "--user",
       String(this.userId),
       "-n",
-      `${PACKAGE}/open.fpvlabs.stera.MainActivity`,
+      `${PACKAGE}/ai.stateaction.collector.MainActivity`,
     );
   }
   forceStop() {

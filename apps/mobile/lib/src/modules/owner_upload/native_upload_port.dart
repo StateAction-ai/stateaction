@@ -1,4 +1,4 @@
-import "package:stera_recorder/stera_recorder.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 /// App-side seam over the SA-57 `NativeUploadBridge` so the orchestrator can
 /// be exercised with a fake. The real implementation only forwards: it adds no

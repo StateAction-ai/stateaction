@@ -1,10 +1,10 @@
 import "package:flutter/material.dart";
 import "package:solar_icons/solar_icons.dart";
-import "package:stera/src/modules/mcap_preview/helpers/mcap_formatters.dart";
-import "package:stera/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/helpers/mcap_formatters.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 
 /// White-on-scrim transport controls for the fullscreen visual player:
 /// scrubber, timecodes and prev/play/next. Scrub start/end callbacks let the

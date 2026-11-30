@@ -1,8 +1,8 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/uploaded_videos/data/uploaded_videos_status.dart";
-import "package:stera/src/modules/uploaded_videos/ui/widgets/uploaded_video_tile.dart";
-import "package:stera/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/data/uploaded_videos_status.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/ui/widgets/uploaded_video_tile.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
 import "package:flutter/cupertino.dart";
 import "package:provider/provider.dart";
 

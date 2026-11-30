@@ -1,9 +1,9 @@
 import "dart:io";
 
 import "package:flutter/foundation.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/db/schema/models/upload_part.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/db/schema/models/upload_part.dart";
 import "package:drift/drift.dart";
 
 class UploadDb {

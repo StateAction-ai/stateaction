@@ -1,5 +1,5 @@
-import "package:stera/src/core/common/utils/app_version_comparer.dart";
-import "package:stera/src/modules/home/ui/widgets/app_update_bottomsheet.dart";
+import "package:stateaction_collector/src/core/common/utils/app_version_comparer.dart";
+import "package:stateaction_collector/src/modules/home/ui/widgets/app_update_bottomsheet.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:upgrader/upgrader.dart";

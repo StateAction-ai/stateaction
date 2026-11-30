@@ -1,16 +1,16 @@
-import "package:stera/src/services/db/schema/enums/part_state.dart";
-import "package:stera/src/services/db/schema/enums/session_state.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/db/schema/models/multipart_start_response_type_converter.dart";
-import "package:stera/src/services/db/schema/models/part_url_type_converter.dart";
-import "package:stera/src/services/db/schema/models/s3_presign_response_type_converter.dart";
-import "package:stera/src/services/db/schema/models/upload_part.dart";
-import "package:stera/src/services/db/schema/upload_parts.dart";
-import "package:stera/src/services/db/schema/upload_sessions.dart";
-import "package:stera/src/services/db/schema/uploads.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_parts_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_start_response.dart";
-import "package:stera/src/services/upload_service/data/models/s3_presign_response.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/part_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/session_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/db/schema/models/multipart_start_response_type_converter.dart";
+import "package:stateaction_collector/src/services/db/schema/models/part_url_type_converter.dart";
+import "package:stateaction_collector/src/services/db/schema/models/s3_presign_response_type_converter.dart";
+import "package:stateaction_collector/src/services/db/schema/models/upload_part.dart";
+import "package:stateaction_collector/src/services/db/schema/upload_parts.dart";
+import "package:stateaction_collector/src/services/db/schema/upload_sessions.dart";
+import "package:stateaction_collector/src/services/db/schema/uploads.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_start_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/s3_presign_response.dart";
 import "package:drift/drift.dart";
 import "package:drift_flutter/drift_flutter.dart";
 import "package:path_provider/path_provider.dart";
@@ -172,7 +172,7 @@ class AppDatabase extends _$AppDatabase {
 
   static QueryExecutor _openConnection() {
     return driftDatabase(
-      name: "stera",
+      name: "stateaction",
       native: const DriftNativeOptions(
         databaseDirectory: getApplicationSupportDirectory,
       ),

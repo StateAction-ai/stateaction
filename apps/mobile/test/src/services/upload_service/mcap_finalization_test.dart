@@ -1,7 +1,7 @@
 import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/upload_service/utils/mcap_finalization.dart";
+import "package:stateaction_collector/src/services/upload_service/utils/mcap_finalization.dart";
 
 void main() {
   late Directory dir;

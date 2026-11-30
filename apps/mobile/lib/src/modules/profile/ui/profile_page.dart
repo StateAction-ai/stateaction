@@ -1,20 +1,19 @@
-import "package:stera/src/core/common/utils/app_url_launcher.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/core/common/utils/app_url_launcher.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/common/widgets/app_header.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/core/config/constants/app_constants.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/modules/profile/ui/widgets/account_settings_card.dart";
-import "package:stera/src/modules/profile/ui/widgets/local_settings_body.dart";
-import "package:stera/src/modules/profile/ui/widgets/profile_footer.dart";
-import "package:stera/src/modules/keep_awake/ui/widgets/keep_awake_profile_toggle.dart";
-import "package:stera/src/modules/profile/ui/widgets/profile_options_item.dart";
-import "package:stera/src/modules/profile/ui/widgets/theme_mode_bottom_sheet.dart";
-import "package:stera/src/modules/profile/ui/widgets/user_card.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_header.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/core/config/constants/app_constants.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/account_settings_card.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/local_settings_body.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/profile_footer.dart";
+import "package:stateaction_collector/src/modules/keep_awake/ui/widgets/keep_awake_profile_toggle.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/profile_options_item.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/theme_mode_bottom_sheet.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/user_card.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 
 class ProfilePage extends StatefulWidget {
@@ -48,16 +47,7 @@ class _ProfilePageState extends State<ProfilePage> {
       body: Container(
         width: context.w,
         height: context.h,
-        decoration: BoxDecoration(
-          image: DecorationImage(
-            image: const AssetImage(AppAssets.texture),
-            fit: BoxFit.cover,
-            colorFilter: ColorFilter.mode(
-              context.colors.surfacePrimary,
-              BlendMode.modulate,
-            ),
-          ),
-        ),
+        color: context.colors.surfacePrimary,
         child: SafeArea(
           child: Scaffold(
             backgroundColor: Colors.transparent,

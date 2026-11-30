@@ -2,7 +2,7 @@ import "dart:developer" as dev;
 
 import "package:flutter/foundation.dart";
 
-import "package:stera/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
 
 class Failure {
   final ErrorType code;

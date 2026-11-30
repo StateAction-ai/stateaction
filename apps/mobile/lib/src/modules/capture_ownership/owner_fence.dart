@@ -1,7 +1,7 @@
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/modules/capture_ownership/capture_access_policy.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera/src/modules/owner_upload/native_source_guard.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_access_policy.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_source_guard.dart";
 
 /// App-wide owner checks for upload/listing code that has no session wiring.
 /// Every answer fails closed when auth services are absent.

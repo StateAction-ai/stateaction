@@ -1,6 +1,6 @@
 import "package:flutter/foundation.dart";
-import "package:stera/src/modules/owner_upload/native_upload_port.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_upload_port.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 /// What the capture start gate needs from the uploader.
 abstract interface class CapturePauseHook {
@@ -27,7 +27,7 @@ class CapturePauseCoordinator implements CapturePauseHook {
   final NativeUploadPort _native;
   final bool Function() _enabled;
 
-  ArRecorderProvider? _provider;
+  CaptureRecorderProvider? _provider;
   bool _held = false;
   bool _sawRecording = false;
 
@@ -52,7 +52,7 @@ class CapturePauseCoordinator implements CapturePauseHook {
 
   /// Watches the recorder: once it has recorded and is no longer recording
   /// (stopped, cancelled, errored, disposed) the pause is lifted.
-  void attach(ArRecorderProvider provider) {
+  void attach(CaptureRecorderProvider provider) {
     _provider?.removeListener(_onRecorder);
     _provider = provider..addListener(_onRecorder);
   }
@@ -66,10 +66,10 @@ class CapturePauseCoordinator implements CapturePauseHook {
     }
     final state = provider.state;
     final settled =
-        state == ArRecorderState.ready ||
-        state == ArRecorderState.error ||
-        state == ArRecorderState.uninitialized ||
-        state == ArRecorderState.disposed;
+        state == CaptureRecorderState.ready ||
+        state == CaptureRecorderState.error ||
+        state == CaptureRecorderState.uninitialized ||
+        state == CaptureRecorderState.disposed;
     if (_sawRecording && settled) _release();
   }
 
