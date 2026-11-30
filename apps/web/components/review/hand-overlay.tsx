@@ -80,7 +80,7 @@ export function HandOverlay({
         el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
         el.paused &&
         !el.seeking &&
-        el.currentTime === 0
+        Math.abs(el.currentTime - mediaOffsetS) < 0.05
       ) {
         setPts(0);
       }

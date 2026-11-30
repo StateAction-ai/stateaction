@@ -464,69 +464,71 @@ export function ReviewPage(props: ReviewPageProps) {
           </div>
         </header>
       )}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-paper px-3.5 py-2">
-        <span data-testid="review-summary" className="text-xs text-muted">
-          {summary.segments.toLocaleString()}{" "}
-          {summary.segments === 1 ? "segment" : "segments"}
-          {staff && summary.failedWindows > 0
-            ? " · " +
-              summary.failedWindows +
-              " failed window" +
-              (summary.failedWindows === 1 ? "" : "s")
-            : ""}
-          {staff && summary.failedCaptions > 0
-            ? " · " +
-              summary.failedCaptions +
-              " caption failure" +
-              (summary.failedCaptions === 1 ? "" : "s")
-            : ""}
-        </span>
-        {staff ? (
-          <span
-            data-testid="mark-summary"
-            data-marks-loaded={marks.loaded}
-            className="rounded-md bg-field px-2 py-0.5 text-xs"
-          >
-            {markSummary(counts)}
+      {embedded ? null : (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-paper px-3.5 py-2">
+          <span data-testid="review-summary" className="text-xs text-muted">
+            {summary.segments.toLocaleString()}{" "}
+            {summary.segments === 1 ? "segment" : "segments"}
+            {staff && summary.failedWindows > 0
+              ? " · " +
+                summary.failedWindows +
+                " failed window" +
+                (summary.failedWindows === 1 ? "" : "s")
+              : ""}
+            {staff && summary.failedCaptions > 0
+              ? " · " +
+                summary.failedCaptions +
+                " caption failure" +
+                (summary.failedCaptions === 1 ? "" : "s")
+              : ""}
           </span>
-        ) : null}
-        <span className="flex-1" />
-        {staff ? (
-          <Link href={staff.processingHref} className={linkClass}>
-            Clip processing
-          </Link>
-        ) : null}
-        {staff && state ? (
+          {staff ? (
+            <span
+              data-testid="mark-summary"
+              data-marks-loaded={marks.loaded}
+              className="rounded-md bg-field px-2 py-0.5 text-xs"
+            >
+              {markSummary(counts)}
+            </span>
+          ) : null}
+          <span className="flex-1" />
+          {staff ? (
+            <Link href={staff.processingHref} className={linkClass}>
+              Clip processing
+            </Link>
+          ) : null}
+          {staff && state ? (
+            <button
+              type="button"
+              className={linkClass}
+              onClick={() => {
+                changeTab("decision");
+                requestAnimationFrame(() =>
+                  document.getElementById("tab-decision")?.focus(),
+                );
+              }}
+            >
+              {clipState?.decision === "rejected"
+                ? "Review actions"
+                : "Add to dataset"}
+            </button>
+          ) : null}
           <button
             type="button"
-            className={linkClass}
-            onClick={() => {
-              changeTab("decision");
-              requestAnimationFrame(() =>
-                document.getElementById("tab-decision")?.focus(),
-              );
-            }}
+            data-testid="download-json"
+            onClick={download}
+            className={linkClass + " gap-2"}
           >
-            {clipState?.decision === "rejected"
-              ? "Review actions"
-              : "Add to dataset"}
+            <Download aria-hidden="true" size={14} />
+            Download captions
           </button>
-        ) : null}
-        <button
-          type="button"
-          data-testid="download-json"
-          onClick={download}
-          className={linkClass + " gap-2"}
-        >
-          <Download aria-hidden="true" size={14} />
-          Download captions
-        </button>
-      </div>
+        </div>
+      )}
 
       <div
         className={
           embedded
-            ? "mt-3 grid items-start gap-3 min-[850px]:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]"
+            ? "grid items-start gap-3 min-[850px]:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]"
             : "mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,72fr)_minmax(340px,28fr)]"
         }
       >
@@ -563,7 +565,10 @@ export function ReviewPage(props: ReviewPageProps) {
             onFit={() => setView(fitView(model.durationS))}
             onView={(v) => setView(clampView(v[0], v[1], model.durationS))}
           />
-          {tab === "segs" && selected !== null && !dimmed.has(selected) ? (
+          {!embedded &&
+          tab === "segs" &&
+          selected !== null &&
+          !dimmed.has(selected) ? (
             <a
               href={"#review-segment-" + selected}
               className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-brand underline xl:hidden"

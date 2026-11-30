@@ -12,12 +12,13 @@ const dataset = "https://huggingface.co/datasets/FraunhoferIPK/IndEgo";
 // The segment timestamps and hand detections were produced from this revision.
 const datasetRevision = "c822468b5e0c9c42ebbf2939d3be936c2b203704";
 const videoPath = "2_Inspection_Repair/mp4_480/User_15_410_0511_1_480.mp4";
-const durationS = 29.6;
+const startS = 85.6;
+const durationS = 28.4;
 const demoClipId = "indego-public-excerpt";
 const source: VideoSource = {
   kind: "direct",
   url: `${dataset}/resolve/${datasetRevision}/${videoPath}`,
-  range: { startS: 0, durationS },
+  range: { startS, durationS },
 };
 
 function handLane(
@@ -126,9 +127,9 @@ export function ResearchClip() {
         by Vivek Chavan, Yasmina Imgrund, Tung Dao, Sanwantri Bai, Bosong Wang,
         Ze Lu, Oliver Heimann, and Jörg Krüger (2025),{" "}
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
-        The player shows the first 29.6 seconds with StateAction segmentation
-        and model captions. The hand overlay shows the matching model
-        detections.
+        The player shows a 28.4-second RAM installation excerpt (1:25.6–1:54.0)
+        with StateAction segmentation and model captions. The hand overlay shows
+        the matching model detections.
       </p>
     </figure>
   );
