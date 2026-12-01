@@ -71,6 +71,7 @@ files = [
   "src/stateaction_processing/modules/stub.py",
   "src/stateaction_processing/modules/replay.py",
   "src/stateaction_processing/modules/flora.py",
+  "src/stateaction_processing/hand_metric_extract.py",
 ]
 strict = true
 follow_imports = "skip"
