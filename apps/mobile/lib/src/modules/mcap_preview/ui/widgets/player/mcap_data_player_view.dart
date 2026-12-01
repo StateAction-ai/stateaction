@@ -1,16 +1,15 @@
 import "package:flutter/cupertino.dart";
 import "package:flutter/material.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
-import "package:stera/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_card.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_error_state.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_preview_header.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/player/mcap_data_controls.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/scene3d_view.dart";
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_card.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_error_state.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_preview_header.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/player/mcap_data_controls.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/scene3d_view.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
 
 /// Themed card player for non-image topics: live decoded field values, a 3D
 /// scene when the topic carries geometry, and fixed transport controls.
@@ -52,16 +51,7 @@ class _McapDataPlayerViewState extends State<McapDataPlayerView> {
       body: Container(
         width: context.w,
         height: context.h,
-        decoration: BoxDecoration(
-          image: DecorationImage(
-            image: const AssetImage(AppAssets.texture),
-            fit: BoxFit.cover,
-            colorFilter: ColorFilter.mode(
-              context.colors.surfacePrimary,
-              BlendMode.modulate,
-            ),
-          ),
-        ),
+        color: context.colors.surfacePrimary,
         child: SafeArea(
           child: Scaffold(
             backgroundColor: Colors.transparent,

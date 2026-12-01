@@ -1,7 +1,8 @@
 class AppConstants {
-  static const String termsAndConditions = "https://www.fpvlabs.ai/terms";
-  static const String privacyPolicy = "https://www.fpvlabs.ai/privacy";
-  static const String contactEmail = "contact@fpvlabs.ai";
-  static const String discordInvite = "https://www.fpvlabs.ai/discord";
-  static const String sourceRepo = "https://github.com/fpv-labs/stera-app";
+  static const String termsAndConditions = "https://stateaction.ai/terms";
+  static const String privacyPolicy = "https://stateaction.ai/privacy";
+  static const String contactEmail = "contact@stateaction.ai";
+  static const String discordInvite = "https://stateaction.ai";
+  static const String sourceRepo =
+      "https://github.com/StateAction-ai/stateaction";
 }

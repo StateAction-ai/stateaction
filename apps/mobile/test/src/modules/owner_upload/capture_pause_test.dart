@@ -1,12 +1,12 @@
 import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/auth/session/server_identity.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_gate.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera/src/modules/owner_upload/capture_pause_coordinator.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/auth/session/server_identity.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_gate.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/owner_upload/capture_pause_coordinator.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 import "fake_native_upload_port.dart";
 

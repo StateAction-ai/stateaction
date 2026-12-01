@@ -1,18 +1,17 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_header.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/modules/keep_awake/ui/widgets/keep_awake_header_action.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/modules/upload/ui/sections/currently_uploading_options_section.dart";
-import "package:stera/src/modules/upload/ui/sections/failed_upload_section.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_empty_state.dart";
-import "package:stera/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
-import "package:stera/src/modules/uploaded_videos/ui/widgets/uploaded_videos_grid.dart";
-import "package:stera/src/modules/uploaded_videos/ui/widgets/uploaded_videos_header.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_header.dart";
+import "package:stateaction_collector/src/modules/keep_awake/ui/widgets/keep_awake_header_action.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/modules/upload/ui/sections/currently_uploading_options_section.dart";
+import "package:stateaction_collector/src/modules/upload/ui/sections/failed_upload_section.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_empty_state.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/ui/widgets/uploaded_videos_grid.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/ui/widgets/uploaded_videos_header.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/cupertino.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
@@ -26,16 +25,7 @@ class UploadPage extends StatelessWidget {
     return Container(
       width: context.w,
       height: context.h,
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: const AssetImage(AppAssets.texture),
-          fit: BoxFit.cover,
-          colorFilter: ColorFilter.mode(
-            context.colors.surfacePrimary,
-            BlendMode.modulate,
-          ),
-        ),
-      ),
+      color: context.colors.surfacePrimary,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: const AppHeader(

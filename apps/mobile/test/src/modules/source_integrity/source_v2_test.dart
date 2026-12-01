@@ -5,13 +5,13 @@ import "package:crypto/crypto.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:path/path.dart" as p;
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.dart";
-import "package:stera/src/modules/source_integrity/closed_source_ack.dart";
-import "package:stera/src/modules/source_integrity/posix_fd_hash_backend.dart";
-import "package:stera/src/modules/source_integrity/session_path.dart";
-import "package:stera/src/modules/source_integrity/source_journal.dart";
-import "package:stera/src/modules/source_integrity/source_sealer.dart";
-import "package:stera/src/modules/source_integrity/stable_hasher.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/modules/source_integrity/closed_source_ack.dart";
+import "package:stateaction_collector/src/modules/source_integrity/posix_fd_hash_backend.dart";
+import "package:stateaction_collector/src/modules/source_integrity/session_path.dart";
+import "package:stateaction_collector/src/modules/source_integrity/source_journal.dart";
+import "package:stateaction_collector/src/modules/source_integrity/source_sealer.dart";
+import "package:stateaction_collector/src/modules/source_integrity/stable_hasher.dart";
 
 import "native_closed_source_ack_test.dart" as native_fixture;
 

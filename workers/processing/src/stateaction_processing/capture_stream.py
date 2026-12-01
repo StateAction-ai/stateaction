@@ -145,6 +145,7 @@ class CaptureReport:
     )
     sensor_events: int = 0
     pose_messages: int = 0
+    pose_status: str | None = None
     unassociated_sensor_events: int = 0
     sensor_events_for_dropped_frames: int = 0
     sensor_events_unmatched: int = (
@@ -809,6 +810,14 @@ class CaptureStream:
                 "calibrations": len(present),
                 **optional.finish(inventory, close),
             }
+        pose_declared = any(channel.topic == T_POSE for channel in channels.values())
+        rep.pose_status = (
+            "recorded"
+            if rep.pose_messages
+            else "unavailable"
+            if pose_declared
+            else "not_recorded"
+        )
         rep.accepted = True
 
     # ------------------------------------------------------------------------------------

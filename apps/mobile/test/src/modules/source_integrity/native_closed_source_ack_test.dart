@@ -1,11 +1,11 @@
 import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/modules/source_integrity/closed_source_ack.dart";
+import "package:stateaction_collector/src/modules/source_integrity/closed_source_ack.dart";
 
-import "package:stera/src/modules/source_integrity/posix_fd_hash_backend.dart";
-import "package:stera/src/modules/source_integrity/session_path.dart";
-import "package:stera/src/modules/source_integrity/stable_hasher.dart";
+import "package:stateaction_collector/src/modules/source_integrity/posix_fd_hash_backend.dart";
+import "package:stateaction_collector/src/modules/source_integrity/session_path.dart";
+import "package:stateaction_collector/src/modules/source_integrity/stable_hasher.dart";
 
 Future<Map<String, Object?>> sourceIdentity(
   SessionRoot root,

@@ -1,9 +1,9 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/pressable.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/keep_awake/helpers/keep_awake_controller.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/pressable.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/keep_awake/helpers/keep_awake_controller.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
 

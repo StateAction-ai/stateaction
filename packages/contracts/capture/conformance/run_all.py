@@ -24,7 +24,8 @@ HERE = Path(__file__).resolve().parent
 
 def run(cmd, cwd=None, env=None, stdout_only=False):
     r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
-    return r.returncode, (r.stdout if stdout_only else r.stdout + r.stderr).strip()
+    output = r.stdout if stdout_only and r.returncode == 0 else r.stdout + r.stderr
+    return r.returncode, output.strip()
 
 
 def python_runner():

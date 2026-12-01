@@ -1,7 +1,7 @@
 import "package:flutter/material.dart";
 import "package:solar_icons/solar_icons.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 
 /// Centered error message for the MCAP preview and player pages.
 /// [showIcon] is off in the fullscreen player, where the close button is

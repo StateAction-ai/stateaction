@@ -1,24 +1,24 @@
-import "package:stera/src/modules/owner_upload/owner_upload_services.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_upload_services.dart";
 import "dart:async";
 import "dart:io";
 
 import "package:flutter/services.dart";
 import "package:flutter/widgets.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/core/theme/theme_notifier.dart";
-import "package:stera/src/modules/auth/data/repo/auth_repo.dart";
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/keep_awake/helpers/keep_awake_controller.dart";
-import "package:stera/src/modules/startup/data/app_state.dart";
-import "package:stera/src/services/app_info/app_info.dart";
-import "package:stera/src/services/connectivity_service/connectivity_service.dart";
-import "package:stera/src/services/db/upload_db.dart";
-import "package:stera/src/services/db/upload_session_db.dart";
-import "package:stera/src/services/kv_store/kv_store.dart";
-import "package:stera/src/services/legacy_upload_migration_service/legacy_upload_migration_service.dart";
-import "package:stera/src/services/secure_storage/secure_storage.dart";
-import "package:stera/src/services/upload_service/coordinator/windowed_upload_coordinator.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/core/theme/theme_notifier.dart";
+import "package:stateaction_collector/src/modules/auth/data/repo/auth_repo.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/keep_awake/helpers/keep_awake_controller.dart";
+import "package:stateaction_collector/src/modules/startup/data/app_state.dart";
+import "package:stateaction_collector/src/services/app_info/app_info.dart";
+import "package:stateaction_collector/src/services/connectivity_service/connectivity_service.dart";
+import "package:stateaction_collector/src/services/db/upload_db.dart";
+import "package:stateaction_collector/src/services/db/upload_session_db.dart";
+import "package:stateaction_collector/src/services/kv_store/kv_store.dart";
+import "package:stateaction_collector/src/services/legacy_upload_migration_service/legacy_upload_migration_service.dart";
+import "package:stateaction_collector/src/services/secure_storage/secure_storage.dart";
+import "package:stateaction_collector/src/services/upload_service/coordinator/windowed_upload_coordinator.dart";
 
 /// Drives the app's cold-boot bootstrap and exposes it as an [AppState] via a
 /// [ValueNotifier] so `StartupView` can render splash / app / error without a

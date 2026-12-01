@@ -1,5 +1,5 @@
 name: source_probe
-description: "Headless probe of Dart to MethodChannel to SteraRecorderPlugin to Kotlin Os source hashing."
+description: "Headless probe of Dart to MethodChannel to CaptureRecorderPlugin to Kotlin Os source hashing."
 publish_to: none
 version: 0.1.0+1
 
@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
   crypto: ^3.0.7
   path: ^1.9.0
-  stera:
+  stateaction_collector:
     path: ../..
-  stera_recorder:
-    path: ../../../../packages/stera_recorder
+  capture_recorder:
+    path: ../../../../packages/capture_recorder

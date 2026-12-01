@@ -26,7 +26,7 @@ See [docs/delivery-scope.md](docs/delivery-scope.md) for the full scope.
 | Source                                  | Purpose                                                       |
 | --------------------------------------- | ------------------------------------------------------------- |
 | `apps/mobile`                           | Flutter collector for Android                                 |
-| `packages/stera_recorder`               | Android/iOS recorder plugin and native tests                  |
+| `packages/capture_recorder`             | Android/iOS recorder plugin and native tests                  |
 | `apps/web`                              | Next.js console and API                                       |
 | `workers/controller`                    | Python Render workflow, executors and repair command          |
 | `packages/server`, `packages/contracts` | Server-only helpers and versioned platform contracts          |

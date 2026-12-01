@@ -1,6 +1,6 @@
 import "package:flutter/foundation.dart";
 import "package:flutter_dotenv/flutter_dotenv.dart";
-import "package:stera/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
 
 class AppConfig {
   static ConfigModel? _configCache;

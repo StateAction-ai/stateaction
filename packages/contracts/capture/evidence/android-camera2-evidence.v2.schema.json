@@ -1,0 +1,738 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stateaction.ai/schemas/capture/android-camera2-evidence.v2.schema.json",
+  "description": "One JSON object per UTF-8 line. Session first, terminal last. Camera frame rows describe written MCAP samples. Motion callbacks carry exact IEEE 754 binary32 words in delivered order per Android sensor. The recorder metadata binds this companion to a sealed source and carries the terminal summary.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/session"
+    },
+    {
+      "$ref": "#/$defs/video_frame"
+    },
+    {
+      "$ref": "#/$defs/imu_sample"
+    },
+    {
+      "$ref": "#/$defs/terminal"
+    }
+  ],
+  "$defs": {
+    "decimal": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,18})$"
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "rect": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "Android active-array / crop rectangle [left, top, right, bottom) in the named camera coordinate frame."
+    },
+    "sensor_id": {
+      "type": "string",
+      "pattern": "^(?:accel|gyro|accel_uncalibrated|gyro_uncalibrated|gravity|magnetometer|rotation_vector|magnetometer_uncalibrated|linear_acceleration|game_rotation_vector|geomagnetic_rotation_vector)(?:_[0-9]+)?$"
+    },
+    "sensor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sensor_id",
+        "type",
+        "name",
+        "vendor",
+        "range",
+        "resolution",
+        "power_ma",
+        "min_delay_us",
+        "requested_period_us",
+        "registration",
+        "android_sensor_id",
+        "wake_up"
+      ],
+      "properties": {
+        "sensor_id": {
+          "$ref": "#/$defs/sensor_id"
+        },
+        "type": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "range": {
+          "type": "number"
+        },
+        "resolution": {
+          "type": "number"
+        },
+        "power_ma": {
+          "type": "number"
+        },
+        "min_delay_us": {
+          "type": "integer"
+        },
+        "requested_period_us": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "registration": {
+          "enum": ["registered", "unavailable", "failed"]
+        },
+        "android_sensor_id": {
+          "type": ["integer", "null"]
+        },
+        "wake_up": {
+          "type": ["boolean", "null"]
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema",
+        "recording_id",
+        "source",
+        "pose_source",
+        "pose_status",
+        "simulation",
+        "camera_timestamp_source",
+        "logical_camera_id",
+        "requested_zoom_ratio",
+        "logical_active_array",
+        "width",
+        "height",
+        "display_rotation_cw",
+        "physical_lenses",
+        "imu_clock_id",
+        "selection_strategy",
+        "discovery_attempts",
+        "configured_fps",
+        "calibration_state",
+        "calibration_source",
+        "mount_check"
+      ],
+      "properties": {
+        "kind": {
+          "const": "session"
+        },
+        "schema": {
+          "const": "stateaction.capture.android_camera2_evidence.v2"
+        },
+        "recording_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "source": {
+          "enum": ["camera2_ultrawide"]
+        },
+        "pose_source": {
+          "enum": ["none"]
+        },
+        "pose_status": {
+          "enum": ["not_recorded"]
+        },
+        "simulation": {
+          "type": "boolean"
+        },
+        "camera_timestamp_source": {
+          "enum": ["realtime", "unknown"]
+        },
+        "logical_camera_id": {
+          "type": "string"
+        },
+        "requested_zoom_ratio": {
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "logical_active_array": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/rect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "display_rotation_cw": {
+          "enum": [0, 90, 180, 270]
+        },
+        "physical_lenses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lens"
+          },
+          "maxItems": 16
+        },
+        "imu_clock_id": {
+          "const": "android.elapsed_realtime"
+        },
+        "selection_strategy": {
+          "enum": [
+            "logical_zoom",
+            "physical_output",
+            "standalone",
+            "simulation"
+          ]
+        },
+        "discovery_attempts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "maxItems": 128
+        },
+        "configured_fps": {
+          "enum": [24, 30]
+        },
+        "calibration_state": {
+          "enum": ["unverified", "none"]
+        },
+        "calibration_source": {
+          "enum": ["factory_metadata", "none"]
+        },
+        "mount_check": {
+          "$ref": "#/$defs/mount_check"
+        }
+      }
+    },
+    "lens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "physical_camera_id",
+        "active_array",
+        "intrinsics",
+        "distortion_model",
+        "distortion",
+        "pose_rotation_xyzw",
+        "pose_translation_m",
+        "pose_reference",
+        "radial_distortion"
+      ],
+      "properties": {
+        "physical_camera_id": {
+          "type": "string"
+        },
+        "active_array": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/rect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "intrinsics": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "distortion_model": {
+          "enum": [
+            "android_camera2_brown_conrady",
+            "android_camera2_legacy_radial",
+            "unavailable"
+          ]
+        },
+        "distortion": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "pose_rotation_xyzw": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "pose_translation_m": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "pose_reference": {
+          "type": ["integer", "null"]
+        },
+        "radial_distortion": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 6,
+          "maxItems": 6
+        }
+      }
+    },
+    "video_frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "source_frame_id",
+        "output_sequence",
+        "encoder_pts_us",
+        "camera_sensor_timestamp_ns",
+        "physical_sensor_timestamp_ns",
+        "callback_elapsed_ns",
+        "logical_camera_id",
+        "physical_camera_id",
+        "focal_length_mm",
+        "zoom_ratio",
+        "logical_crop",
+        "logical_active_array",
+        "physical_crop",
+        "physical_active_array",
+        "exposure_ns",
+        "rolling_shutter_skew_ns",
+        "distortion_correction_mode",
+        "lens_label",
+        "default_rear_camera_id",
+        "default_horizontal_fov_degrees",
+        "estimated_saved_horizontal_fov_degrees"
+      ],
+      "properties": {
+        "kind": {
+          "const": "video_frame"
+        },
+        "source_frame_id": {
+          "$ref": "#/$defs/decimal"
+        },
+        "output_sequence": {
+          "$ref": "#/$defs/decimal"
+        },
+        "encoder_pts_us": {
+          "$ref": "#/$defs/decimal"
+        },
+        "camera_sensor_timestamp_ns": {
+          "$ref": "#/$defs/decimal"
+        },
+        "physical_sensor_timestamp_ns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "callback_elapsed_ns": {
+          "$ref": "#/$defs/decimal"
+        },
+        "logical_camera_id": {
+          "type": "string"
+        },
+        "physical_camera_id": {
+          "type": ["string", "null"]
+        },
+        "focal_length_mm": {
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "zoom_ratio": {
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "logical_crop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/rect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "logical_active_array": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/rect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "physical_crop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/rect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "physical_active_array": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/rect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exposure_ns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rolling_shutter_skew_ns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "distortion_correction_mode": {
+          "type": ["integer", "null"]
+        },
+        "lens_label": {
+          "enum": ["verified_ultrawide", "unverified", "simulation_only"]
+        },
+        "default_rear_camera_id": {
+          "type": ["string", "null"]
+        },
+        "default_horizontal_fov_degrees": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 180
+        },
+        "estimated_saved_horizontal_fov_degrees": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 180
+        }
+      }
+    },
+    "imu_sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "sensor_id",
+        "event_id",
+        "sensor_timestamp_ns",
+        "callback_elapsed_ns",
+        "accuracy",
+        "values_f32_bits"
+      ],
+      "properties": {
+        "kind": {
+          "const": "imu_sample"
+        },
+        "sensor_id": {
+          "$ref": "#/$defs/sensor_id"
+        },
+        "event_id": {
+          "$ref": "#/$defs/decimal"
+        },
+        "sensor_timestamp_ns": {
+          "$ref": "#/$defs/decimal"
+        },
+        "callback_elapsed_ns": {
+          "$ref": "#/$defs/decimal"
+        },
+        "accuracy": {
+          "type": "integer"
+        },
+        "values_f32_bits": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 16,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        }
+      }
+    },
+    "terminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "frame_rows", "lens_label", "sensors"],
+      "properties": {
+        "kind": {
+          "const": "terminal"
+        },
+        "frame_rows": {
+          "$ref": "#/$defs/decimal"
+        },
+        "lens_label": {
+          "enum": ["verified_ultrawide", "unverified", "simulation_only"]
+        },
+        "sensors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sensor_terminal"
+          }
+        }
+      }
+    },
+    "sensor_terminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metadata",
+        "delivered",
+        "written",
+        "dropped",
+        "late",
+        "gap_count",
+        "non_monotonic",
+        "first_timestamp_ns",
+        "last_timestamp_ns",
+        "maximum_gap_ns",
+        "gap_threshold_ns",
+        "effective_rate_hz"
+      ],
+      "properties": {
+        "metadata": {
+          "$ref": "#/$defs/sensor"
+        },
+        "delivered": {
+          "$ref": "#/$defs/decimal"
+        },
+        "written": {
+          "$ref": "#/$defs/decimal"
+        },
+        "dropped": {
+          "$ref": "#/$defs/decimal"
+        },
+        "late": {
+          "$ref": "#/$defs/decimal"
+        },
+        "gap_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "non_monotonic": {
+          "$ref": "#/$defs/decimal"
+        },
+        "first_timestamp_ns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_timestamp_ns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maximum_gap_ns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gap_threshold_ns": {
+          "$ref": "#/$defs/decimal"
+        },
+        "effective_rate_hz": {
+          "type": ["number", "null"],
+          "minimum": 0
+        }
+      }
+    },
+    "mount_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "threshold_version",
+        "timestamp_elapsed_ns",
+        "hands_seen_fraction",
+        "zone_hit",
+        "pitch_degrees",
+        "roll_degrees",
+        "user_override"
+      ],
+      "properties": {
+        "status": {
+          "enum": ["pass", "skip", "warn"]
+        },
+        "threshold_version": {
+          "const": "mount-check.v1"
+        },
+        "timestamp_elapsed_ns": {
+          "$ref": "#/$defs/decimal"
+        },
+        "pass_timestamp_elapsed_ns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hands_seen_fraction": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "hand_in_zone_fraction": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "zone_hit": {
+          "type": ["boolean", "null"]
+        },
+        "hands_visible": {
+          "type": ["boolean", "null"]
+        },
+        "pitch_degrees": {
+          "type": ["number", "null"]
+        },
+        "roll_degrees": {
+          "type": ["number", "null"]
+        },
+        "camera_axis_roll_degrees": {
+          "type": ["number", "null"]
+        },
+        "pitch_std_degrees": {
+          "type": ["number", "null"]
+        },
+        "roll_std_degrees": {
+          "type": ["number", "null"]
+        },
+        "balance_x_offset": {
+          "type": ["number", "null"],
+          "minimum": -0.5,
+          "maximum": 0.5
+        },
+        "sensor_orientation_degrees": {
+          "enum": [0, 90, 180, 270]
+        },
+        "display_rotation_degrees": {
+          "enum": [0, 90, 180, 270]
+        },
+        "stationary": {
+          "type": "boolean"
+        },
+        "user_override": {
+          "type": "boolean"
+        },
+        "left_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "right_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hint": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        },
+        "gravity_sensor": {
+          "type": ["object", "null"]
+        },
+        "gravity_camera_xyz_m_s2": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "hands": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "pass"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "user_override": {
+            "const": false
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "user_override": {
+            "const": true
+          }
+        }
+      }
+    }
+  }
+}

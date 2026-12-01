@@ -1,4 +1,4 @@
-import "package:stera/src/core/theme/brand_shape.dart";
+import "package:stateaction_collector/src/core/theme/brand_shape.dart";
 import "package:flutter/widgets.dart";
 
 /// The corner-radius scale, as the app consumes it.

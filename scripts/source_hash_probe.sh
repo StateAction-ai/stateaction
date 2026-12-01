@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Real Dart -> MethodChannel -> SteraRecorderPlugin -> Kotlin Os hashing probe.
+# Real Dart -> MethodChannel -> CaptureRecorderPlugin -> Kotlin Os hashing probe.
 # Emulator only, personal user 0, headless (a service hosts the FlutterEngine:
 # no activity, no foreground window, does not touch other packages).
 # Usage: scripts/source_hash_probe.sh [emulator-serial]   (default emulator-5582)

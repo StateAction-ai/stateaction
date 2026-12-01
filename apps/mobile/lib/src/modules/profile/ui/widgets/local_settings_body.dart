@@ -1,21 +1,21 @@
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/common/formatters/format_bytes.dart";
-import "package:stera/src/core/common/utils/app_url_launcher.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_card.dart";
-import "package:stera/src/core/common/widgets/info_row/info_row.dart";
-import "package:stera/src/core/common/widgets/no_auth_mode_badge.dart";
-import "package:stera/src/core/common/widgets/section_header.dart";
-import "package:stera/src/core/config/constants/app_constants.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/ar_recorder/ui/widgets/ar_recording_settings_pannel/ar_recording_settings_panel.dart";
-import "package:stera/src/modules/keep_awake/ui/widgets/keep_awake_profile_toggle.dart";
-import "package:stera/src/modules/profile/ui/widgets/profile_footer.dart";
-import "package:stera/src/modules/profile/ui/widgets/profile_options_item.dart";
-import "package:stera/src/modules/profile/ui/widgets/theme_mode_bottom_sheet.dart";
-import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_bytes.dart";
+import "package:stateaction_collector/src/core/common/utils/app_url_launcher.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_card.dart";
+import "package:stateaction_collector/src/core/common/widgets/info_row/info_row.dart";
+import "package:stateaction_collector/src/core/common/widgets/no_auth_mode_badge.dart";
+import "package:stateaction_collector/src/core/common/widgets/section_header.dart";
+import "package:stateaction_collector/src/core/config/constants/app_constants.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/capture_recorder/ui/widgets/capture_recording_settings_panel/capture_recording_settings_panel.dart";
+import "package:stateaction_collector/src/modules/keep_awake/ui/widgets/keep_awake_profile_toggle.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/profile_footer.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/profile_options_item.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/theme_mode_bottom_sheet.dart";
+import "package:stateaction_collector/src/modules/recordings/providers/recordings_provider.dart";
 
 /// The settings screen for a `NO_AUTH_MODE` build: everything on the profile
 /// page that isn't tied to an account.
@@ -90,7 +90,7 @@ class _LocalSettingsBodyState extends State<LocalSettingsBody> {
                 ProfileOptionsItem(
                   title: "Recording settings",
                   subtitle: "Resolution, data streams, IMU and voice commands",
-                  onTap: () => ArRecordingSettingsPanel.show(context),
+                  onTap: () => CaptureRecordingSettingsPanel.show(context),
                 ),
                 Divider(color: context.colors.neutralLightGray),
                 ProfileOptionsItem(

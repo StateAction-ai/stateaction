@@ -1,8 +1,8 @@
-import "package:stera/src/modules/auth/data/models/user.dart";
-import "package:stera/src/modules/auth/data/repo/user_repo.dart";
-import "package:stera/src/modules/onboarding/data/enums/country.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/modules/auth/data/models/user.dart";
+import "package:stateaction_collector/src/modules/auth/data/repo/user_repo.dart";
+import "package:stateaction_collector/src/modules/onboarding/data/enums/country.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
 import "package:flutter/material.dart";
 
 class OnboardingProvider extends ChangeNotifier {

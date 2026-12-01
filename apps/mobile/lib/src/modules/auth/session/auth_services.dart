@@ -4,17 +4,17 @@ import "package:flutter/foundation.dart";
 
 import "package:path/path.dart" as p;
 import "package:path_provider/path_provider.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/auth/session/backend_origin.dart";
-import "package:stera/src/modules/auth/session/offline_eligibility.dart";
-import "package:stera/src/modules/auth/session/secret_store.dart";
-import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
-import "package:stera/src/modules/capture_ownership/capture_access_policy.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_gate.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera/src/modules/owner_upload/owner_upload_services.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/offline_eligibility.dart";
+import "package:stateaction_collector/src/modules/auth/session/secret_store.dart";
+import "package:stateaction_collector/src/modules/auth/session/session_cookie_jar.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_access_policy.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_gate.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_upload_services.dart";
 
 /// Composition root for the authenticated build: one origin, one cookie jar,
 /// one controller and one owner ledger. Never created in `NO_AUTH_MODE`.

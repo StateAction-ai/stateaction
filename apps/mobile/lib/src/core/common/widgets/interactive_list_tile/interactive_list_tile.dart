@@ -1,11 +1,11 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_toggle_switch.dart";
-import "package:stera/src/core/common/widgets/selectable_chip.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/enums/interactive_list_tile_enums.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/extensions/interactive_list_tile_background_color.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/extensions/interactive_list_tile_text_style.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/extensions/leading.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toggle_switch.dart";
+import "package:stateaction_collector/src/core/common/widgets/selectable_chip.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/enums/interactive_list_tile_enums.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/extensions/interactive_list_tile_background_color.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/extensions/interactive_list_tile_text_style.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/extensions/leading.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 
 /// A single interactive row: title + optional subtitle, a leading icon, and a

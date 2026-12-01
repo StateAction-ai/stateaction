@@ -1,5 +1,8 @@
 import java.util.Properties
 import java.io.FileInputStream
+import java.net.URI
+import java.security.MessageDigest
+import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
@@ -50,8 +53,30 @@ if (nativeUploadCleartext) {
     }
 }
 
+val handModelManifest = file("../../../../workers/processing/src/stateaction_processing/hand_model.json")
+val handModelAssets = layout.buildDirectory.dir("generated/hand-model/assets")
+val prepareHandModel by tasks.registering {
+    inputs.file(handModelManifest)
+    outputs.dir(handModelAssets)
+    doLast {
+        val manifest = JsonSlurper().parse(handModelManifest) as Map<*, *>
+        val target = handModelAssets.get().file(manifest["file"].toString()).asFile
+        val expected = manifest["bytes"].toString().toInt()
+        val connection = URI(manifest["url"].toString()).toURL().openConnection()
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        val bytes = connection.getInputStream().use { it.readNBytes(expected + 1) }
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        check(bytes.size == expected && digest == manifest["sha256"]) { "Hand Landmarker failed checksum verification" }
+        target.parentFile.mkdirs()
+        target.writeBytes(bytes)
+    }
+}
+tasks.named("preBuild").configure { dependsOn(prepareHandModel) }
+
 android {
-    namespace = "open.fpvlabs.stera"
+    sourceSets.getByName("main").assets.srcDir(handModelAssets)
+    namespace = "ai.stateaction.collector"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -76,7 +101,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = stateactionApplicationId ?: "open.fpvlabs.stera"
+        applicationId = stateactionApplicationId ?: "ai.stateaction.collector"
         manifestPlaceholders["appLabel"] = stateactionAppLabel
             ?: if (stateactionApplicationId != null) "StateAction Dev" else "@string/app_name_short"
         minSdk = flutter.minSdkVersion
@@ -113,4 +138,5 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    testImplementation("junit:junit:4.13.2")
 }

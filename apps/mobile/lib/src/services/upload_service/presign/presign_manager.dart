@@ -1,11 +1,11 @@
 import "package:drift/drift.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/part_state.dart";
-import "package:stera/src/services/db/upload_session_db.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_parts_response.dart";
-import "package:stera/src/services/upload_service/data/repo/upload_repo.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/part_state.dart";
+import "package:stateaction_collector/src/services/db/upload_session_db.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/repo/upload_repo.dart";
 
 /// Fetches presigned part URLs. A function seam over the static [UploadRepo]
 /// (practice 04) so the manager is testable with a fake.

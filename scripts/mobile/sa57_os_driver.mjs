@@ -43,7 +43,8 @@ import { promisify } from "node:util";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
-const TEST_CLASS = "open.fpvlabs.stera.upload.NativeUploadOsQualificationTest";
+const TEST_CLASS =
+  "ai.stateaction.capture.upload.NativeUploadOsQualificationTest";
 const RUNNER = "androidx.test.runner.AndroidJUnitRunner";
 const MPU_PART = 64 * 1024 * 1024;
 const exec = promisify(execFile);
@@ -313,7 +314,7 @@ function productionManifestIsOff() {
   const m = readFileSync(
     join(
       repoRoot,
-      "packages/stera_recorder/android/src/main/AndroidManifest.xml",
+      "packages/capture_recorder/android/src/main/AndroidManifest.xml",
     ),
     "utf8",
   );
@@ -436,7 +437,7 @@ async function main() {
     throw new Error(
       "test APK is not debuggable: run-as (private scenario push) would fail",
     );
-  if (facts.pkg !== "open.fpvlabs.stera.upload.qualification")
+  if (facts.pkg !== "ai.stateaction.capture.upload.qualification")
     throw new Error("build the dedicated APK with -Psa57Qualification");
   evidence.testPackage = facts.pkg;
   evidence.manifest = { gateEnabledInTestApk: true, productionGateFalse: true };
@@ -884,7 +885,7 @@ async function main() {
       pushScenario({ ...step, expectState: step.state });
       if (!adb.shell(`pidof ${facts.pkg} || true`).trim())
         adb.shell(
-          `am start -W --user 0 -n ${facts.pkg}/open.fpvlabs.stera.upload.Sa57VisibleActivity`,
+          `am start -W --user 0 -n ${facts.pkg}/ai.stateaction.capture.upload.Sa57VisibleActivity`,
         );
       const t0 = Date.now();
       // The storage proxy runs on this event loop while Android uploads.

@@ -1,7 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:go_router/go_router.dart";
-import "package:stera/src/core/common/widgets/app_header.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_header.dart";
 
 void main() {
   Widget hostAt(String location) {
@@ -11,7 +11,7 @@ void main() {
         GoRoute(
           path: "/home",
           builder: (_, _) => const Scaffold(
-            appBar: AppHeader(text1: "Stera", text2: ""),
+            appBar: AppHeader(text1: "StateAction", text2: ""),
             body: SizedBox.shrink(),
           ),
           routes: [
@@ -56,6 +56,6 @@ void main() {
 
     // No back button, so the title starts at the default inset rather than
     // flush against the leading edge.
-    expect(tester.getTopLeft(find.text("Stera")).dx, 16);
+    expect(tester.getTopLeft(find.text("StateAction")).dx, 16);
   });
 }

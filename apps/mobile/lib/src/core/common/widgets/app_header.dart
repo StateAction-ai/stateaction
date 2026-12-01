@@ -1,9 +1,9 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_header_action_button.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/core/theme/app_type.dart";
-import "package:stera/src/modules/profile/ui/profile_page.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_header_action_button.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/modules/profile/ui/profile_page.dart";
 import "package:flutter/material.dart";
 import "package:go_router/go_router.dart";
 

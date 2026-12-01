@@ -3,9 +3,9 @@ import "dart:convert";
 import "dart:io" show SocketException, HandshakeException;
 
 import "package:http/http.dart" as http;
-import "package:stera/src/modules/auth/session/backend_origin.dart";
-import "package:stera/src/modules/auth/session/server_identity.dart";
-import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/server_identity.dart";
+import "package:stateaction_collector/src/modules/auth/session/session_cookie_jar.dart";
 
 /// Result of a Better Auth / `/api/v1` call. Messages are user-safe and never
 /// contain request or response bodies, cookies, tokens or passwords.

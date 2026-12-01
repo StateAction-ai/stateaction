@@ -140,16 +140,18 @@ def job(
         merge=merge,
         sleep=lambda s: time.sleep(0.1),
     )
-    if real:  # what the tool itself resolved, and whether the pinned stera-sdk exports
+    if (
+        real
+    ):  # what the tool itself resolved, and whether the pinned fixture-sdk exports
         result["tokenLogin"] = subprocess.run(
             ["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True
         ).stdout.strip()
-        pin = sh(repo, "ls-tree", "HEAD", "stera-sdk").split()[2]
+        pin = sh(repo, "ls-tree", "HEAD", "fixture-sdk").split()[2]
         out = Path(home) / "sdk-export"
         out.mkdir()
         result["sdkExported"] = (
-            land.local_ci.export_submodule(repo, "stera-sdk", pin, out)
-            and (out / "stera-sdk" / "f").read_text() == "x"
+            land.local_ci.export_submodule(repo, "fixture-sdk", pin, out)
+            and (out / "fixture-sdk" / "f").read_text() == "x"
         )
     print(json.dumps(result, sort_keys=True))
     return code
@@ -381,22 +383,22 @@ def orchestrate() -> int:
         (sub / "f").write_text("x")
         sh(sub, "add", "f")
         sh(sub, "commit", "-m", "s")
-        sh(t, "clone", "-q", str(sub), str(root / "w0" / "stera-sdk"))
+        sh(t, "clone", "-q", str(sub), str(root / "w0" / "fixture-sdk"))
 
         def pinned(clone: Path) -> None:
-            sh(t, "clone", "-q", str(sub), str(clone / "stera-sdk"))
+            sh(t, "clone", "-q", str(sub), str(clone / "fixture-sdk"))
             (clone / "f6.txt").write_text("6\n")
 
         def unpopulate(
             clone: Path,
         ) -> None:  # a fresh worktree: gitlink pinned, directory empty
-            shutil.rmtree(clone / "stera-sdk")
-            (clone / "stera-sdk").mkdir()
+            shutil.rmtree(clone / "fixture-sdk")
+            (clone / "fixture-sdk").mkdir()
             assert not sh(clone, "status", "--porcelain")
 
         code6, r6, o6 = extra(6, "fresh", pinned, unpopulate)
         checks[
-            "fresh worktree, no GH_TOKEN/STATEACTION_LOCAL_CI_SUBMODULES: identity and stera-sdk found by the tool, merged"
+            "fresh worktree, no GH_TOKEN/STATEACTION_LOCAL_CI_SUBMODULES: identity and fixture-sdk found by the tool, merged"
         ] = (
             code6 == 0
             and r6["status"] == "merged"

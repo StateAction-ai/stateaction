@@ -1,16 +1,16 @@
 import "dart:convert";
 import "dart:io";
 
-import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
-import "package:stera/src/services/upload_service/utils/mcap_finalization.dart";
+import "package:stateaction_collector/src/services/recordings_service/data/models/recording_session.dart";
+import "package:stateaction_collector/src/services/upload_service/utils/mcap_finalization.dart";
 import "package:path/path.dart" as p;
 import "package:path_provider/path_provider.dart";
 
 class RecordingsService {
   static Future<Directory> _sessionsRootDir() async {
-    // iOS writes sessions to Documents/ar_sessions (ArRecorderImpl.swift), which
+    // iOS writes sessions to Documents/ar_sessions (CaptureRecorderImpl.swift), which
     // is also what `UIFileSharingEnabled` exposes in Files.app. Android writes to
-    // getExternalFilesDir(null)/ar_sessions (ArRecorderImpl.kt), which is what
+    // getExternalFilesDir(null)/ar_sessions (CaptureRecorderImpl.kt), which is what
     // getExternalStorageDirectory() resolves to — and which *throws* on iOS, so
     // this branch is what makes the recordings list work there at all.
     final base = Platform.isAndroid
@@ -75,7 +75,19 @@ class RecordingsService {
           await depthZip.exists() && (await depthZip.length()) > 0;
       final hasDepth = hasSpatialDataZip || hasDepthDir || hasDepthZip;
       final recordedAt = _parseSessionTimestamp(dirName);
-      final sizeBytes = await _sessionSizeBytes(entity, videoFile);
+      final camera2Mcap = metadata["capture_mode"] == "camera2_ultrawide"
+          ? findMcapFile(entity.path)
+          : null;
+      final camera2Sidecar = File(
+        p.join(entity.path, "camera2-evidence.jsonl"),
+      );
+      final sizeBytes = camera2Mcap == null
+          ? await _sessionSizeBytes(entity, videoFile)
+          : await camera2Mcap.length() +
+                await resolvedMetadataFile.length() +
+                (await camera2Sidecar.exists()
+                    ? await camera2Sidecar.length()
+                    : 0);
       final thumbnailFile = File(p.join(entity.path, "thumbnail.jpg"));
       final hasThumbnail = await thumbnailFile.exists();
 
@@ -88,7 +100,8 @@ class RecordingsService {
           durationSeconds: durationSeconds,
           frameCount: frameCount,
           imuSamples: imuSamples,
-          hasVideo: await videoFile.exists(),
+          hasVideo:
+              camera2Mcap != null && frameCount > 0 || await videoFile.exists(),
           hasDepth: hasDepth,
           sizeBytes: sizeBytes,
         ),

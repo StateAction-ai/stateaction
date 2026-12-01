@@ -1,16 +1,16 @@
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/common/formatters/format_bytes.dart";
-import "package:stera/src/core/common/widgets/app_card.dart";
-import "package:stera/src/core/common/widgets/app_confirmation_dialog.dart";
-import "package:stera/src/core/common/widgets/section_header.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/mcap_preview/ui/mcap_preview_page.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_error_state.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_loading_state.dart";
-import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera/src/modules/recordings/ui/widgets/recording_session_tile.dart";
-import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_bytes.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_card.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_confirmation_dialog.dart";
+import "package:stateaction_collector/src/core/common/widgets/section_header.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/mcap_preview_page.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_error_state.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_loading_state.dart";
+import "package:stateaction_collector/src/modules/recordings/providers/recordings_provider.dart";
+import "package:stateaction_collector/src/modules/recordings/ui/widgets/recording_session_tile.dart";
+import "package:stateaction_collector/src/services/recordings_service/data/models/recording_session.dart";
 
 /// The on-device recordings grid: every session the recorder has written, each
 /// opening into the MCAP preview. The only way into the preview in an auth-free
@@ -27,8 +27,8 @@ class CaptureRecordingsSection extends StatelessWidget {
           // record action there.
           margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: Column(
-            // Sized by its content: the page scrolls this alongside the demo
-            // card, so the section can't claim the remaining height itself.
+            // Sized by its content: the page scrolls this alongside the recording
+            // guide, so the section can't claim the remaining height itself.
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -83,7 +83,7 @@ class CaptureRecordingsSection extends StatelessWidget {
     // Same grid geometry as `NotStartedVideosGridView` in the authed build, so
     // a recording reads identically whether or not it can be uploaded.
     // shrinkWrap + no physics: the page owns the scroll, so the grid lays out at
-    // its natural height beneath the demo card instead of fighting it for space.
+    // its natural height beneath the guide button instead of fighting it for space.
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),

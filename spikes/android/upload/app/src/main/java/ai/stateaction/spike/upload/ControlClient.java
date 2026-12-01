@@ -48,7 +48,7 @@ final class ControlClient {
             JSONObject stored = vault.read(); JSONObject jar = stored.optJSONObject("cookies"); if (jar == null) jar = new JSONObject();
             HttpURLConnection connection = connection(new URL(base + path));
             connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(15000); connection.setReadTimeout(20000);
-            connection.setRequestProperty("X-Stera-Client", "android-upload-spike");
+            connection.setRequestProperty("X-StateAction-Client", "android-upload-spike");
             connection.setRequestProperty("Content-Type", "application/json");
             StringBuilder cookies = new StringBuilder();
             for (Iterator<String> names = jar.keys(); names.hasNext();) { String name = names.next(); if (cookies.length() > 0) cookies.append("; "); cookies.append(name).append('=').append(jar.getString(name)); }

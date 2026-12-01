@@ -1063,17 +1063,17 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  stera:
+  stateaction_collector:
     dependency: "direct main"
     description:
       path: "../.."
       relative: true
     source: path
     version: "0.0.1+1"
-  stera_recorder:
+  capture_recorder:
     dependency: "direct main"
     description:
-      path: "../../../../packages/stera_recorder"
+      path: "../../../../packages/capture_recorder"
       relative: true
     source: path
     version: "0.0.2"

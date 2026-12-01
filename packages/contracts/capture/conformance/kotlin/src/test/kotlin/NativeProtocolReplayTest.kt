@@ -1,7 +1,7 @@
-import open.fpvlabs.stera.ar_recorder.data.h264.AnnexB
-import open.fpvlabs.stera.ar_recorder.data.h264.CaptureProtocol
-import open.fpvlabs.stera.ar_recorder.data.h264.H264FrameLedger
-import open.fpvlabs.stera.ar_recorder.data.h264.VideoWire
+import ai.stateaction.capture.recorder.data.h264.AnnexB
+import ai.stateaction.capture.recorder.data.h264.CaptureProtocol
+import ai.stateaction.capture.recorder.data.h264.H264FrameLedger
+import ai.stateaction.capture.recorder.data.h264.VideoWire
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer

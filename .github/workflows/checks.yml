@@ -154,7 +154,7 @@ jobs:
           cache: true
           pub-cache: true
           cache-key: "stateaction-flutter-:os:-:version:-:arch:-:hash:"
-          pub-cache-key: "stateaction-pub-:os:-:version:-:arch:-${{ hashFiles('apps/mobile/pubspec.lock', 'packages/stera_recorder/pubspec.lock', 'packages/stera_recorder/example/pubspec.lock') }}"
+          pub-cache-key: "stateaction-pub-:os:-:version:-:arch:-${{ hashFiles('apps/mobile/pubspec.lock', 'packages/capture_recorder/pubspec.lock') }}"
       - name: Restore Gradle dependencies, wrapper and build-script caches
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:

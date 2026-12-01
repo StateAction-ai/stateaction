@@ -4,7 +4,7 @@ import "dart:io";
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/modules/source_integrity/closed_source_ack.dart";
+import "package:stateaction_collector/src/modules/source_integrity/closed_source_ack.dart";
 
 /// Genuine closure evidence for one finished recording, read back from the
 /// session directory the native recorder finalized. Everything here was checked
@@ -132,7 +132,11 @@ class FinalSourceEvidenceReader {
         videoProfile == "simulation_640x480_30fps") {
       profile = FinalSourceEvidence.simulationProfile;
     } else if (qualification == "unqualified" &&
-        videoProfile == "candidate_1920x1080_30fps") {
+        const {
+          "candidate_1920x1080_30fps",
+          "candidate_1920x1080_24fps",
+          "candidate_1280x720_30fps",
+        }.contains(videoProfile)) {
       profile = FinalSourceEvidence.hardwareProfile;
     } else {
       refuse("capture_profile_inconsistent");
@@ -147,6 +151,10 @@ class FinalSourceEvidenceReader {
       "rgb_intentional_downsample",
       "encoder_mode",
       "raw_imu",
+      "capture_mode",
+      "capture_evidence",
+      "pose_source",
+      "camera2_route",
     ];
     final config = <String, Object?>{
       for (final key in configKeys)

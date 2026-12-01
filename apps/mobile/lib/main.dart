@@ -1,24 +1,23 @@
-import "package:stera/src/core/common/widgets/app_error_view.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/modules/demo/providers/demo_video_preload_provider.dart";
-import "package:stera/src/modules/ar_recorder/adapters/recorder_host_adapters.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/modules/owner_upload/owner_upload_services.dart";
-import "package:stera/src/modules/home/providers/navigation_provider.dart";
-import "package:stera/src/modules/onboarding/providers/onboarding_provider.dart";
-import "package:stera/src/modules/profile/providers/profile_provider.dart";
-import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera/src/modules/startup/ui/startup_view.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_error_view.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/modules/capture_recorder/adapters/recorder_host_adapters.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_upload_services.dart";
+import "package:stateaction_collector/src/modules/home/providers/navigation_provider.dart";
+import "package:stateaction_collector/src/modules/onboarding/providers/onboarding_provider.dart";
+import "package:stateaction_collector/src/modules/profile/providers/profile_provider.dart";
+import "package:stateaction_collector/src/modules/recordings/providers/recordings_provider.dart";
+import "package:stateaction_collector/src/modules/startup/ui/startup_view.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/semantics.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_dotenv/flutter_dotenv.dart";
 import "package:provider/provider.dart";
 import "package:provider/single_child_widget.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,10 +55,10 @@ void main(List<String> args) async {
 
 /// The recorder provider is the one thing both trees share, so it is built in
 /// exactly one place — the two lists below cannot drift apart.
-ChangeNotifierProvider<ArRecorderProvider> _arRecorderProvider() =>
+ChangeNotifierProvider<CaptureRecorderProvider> _arRecorderProvider() =>
     ChangeNotifierProvider(
       create: (context) {
-        final provider = ArRecorderProvider(
+        final provider = CaptureRecorderProvider(
           preferences: const KvStoreRecorderPreferences(),
           permissions: const AppRecorderPermissions(),
           // The authenticated build stamps a verified owner before every Start
@@ -83,7 +82,6 @@ ChangeNotifierProvider<ArRecorderProvider> _arRecorderProvider() =>
     );
 
 List<SingleChildWidget> _appProviders() => [
-  ChangeNotifierProvider(create: (context) => DemoVideoPreloadProvider()),
   ChangeNotifierProvider(create: (context) => AuthProvider()),
   ChangeNotifierProvider(create: (context) => UploadedVideosProvider()),
   ChangeNotifierProvider(create: (context) => NavigationProvider()),
@@ -106,7 +104,6 @@ List<SingleChildWidget> _appProviders() => [
 List<SingleChildWidget> _noAuthProviders() => [
   // The capture shell shows the demo card, whose fullscreen page reads this.
   // Inert unless `DEMO_VIDEO_URL` is set — otherwise the card shows a still.
-  ChangeNotifierProvider(create: (context) => DemoVideoPreloadProvider()),
   _arRecorderProvider(),
   ChangeNotifierProvider(create: (context) => RecordingsProvider()),
 ];

@@ -1,7 +1,6 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 import "package:solar_icons/solar_icons.dart";
 
@@ -21,14 +20,9 @@ class UploadEmptyState extends StatelessWidget {
       ),
       child: Row(
         children: [
-          ClipRSuperellipse(
-            borderRadius: BorderRadius.circular(AppRadii.sm),
-            child: Image.asset(
-              AppAssets.surprisedStatue,
-              width: 60,
-              height: 72,
-              fit: BoxFit.cover,
-            ),
+          Icon(
+            Icons.video_library_outlined,
+            color: context.colors.textSecondary,
           ),
           const SizedBox(width: AppSpacing.lg),
           Expanded(

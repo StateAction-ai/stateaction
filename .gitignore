@@ -29,8 +29,10 @@ dist/
 /.lefthook-hooks/
 !.env.workflows.example
 
-# The imported app is ordinary source; preserve any old checkout locally.
-/stera-app/
+# Generated Flutter state and local checkouts are not product sources.
+/apps/mobile/linux/flutter/ephemeral/
+/packages/capture_recorder/example/
+/stera-sdk/
 
 # SA-86 FLORA fixture store (HomER media, CC BY-NC-SA; local only).
 /artifacts/fixtures/

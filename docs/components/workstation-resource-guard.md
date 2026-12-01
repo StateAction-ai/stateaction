@@ -201,7 +201,7 @@ Run local work through the shared guard (Free by default, a lane for builds, gat
 ```sh
 agent-resource run -- flutter test --no-pub          # Free: 6 GiB default, no wait
 agent-resource run --lane android-build -- ./gradlew test --no-daemon
-agent-resource run --lane emulator -- python3 scripts/test_android_finalization_e2e.py
+agent-resource run --lane emulator -- python3 scripts/mobile/check_collector_camera2.py --serial emulator-5582 --apk "$COLLECTOR_SIM_APK" --output artifacts/collector-camera2
 agent-resource run --lane ci -- pnpm ci:local        # ci:local enters this lane itself
 agent-resource status
 agent-resource stop

@@ -1,13 +1,13 @@
 import "package:drift/drift.dart" hide isNull, isNotNull;
 import "package:drift/native.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/db/schema/models/upload_part.dart";
-import "package:stera/src/services/db/upload_db.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_parts_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_start_response.dart";
-import "package:stera/src/services/upload_service/data/models/s3_presign_response.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/db/schema/models/upload_part.dart";
+import "package:stateaction_collector/src/services/db/upload_db.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_start_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/s3_presign_response.dart";
 
 void main() {
   late AppDatabase db;

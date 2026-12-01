@@ -6,14 +6,10 @@
 
 - `lib/src/core/` — config, router, theme, shared widgets/utils
 - `lib/src/modules/<feature>/` — feature code (`data/`, `providers/`, `ui/`, `view_models/`)
-- `lib/src/services/<service>/` — cross-cutting services (api, db, upload, ar_recorder, …)
-- `ios/Runner/<module>/` — Swift native modules
-- `android/app/src/main/kotlin/open/fpvlabs/stera/<module>/` — Kotlin native modules
+- `lib/src/services/<service>/` — cross-cutting services (api, db, upload, capture_recorder, …)
+- `android/app/src/main/kotlin/ai/stateaction/collector/<module>/` — Kotlin native modules
 
-The AR recorder is **not** in this app: it lives in the `stera_recorder` plugin
-(`packages/stera_recorder`), which owns its Dart API, its Swift/Kotlin code, its
-channel constants and its persisted setting keys. Only its UI
-(`lib/src/modules/ar_recorder/ui/`) stays here, built on the app's design system.
+The Camera2 recorder lives in `packages/capture_recorder`. The plugin owns the Dart API, Kotlin recorder, channel constants, and recording settings. The Flutter UI lives in `lib/src/modules/capture_recorder/ui/`.
 
 ## Two build modes
 
@@ -24,7 +20,7 @@ authenticated app.
 
 What differs, and what it means for a change you're making:
 
-- **A smaller provider set.** `main.dart` registers only `ArRecorderProvider` and
+- **A smaller provider set.** `main.dart` registers only `CaptureRecorderProvider` and
   `RecordingsProvider` (`_noAuthProviders`). A `context.read<AuthProvider>()` /
   `<UploadProvider>` / `<UploadedVideosProvider>` on a widget reachable from
   `CapturePage`, `ProfilePage` or the MCAP preview throws
@@ -40,32 +36,16 @@ If you touch the auth, upload or startup path, exercise both modes. The
 `CapturePage` widget test pins the provider contract — keep it passing rather
 than widening the no-auth provider list to make a new read work.
 
-iOS signing: `Runner.entitlements` (Sign in with Apple) can't be provisioned by a
-free Apple team, so a no-auth build signs with the empty
-`RunnerNoAuth.entitlements`. `tool/sync_ios_entitlements.dart` picks between them
-from `.env` at `pub-get` time — **flipping the flag requires re-running
-`bun run pub-get:mobile`** before the next iOS build.
+## Android native code
 
-## Native code (iOS Swift + Android Kotlin) — required
-
-All native functionality MUST follow the **module triad**:
-
-1. **Contract** — `Foo.swift` protocol / `Foo.kt` interface. Platform-idiomatic API plus a delegate/callback for async results. **No Flutter imports.** The iOS and Android contracts stay semantically identical.
-2. **Implementation** — `FooImpl`. All platform API work (ARKit, PHPicker, MediaStore, …). Reports back via the delegate. **Never touches `FlutterMethodChannel` / `FlutterResult`.**
-3. **MethodChannelHandler** — the **only** file that imports Flutter. Owns the channel name as a private constant; switches on `call.method` with a default of `FlutterMethodNotImplemented`; guards re-entrancy (a pending result in flight fails with `ALREADY_ACTIVE` — never drop or overwrite one); clears `pendingResult` on every path; uses `[weak self]` on iOS.
-
-New native features ship the same three files on BOTH platforms (parity rule), and Impls crossing ~800 lines get decomposed into interface+impl collaborators.
-
-**Registration points:**
-
-- iOS — handlers are instantiated in `SceneDelegate.swift` and held as properties so they live as long as the scene. App-level callbacks (background `URLSession` wakeups) stay in `AppDelegate.swift`.
-- Android — handlers are instantiated in `MainActivity.configureFlutterEngine`, keeping references for any handler that needs activity results.
+Keep the Kotlin contract and platform implementation independent of Flutter. The
+method-channel handler translates calls and callbacks and owns the channel binding.
+Register app handlers in `MainActivity.configureFlutterEngine` and attach the
+recorder through Flutter's plugin registration.
 
 **Dart side:** each native module has one service under `lib/src/services/` owning a channel-name constant that must exactly match the native constant. Methods return `(value, Failure?)`; `PlatformException.code` maps to `ErrorType`. Error codes are SCREAMING_SNAKE and part of the contract.
 
-Channel and method names are centralised in `lib/src/core/enums/platform_channels.dart` and `lib/src/core/enums/platform_channel_methods.dart` — add them there, don't inline raw strings. Plugin-owned channels are the exception: `stera_recorder` keeps its own in `lib/src/channels/ar_recorder_channels.dart`.
-
-**Registration in plugins:** a plugin registers through `GeneratedPluginRegistrant` — `FlutterPlugin.register(with:)` on iOS, `FlutterPlugin` + `ActivityAware` on Android — instead of `SceneDelegate` / `MainActivity`.
+Channel and method names are centralised in `lib/src/core/enums/platform_channels.dart` and `lib/src/core/enums/platform_channel_methods.dart` — add them there, don't inline raw strings. Plugin-owned channels are the exception: `capture_recorder` keeps its own in `lib/src/channels/capture_recorder_channels.dart`.
 
 ## House rules
 

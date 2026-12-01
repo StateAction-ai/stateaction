@@ -2,10 +2,10 @@ import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:go_router/go_router.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/modules/capture/ui/capture_page.dart";
-import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/modules/capture/ui/capture_page.dart";
+import "package:stateaction_collector/src/modules/recordings/providers/recordings_provider.dart";
+import "package:capture_recorder/capture_recorder.dart";
 
 /// The regression test that matters most for `NO_AUTH_MODE`: the capture shell
 /// is pumped with **only** the providers `main.dart` registers in that build, so
@@ -35,14 +35,16 @@ void main() {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(
-          create: (_) => ArRecorderProvider(
+          create: (_) => CaptureRecorderProvider(
             // The real `KvStoreRecorderPreferences` reads `KvStore`, which
             // isn't initialised under `flutter test`.
             preferences: InMemoryRecorderPreferences(),
             permissions: const _DeniedRecorderPermissions(),
           ),
         ),
-        ChangeNotifierProvider(create: (_) => RecordingsProvider()),
+        ChangeNotifierProvider<RecordingsProvider>(
+          create: (_) => _EmptyRecordingsProvider(),
+        ),
       ],
       child: MaterialApp.router(routerConfig: router),
     );
@@ -64,8 +66,18 @@ void main() {
     await tester.pumpWidget(host());
     await tester.pump();
 
-    expect(find.text("Start Recording"), findsOneWidget);
+    expect(find.text("Open camera"), findsOneWidget);
     expect(find.text("Recordings"), findsOneWidget);
+  });
+
+  testWidgets("opens the guide without the demo header", (tester) async {
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    expect(find.text("Collect Multimodal data"), findsNothing);
+    await tester.tap(find.text("Step-by-step guide"));
+    await tester.pumpAndSettle();
+    expect(find.text("Recording guide"), findsOneWidget);
   });
 
   testWidgets("shows no upload or account surfaces", (tester) async {
@@ -88,4 +100,9 @@ class _DeniedRecorderPermissions implements RecorderPermissions {
 
   @override
   Future<bool> openSettings() async => false;
+}
+
+class _EmptyRecordingsProvider extends RecordingsProvider {
+  @override
+  Future<void> loadSessions() async {}
 }

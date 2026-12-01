@@ -16,10 +16,7 @@
       "inputs": [
         "default",
         "{workspaceRoot}/scripts/android_personal_device.py",
-        "{workspaceRoot}/tests/test_android_personal_device.py",
-        "{workspaceRoot}/docs/validation/sa-10-import.json",
-        "{workspaceRoot}/docs/validation/mobile-source-import.json",
-        "{workspaceRoot}/third_party/stera-app/**/*"
+        "{workspaceRoot}/tests/test_android_personal_device.py"
       ]
     },
     "syntax": {
@@ -30,10 +27,7 @@
       "inputs": [
         "default",
         "{workspaceRoot}/scripts/android_personal_device.py",
-        "{workspaceRoot}/tests/test_android_personal_device.py",
-        "{workspaceRoot}/docs/validation/sa-10-import.json",
-        "{workspaceRoot}/docs/validation/mobile-source-import.json",
-        "{workspaceRoot}/third_party/stera-app/**/*"
+        "{workspaceRoot}/tests/test_android_personal_device.py"
       ]
     },
     "format": {
@@ -41,7 +35,7 @@
       "options": {
         "commands": [
           "uv run --project workers/processing --locked ruff format --check --config workers/processing/pyproject.toml scripts/mobile scripts/android_personal_device.py tests/test_android_personal_device.py",
-          "pnpm exec prettier --check scripts/mobile/project.json scripts/mobile/README.md docs/validation/sa-10-import.json third_party/stera-app/IMPORT.md"
+          "pnpm exec prettier --check scripts/mobile/project.json scripts/mobile/README.md docs/mobile-ui-reuse.md"
         ],
         "parallel": false
       },
@@ -49,9 +43,6 @@
         "default",
         "{workspaceRoot}/scripts/android_personal_device.py",
         "{workspaceRoot}/tests/test_android_personal_device.py",
-        "{workspaceRoot}/docs/validation/sa-10-import.json",
-        "{workspaceRoot}/docs/validation/mobile-source-import.json",
-        "{workspaceRoot}/third_party/stera-app/**/*",
         "prettier"
       ]
     }

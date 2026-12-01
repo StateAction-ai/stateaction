@@ -2,8 +2,8 @@
 """Drive the real authenticated Flutter app through sign-in -> Start -> Stop -> retained owned source on an emulator.
 
 This is the joined-path qualification for SA-69. It uses the actual `ai.stateaction.collector.dev` debug APK
-(see docs/components/android-joined-recording.md for the build), the real sign-in screen, BetterAuth `/me`, the original
-Home "Start Recording" button, `ArRecorderImpl`/ARCore/MediaCodec (H.264 simulation) and the original Stop & Save button.
+(see docs/components/android-joined-recording.md for the build), the real sign-in screen, BetterAuth `/me`, the
+Home "Open camera" button, Camera2 and MediaCodec (H.264 simulation), and Stop & Save.
 It then validates the pulled source with scripts/validate_h264_capture.py and checks restart, logout and re-login keep the
 bytes, owner ledger and queue row unchanged and that nothing was uploaded.
 
@@ -31,15 +31,45 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from android_personal_device import PersonalDevice, SafetyError, apk_package, find_aapt2
-from test_android_h264_e2e import VALIDATOR, emulator
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "ai.stateaction.collector.dev"
-ACTIVITY = f"{PACKAGE}/open.fpvlabs.stera.MainActivity"
+ACTIVITY = f"{PACKAGE}/ai.stateaction.collector.MainActivity"
 APK = ROOT / "apps/mobile/build/app/outputs/flutter-apk/app-debug.apk"
 SESSIONS = f"/sdcard/Android/data/{PACKAGE}/files/ar_sessions"
 LEDGER = "files/capture_ownership/ledger.v1.json"
-DB = "files/stera.sqlite"
+DB = "files/stateaction.sqlite"
+
+VALIDATOR = [
+    "uv",
+    "run",
+    "-q",
+    "--no-project",
+    "--with",
+    "mcap==1.6.0",
+    "--with",
+    "jsonschema==4.25.1",
+    "--with",
+    "protobuf==6.33.0",
+    "python",
+    "-I",
+    str(ROOT / "scripts/validate_h264_capture.py"),
+]
+
+
+def emulator(serial: str) -> PersonalDevice:
+    if not re.fullmatch(r"emulator-\d+", serial):
+        raise SafetyError("This harness only permits an explicit emulator serial")
+    device = PersonalDevice(serial, 0)
+    if (
+        device.adb("shell", "getprop", "ro.kernel.qemu", operation="Emulator check")
+        != "1"
+    ):
+        raise SafetyError("The selected device is not an emulator")
+    users = device.inventory()
+    if len(users) != 1 or users[0].user_id != 0 or users[0].user_type != "full.SYSTEM":
+        raise SafetyError("Only a dedicated single-user emulator is permitted")
+    return device
 
 
 class Step(RuntimeError):
@@ -294,7 +324,7 @@ class Run:
         deadline = time.time() + 45
         while time.time() < deadline:
             labels = self.ui.labels()
-            if "TRACKING" in labels:
+            if "Record" in labels:
                 break
             allow = self.ui.find("While using the app")
             if allow:
@@ -302,9 +332,9 @@ class Run:
             time.sleep(1.5)
         else:
             raise Step(
-                f"Recorder did not reach tracking; screen shows {self.ui.labels()[:10]}"
+                f"Recorder preview did not become ready; screen shows {self.ui.labels()[:10]}"
             )
-        self.ui.tap("Start Recording", 20, where=lambda n: n["cx"] > 400)
+        self.ui.tap("Record", 20, where=lambda n: self.ui.label(n) == "Record")
         self.ui.wait("Stop", 20)
         time.sleep(seconds)
         self.ui.tap("Stop", 20)
@@ -463,7 +493,7 @@ class Run:
             )
         (self.out / "ledger.json").write_text(json.dumps(snap["ledger"], indent=2))
         self.step("owner_ledger_exact_link", session=session, owner_present=True)
-        database = self.out / "stera.sqlite"
+        database = self.out / "stateaction.sqlite"
         database.write_bytes(self.run_as(DB))
         rows = sqlite3.connect(database)
         statuses = [r[0] for r in rows.execute("select status from uploads")]

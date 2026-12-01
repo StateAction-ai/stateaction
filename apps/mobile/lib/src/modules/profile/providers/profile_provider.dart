@@ -1,5 +1,5 @@
-import "package:stera/src/modules/profile/data/repo/profile_repo.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/modules/profile/data/repo/profile_repo.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
 import "package:flutter/widgets.dart";
 
 class ProfileProvider extends ChangeNotifier {

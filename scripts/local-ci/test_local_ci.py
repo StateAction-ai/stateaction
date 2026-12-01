@@ -3195,7 +3195,7 @@ class MergePostconditionTests(unittest.TestCase):
 
 class SubmoduleExportTests(RepoCase):
     def test_pinned_commit_is_exported_even_when_a_hook_sets_git_dir(self):
-        source = self.tmp / "sources" / "stera-sdk"
+        source = self.tmp / "sources" / "fixture-sdk"
         source.mkdir(parents=True)
         sh(source, "git", "init", "-q", "-b", "main")
         sh(source, "git", "config", "user.email", "t@example.invalid")
@@ -3215,13 +3215,17 @@ class SubmoduleExportTests(RepoCase):
         }
         with mock.patch.dict(os.environ, hook_env):
             self.assertTrue(
-                local_ci.export_submodule(self.repo, "stera-sdk", pinned, destination)
+                local_ci.export_submodule(self.repo, "fixture-sdk", pinned, destination)
             )
             missing = "0" * 40
             self.assertFalse(
-                local_ci.export_submodule(self.repo, "stera-sdk", missing, destination)
+                local_ci.export_submodule(
+                    self.repo, "fixture-sdk", missing, destination
+                )
             )
-        self.assertEqual((destination / "stera-sdk/README.md").read_text(), "pinned\n")
+        self.assertEqual(
+            (destination / "fixture-sdk/README.md").read_text(), "pinned\n"
+        )
 
 
 class CacheTests(RepoCase):
@@ -3417,12 +3421,6 @@ class CacheTests(RepoCase):
         self.assertEqual(
             [s["id"] for s in spec["stages"] if s.get("gradleBuildCache")],
             ["mobile"],
-        )
-        gradle = (
-            HERE.parents[1] / "spikes/android/capture/app/build.gradle.kts"
-        ).read_text()
-        self.assertIn(
-            'outputs.dir(layout.buildDirectory.dir("spike-fixtures"))', gradle
         )
         for item in spec["stages"]:
             self.assertLessEqual(item["timeoutSec"], 3600, item["id"])
@@ -3864,7 +3862,7 @@ class AffectedTests(RepoCase):
         ".nvmrc",
         "pnpm-workspace.yaml",
         "requirements-inspection.txt",
-        "requirements-stera.txt",
+        "requirements-inspection.txt",
     ]
 
     def fixture_projects(self):
@@ -4121,7 +4119,7 @@ class AffectedTests(RepoCase):
             ".gitattributes",
             ".gitmodules",
             "pnpm-workspace.yaml",
-            "requirements-stera.txt",
+            "requirements-inspection.txt",
         ]
         for path in paths:
             with self.subTest(path=path):

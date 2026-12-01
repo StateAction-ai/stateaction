@@ -1,6 +1,6 @@
 import "package:drift/drift.dart";
-import "package:stera/src/services/db/schema/enums/part_state.dart";
-import "package:stera/src/services/db/schema/upload_sessions.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/part_state.dart";
+import "package:stateaction_collector/src/services/db/schema/upload_sessions.dart";
 
 /// One row per part of a multipart upload (~640 rows for a 40 GB file — trivial
 /// for SQLite). A per-part completion is a ~200 B row update instead of

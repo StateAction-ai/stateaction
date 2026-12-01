@@ -1,6 +1,6 @@
 import "dart:convert";
 
-import "package:stera/src/services/upload_service/data/models/multipart_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_parts_response.dart";
 import "package:drift/drift.dart";
 
 class PartUrlListTypeConverter extends TypeConverter<List<PartUrl>, String> {

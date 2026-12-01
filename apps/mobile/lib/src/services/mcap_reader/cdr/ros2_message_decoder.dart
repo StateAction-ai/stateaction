@@ -1,7 +1,7 @@
 import "dart:typed_data";
 
-import "package:stera/src/services/mcap_reader/cdr/cdr_deserializer.dart";
-import "package:stera/src/services/mcap_reader/cdr/scene3d.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/cdr_deserializer.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/scene3d.dart";
 
 /// Raw 16UC1 depth frame extracted from a `sensor_msgs/msg/Image`.
 class DecodedDepthFrame {
@@ -67,12 +67,6 @@ class Ros2MessageDecoder {
           return _pointCloud2(cdr);
         case "visualization_msgs/msg/Marker":
           return _marker(cdr);
-        case "stera/msg/TrackingState":
-          return _trackingState(cdr);
-        case "stera/msg/DeviceMetrics":
-          return _deviceMetrics(cdr);
-        case "stera/msg/ImuIntrinsics":
-          return _imuIntrinsics(cdr);
         default:
           return _fallback(schemaName, payload);
       }
@@ -445,79 +439,6 @@ class Ros2MessageDecoder {
     }
     cdr.skip((pointCount - triangleCount * 3) * 24); // stray non-triple points
     return segments;
-  }
-
-  // -- custom messages ------------------------------------------------------
-
-  static DecodedMcapMessage _trackingState(CdrDeserializer cdr) {
-    final header = _header(cdr);
-    final state = cdr.uint8();
-    final reason = cdr.uint8();
-    final stateStr = cdr.string();
-    final reasonStr = cdr.string();
-    return DecodedMcapMessage(
-      fields: [
-        ...header,
-        MapEntry("state", "$stateStr ($state)"),
-        MapEntry("reason", "$reasonStr ($reason)"),
-      ],
-    );
-  }
-
-  static DecodedMcapMessage _deviceMetrics(CdrDeserializer cdr) {
-    final header = _header(cdr);
-    final batteryLevel = cdr.float32();
-    cdr.uint8(); // battery_state
-    final batteryStateStr = cdr.string();
-    final cpuUsage = cdr.float32();
-    final memUsed = cdr.float64();
-    final memAvailable = cdr.float64();
-    cdr.uint8(); // thermal_state
-    final thermalStateStr = cdr.string();
-    final deviceModel = cdr.string();
-    return DecodedMcapMessage(
-      fields: [
-        ...header,
-        // Writer stores percent already (RecordingHealthMonitor.swift:107).
-        MapEntry(
-          "battery",
-          "${batteryLevel.toStringAsFixed(0)}% ($batteryStateStr)",
-        ),
-        MapEntry("cpu", "${cpuUsage.toStringAsFixed(1)}%"),
-        MapEntry(
-          "memory",
-          "${memUsed.toStringAsFixed(0)} / ${(memUsed + memAvailable).toStringAsFixed(0)} MB",
-        ),
-        MapEntry("thermal", thermalStateStr),
-        MapEntry("device", deviceModel),
-      ],
-    );
-  }
-
-  static DecodedMcapMessage _imuIntrinsics(CdrDeserializer cdr) {
-    final header = _header(cdr);
-    final accelNoise = cdr.float64();
-    final gyroNoise = cdr.float64();
-    final accelWalk = cdr.float64();
-    final gyroWalk = cdr.float64();
-    final accelBias = cdr.float64List(3);
-    final gyroBias = cdr.float64List(3);
-    final sampleRate = cdr.uint32();
-    final source = cdr.string();
-    return DecodedMcapMessage(
-      fields: [
-        ...header,
-        MapEntry(
-          "accel noise / walk",
-          "${_num(accelNoise)} / ${_num(accelWalk)}",
-        ),
-        MapEntry("gyro noise / walk", "${_num(gyroNoise)} / ${_num(gyroWalk)}"),
-        MapEntry("accel bias", _vec3(accelBias[0], accelBias[1], accelBias[2])),
-        MapEntry("gyro bias", _vec3(gyroBias[0], gyroBias[1], gyroBias[2])),
-        MapEntry("sample rate", "$sampleRate Hz"),
-        MapEntry("source", source),
-      ],
-    );
   }
 
   static DecodedMcapMessage _fallback(String schemaName, Uint8List payload) {

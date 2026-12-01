@@ -1,18 +1,18 @@
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/common/widgets/spring_scroll_physics.dart";
-import "package:stera/src/core/common/widgets/value_listenable_builder2.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/core/router/app_routes.dart";
-import "package:stera/src/core/theme/app_theme.dart";
-import "package:stera/src/core/theme/system_ui.dart";
-import "package:stera/src/core/theme/theme_notifier.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/startup/data/app_state.dart";
-import "package:stera/src/modules/startup/ui/splash_view.dart";
-import "package:stera/src/modules/startup/ui/startup_error_view.dart";
-import "package:stera/src/modules/startup/view_models/startup_view_model.dart";
-import "package:stera/src/services/upload_service/lifecycle/upload_app_lifecycle_handler.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/core/common/widgets/spring_scroll_physics.dart";
+import "package:stateaction_collector/src/core/common/widgets/value_listenable_builder2.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/core/router/app_routes.dart";
+import "package:stateaction_collector/src/core/theme/app_theme.dart";
+import "package:stateaction_collector/src/core/theme/system_ui.dart";
+import "package:stateaction_collector/src/core/theme/theme_notifier.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/startup/data/app_state.dart";
+import "package:stateaction_collector/src/modules/startup/ui/splash_view.dart";
+import "package:stateaction_collector/src/modules/startup/ui/startup_error_view.dart";
+import "package:stateaction_collector/src/modules/startup/view_models/startup_view_model.dart";
+import "package:stateaction_collector/src/services/upload_service/lifecycle/upload_app_lifecycle_handler.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:provider/provider.dart";
@@ -20,7 +20,7 @@ import "package:provider/provider.dart";
 /// Root widget. Owns the [StartupViewModel] and renders the cold-boot
 /// [AppState]: a splash or error shell while bootstrap runs, then the routed
 /// app. It also carries the app-lifecycle duties that used to live in
-/// `SteraApp`.
+/// `StateActionApp`.
 ///
 /// The router (`MaterialApp.router`) is mounted **only after** bootstrap
 /// succeeds — the redirect reads `AuthProvider` synchronously, so building it
@@ -125,7 +125,7 @@ class _StartupViewState extends State<StartupView> with WidgetsBindingObserver {
     return MaterialApp(
       key: const ValueKey("startup-shell"),
       debugShowCheckedModeBanner: false,
-      title: "Stera by FPV Labs",
+      title: "StateAction Collector",
       themeMode: themeMode,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
@@ -139,7 +139,7 @@ class _StartupViewState extends State<StartupView> with WidgetsBindingObserver {
     return MaterialApp.router(
       key: const ValueKey("startup-router"),
       debugShowCheckedModeBanner: false,
-      title: "Stera by FPV Labs",
+      title: "StateAction Collector",
       routerConfig: AppRouter.router,
       themeMode: themeMode,
       theme: AppTheme.light,

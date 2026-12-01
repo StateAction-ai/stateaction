@@ -5,14 +5,14 @@ import "dart:math";
 import "package:crypto/crypto.dart";
 import "package:google_sign_in/google_sign_in.dart";
 import "package:sign_in_with_apple/sign_in_with_apple.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/modules/auth/helpers/auth_helper.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/modules/auth/session/server_identity.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/kv_store/kv_store.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/modules/auth/helpers/auth_helper.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/modules/auth/session/server_identity.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/kv_store/kv_store.dart";
 
 class AuthRepo {
   static final GoogleSignIn googleSignIn = GoogleSignIn.instance;

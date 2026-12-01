@@ -1,8 +1,8 @@
 import "dart:math";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/db/schema/enums/upload_error_category.dart";
-import "package:stera/src/services/upload_service/retry/upload_retry_policy.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_error_category.dart";
+import "package:stateaction_collector/src/services/upload_service/retry/upload_retry_policy.dart";
 
 /// A Random that always returns [value]; with 0.5 the jitter multiplier is
 /// exactly 1.0, so backoff delays are deterministic and exactly assertable.

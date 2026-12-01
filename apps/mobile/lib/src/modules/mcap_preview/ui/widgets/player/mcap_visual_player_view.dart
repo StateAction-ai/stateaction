@@ -1,14 +1,13 @@
 import "dart:async";
 
 import "package:flutter/material.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_error_state.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_loading_state.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/player/mcap_visual_controls.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/player/mcap_frame_view.dart";
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_error_state.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_loading_state.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/player/mcap_visual_controls.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/player/mcap_frame_view.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
 
 /// Fullscreen immersive player for image/depth topics (styled like
 /// `DemoVideoFullscreenPage`): tap toggles the auto-hiding controls, pinch
@@ -105,16 +104,7 @@ class _McapVisualPlayerViewState extends State<McapVisualPlayerView> {
       body: Container(
         width: context.w,
         height: context.h,
-        decoration: BoxDecoration(
-          image: DecorationImage(
-            image: const AssetImage(AppAssets.texture),
-            fit: BoxFit.cover,
-            colorFilter: ColorFilter.mode(
-              context.colors.surfacePrimary,
-              BlendMode.modulate,
-            ),
-          ),
-        ),
+        color: context.colors.surfacePrimary,
         child: ListenableBuilder(
           listenable: _player,
           builder: (context, _) {

@@ -1,16 +1,16 @@
 import "dart:io";
 
-import "package:stera/src/core/common/formatters/format_file_name.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
-import "package:stera/src/modules/upload/helpers/upload_utils.dart";
-import "package:stera/src/modules/upload/models/duplicate_video_info.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_file_tile/upload_file_status_badge.dart";
-import "package:stera/src/services/content_uri_service/content_uri_service.dart";
-import "package:stera/src/services/video_picker_service/channels/video_metadata_method_channels.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_file_name.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
+import "package:stateaction_collector/src/modules/upload/helpers/upload_utils.dart";
+import "package:stateaction_collector/src/modules/upload/models/duplicate_video_info.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_file_tile/upload_file_status_badge.dart";
+import "package:stateaction_collector/src/services/content_uri_service/content_uri_service.dart";
+import "package:stateaction_collector/src/services/video_picker_service/channels/video_metadata_method_channels.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/cupertino.dart";
 import "package:flutter/material.dart";
 

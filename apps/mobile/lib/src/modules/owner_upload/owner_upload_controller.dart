@@ -3,23 +3,23 @@ import "dart:io";
 
 import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
-import "package:stera/src/core/contracts/published_contracts.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera/src/modules/owner_upload/create_request_builder.dart";
-import "package:stera/src/modules/owner_upload/final_source_evidence.dart";
-import "package:stera/src/modules/owner_upload/native_session_binder.dart";
-import "package:stera/src/modules/owner_upload/native_upload_port.dart";
-import "package:stera/src/modules/owner_upload/owner_control_api.dart";
-import "package:stera/src/modules/owner_upload/take_upload_view.dart";
-import "package:stera/src/modules/source_integrity/closed_source_ack.dart";
-import "package:stera/src/modules/source_integrity/session_path.dart";
-import "package:stera/src/modules/source_integrity/source_journal.dart";
-import "package:stera/src/modules/source_integrity/source_sealer.dart";
-import "package:stera/src/modules/source_integrity/stable_hasher.dart";
-import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/owner_upload/create_request_builder.dart";
+import "package:stateaction_collector/src/modules/owner_upload/final_source_evidence.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_session_binder.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_upload_port.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_control_api.dart";
+import "package:stateaction_collector/src/modules/owner_upload/take_upload_view.dart";
+import "package:stateaction_collector/src/modules/source_integrity/closed_source_ack.dart";
+import "package:stateaction_collector/src/modules/source_integrity/session_path.dart";
+import "package:stateaction_collector/src/modules/source_integrity/source_journal.dart";
+import "package:stateaction_collector/src/modules/source_integrity/source_sealer.dart";
+import "package:stateaction_collector/src/modules/source_integrity/stable_hasher.dart";
+import "package:stateaction_collector/src/services/recordings_service/data/models/recording_session.dart";
+import "package:capture_recorder/capture_recorder.dart";
 import "package:uuid/uuid.dart";
 
 class _Stop implements Exception {
@@ -224,15 +224,29 @@ class OwnerUploadController extends ChangeNotifier {
     if (journal.hasConflict) return _blocked("changed");
     final reason = journal.lastBlockedReason;
     final recordingId = journal.stateData("registered")?["recordingId"];
-    if (recordingId is! String) {
+    if (recordingId is! String || journal.state != "seal_ready") {
       return reason == null ? _ready : _blocked(reason);
     }
+    final Set<String> expected;
+    try {
+      final plan = _sealer.planFromSealed(journal);
+      expected = {
+        for (final file in (plan.sealBody["files"]! as List).cast<Map>())
+          file["fileId"]! as String,
+      };
+    } on Object {
+      return _blocked("sealed_inventory_unavailable");
+    }
+    final serverReceived = journal.serverReceivedFileIds;
     final mine = [
       for (final t in tasks ?? const <NativeUploadTask>[])
-        if (t.recordingId == recordingId) t,
+        if (t.recordingId == recordingId &&
+            expected.contains(t.fileId) &&
+            !serverReceived.contains(t.fileId))
+          t,
     ];
-    if (mine.isEmpty) return reason == null ? _ready : _blocked(reason);
-    return _viewFromTasks(mine);
+    final accounted = {...serverReceived, for (final task in mine) task.fileId};
+    return _viewFromTasks(mine, missingFiles: !accounted.containsAll(expected));
   }
 
   static const TakeUploadView _restartView = TakeUploadView(
@@ -272,7 +286,10 @@ class OwnerUploadController extends ChangeNotifier {
     };
   }
 
-  TakeUploadView _viewFromTasks(List<NativeUploadTask> tasks) {
+  TakeUploadView _viewFromTasks(
+    List<NativeUploadTask> tasks, {
+    required bool missingFiles,
+  }) {
     var landed = 0;
     var total = 0;
     for (final t in tasks) {
@@ -318,7 +335,11 @@ class OwnerUploadController extends ChangeNotifier {
         UploadAction.signIn,
       );
     }
+    final allVisibleUploaded = tasks.every(
+      (t) => t.state == NativeTaskState.uploaded,
+    );
     if (ownerBlocks.isNotEmpty ||
+        (missingFiles && allVisibleUploaded) ||
         any(
           (t) =>
               t.state == NativeTaskState.needsOrchestrator ||
@@ -331,7 +352,7 @@ class OwnerUploadController extends ChangeNotifier {
         UploadAction.resume,
       );
     }
-    if (tasks.every((t) => t.state == NativeTaskState.uploaded)) {
+    if (allVisibleUploaded) {
       return v(
         UploadStage.serverReceived,
         "Uploaded. The server is verifying it.",
@@ -615,10 +636,15 @@ class OwnerUploadController extends ChangeNotifier {
         current.transportEpoch,
         run.jarGeneration,
       );
-      _expectPlan(current, sealPlan, current.fileId, plan.recordingId);
+      _expectPlan(current, sealPlan, plan.fileId, plan.recordingId);
     }
     switch (current.state) {
       case "completed" || "verified":
+        _guard(run);
+        await journal.recordServerReceived(
+          OwnerContext(run.owner, _client.origin.value),
+          current.fileId,
+        );
         return;
       case "reserved" || "uploading":
         await _enqueue(s, run, journal, sealPlan, current);
@@ -675,7 +701,7 @@ class OwnerUploadController extends ChangeNotifier {
         result = await _native.resume();
       }
     }
-    if (!result.scheduled) {
+    if (!result.scheduled && result.reason != "nothing_to_upload") {
       final reason = result.reason;
       if (reason == "capture_paused") {
         throw const _Stop(

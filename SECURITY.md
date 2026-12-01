@@ -16,7 +16,7 @@ within 90 days, coordinating disclosure with you.
 
 In scope: the web console and API (`apps/web`, `packages/server`), upload and
 storage paths, authentication and authorization, the processing workers
-(`workers/`) and the mobile recorder (`apps/mobile`, `packages/stera_recorder`).
+(`workers/`) and the mobile recorder (`apps/mobile`, `packages/capture_recorder`).
 
 Out of scope: findings that need a compromised device or maintainer account,
 denial of service by volume against a self-hosted instance, and third-party

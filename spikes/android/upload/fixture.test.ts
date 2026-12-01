@@ -20,7 +20,7 @@ test("synthetic owner/cookie/epoch/byte-exact multipart control contract", async
       method: body === undefined ? "GET" : "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Stera-Client": "android-upload-spike",
+        "X-StateAction-Client": "android-upload-spike",
         Cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join("; "),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -207,7 +207,7 @@ test("persisted receipts survive a fixture restart; injected faults, wrong lengt
       const response = await fetch(base + path, {
         method: payload === undefined ? "GET" : "POST",
         headers: {
-          "X-Stera-Client": "android-upload-spike",
+          "X-StateAction-Client": "android-upload-spike",
           Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
         },
         body: payload === undefined ? undefined : JSON.stringify(payload),

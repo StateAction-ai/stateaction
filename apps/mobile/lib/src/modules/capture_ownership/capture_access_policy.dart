@@ -1,5 +1,5 @@
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
 
 /// How the current session may treat one capture or upload source.
 enum CaptureAccess {

@@ -1,8 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Permissions. CAMERA, HIGH_SAMPLING_RATE_SENSORS, the ARCore feature and
-         its meta-data are contributed by the stera_recorder plugin manifest. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -14,7 +12,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Remove unnecessary media permissions added by dependencies (we use SAF for reading,
     MediaStore for writing) -->
@@ -52,10 +49,6 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- ARCore integration (optional - app works without AR on non-AR devices) -->
-        <meta-data
-            android:name="com.google.ar.core"
-            android:value="optional" />
 
         <!-- Flutter Local Notifications Foreground Service -->
         <service

@@ -1,8 +1,8 @@
 import "dart:async";
-import "package:stera/src/modules/upload_estimate/services/upload_speed_tracker.dart";
-import "package:stera/src/services/upload_service/channels/upload_foreground_notifier.dart";
-import "package:stera/src/services/upload_service/data/typedef/upload_progress.dart";
-import "package:stera/src/services/upload_service/uploads_service.dart";
+import "package:stateaction_collector/src/modules/upload_estimate/services/upload_speed_tracker.dart";
+import "package:stateaction_collector/src/services/upload_service/channels/upload_foreground_notifier.dart";
+import "package:stateaction_collector/src/services/upload_service/data/typedef/upload_progress.dart";
+import "package:stateaction_collector/src/services/upload_service/uploads_service.dart";
 import "package:flutter/foundation.dart";
 
 /// Manages upload progress state and throttles UI updates.

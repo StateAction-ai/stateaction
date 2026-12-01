@@ -46,12 +46,12 @@ Largest blobs: `apps/mobile/assets/images/app_vid_demo_thumbnail.png` 3.7 MB,
 0.6 MB. Nothing is above 4 MB. Media files in history: the synthetic
 `apps/web/test-e2e/fixtures/review-24s.mp4` (103 KB) and `golden-clip.rrd`,
 `tests/fixtures/android_geometry_v{2,3}` (synthetic MCAP and 32x16 thumbnails,
-documented as synthetic), five Stera notification sounds, a ChArUco target PDF
+documented as synthetic), a ChArUco target PDF
 and mobile UI/doc screenshots (`docs/mocks/screenshots`, `docs/figures`). No
 HomER/WGO-Bench (CC BY-NC-SA) media or weights: the name appears only in
 code and docs that refuse to commit it and in `.gitignore`.
 
-Owner to confirm: the mobile UI images and sounds inherited from the Stera app
+Owner to confirm: the remaining UI assets inherited from the Stera app
 (Apache-2.0, FPV Labs) and `docs/mocks/screenshots/*` contain no personal data
 (spot review found none; screenshots were not exhaustively inspected).
 
@@ -73,8 +73,7 @@ items, ARCore (proprietary terms, needs Google Play Services for AR),
 non-OSI JSON license of test-only `org.json`. Unverified manually: rerun-sdk
 0.41.0 metadata (assumed MIT OR Apache-2.0), Dart `html` and `json_schema`.
 
-Imported code: the Stera mobile stack is Apache-2.0, copyright 2026 FPV Labs
-(`third_party/stera-app/{LICENSE,NOTICE}`); fonts are OFL-1.1. Both are carried
+Selected mobile presentation code is Apache-2.0, copyright 2026 FPV Labs. Fonts are OFL-1.1. See [mobile presentation reuse](mobile-ui-reuse.md). Both are carried
 in the new `NOTICE`.
 
 FLORA (NVIDIA, non-commercial research license): no FLORA source, weights or
@@ -87,11 +86,7 @@ now state that users obtain FLORA under its own license (README, NOTICE).
 Follow-up in this PR: none. Recommend (owner decision): keep `workers/flora`
 as optional tooling, which is what this PR assumes.
 
-`stera-sdk` submodule: gitlink to `https://github.com/fpv-labs/stera-sdk`
-(public, Apache-2.0, pinned commit `df6a5ec` exists on its `main`), documented
-as "historical diagnostics only". Recommendation: keep it (public and
-licensed), listed in NOTICE. Alternative: remove the gitlink and `.gitmodules`
-in a later change. Not removed here.
+The capture SDK submodule was removed with the Camera2 migration.
 
 ## 3. Content review list (not changed by this PR unless stated)
 
@@ -156,7 +151,7 @@ Current state read via the API: private, squash merge only, delete-branch-on-mer
 2. Security and conduct contact: `contact@stateaction.ai` (applied in `SECURITY.md` and `CODE_OF_CONDUCT.md`).
 3. History: publish as is. The owner accepted that the personal author email (92 commits) becomes public, after being told that an in-place rewrite cannot clear GitHub's hidden `refs/pull/*`. No rewrite is performed. The dry run and runbook below stay as documentation, and a pre-rewrite backup mirror exists outside the repository.
 4. Section 3 content: publish as is, no redaction.
-5. `stera-sdk` submodule stays (used by `scripts/process_capture.py` and two local-ci stages) and stays in NOTICE. NOTICE holder: `StateAction.ai`.
+5. Publish the mobile UI, font and icon notices alongside the retained presentation source.
 6. Production environment and `deploy/*` tag protection are documented in section 6 (items 5 and 6) and are a pre-flip requirement.
 
 ### History rewrite dry run (documentation only, not executed)

@@ -1,6 +1,8 @@
-# Android bounded finalization and recovery (SA-56)
+# Android bounded finalization and recovery
 
-Scope: the Android recorder (`packages/stera_recorder`). iOS (SA-65), inventory hashing and the frozen manifest
+This document records the SA-56 journal design. The current Camera2 collector reuses the journal and bounded finalization policy. [Current recorder](android-camera2-collector.md).
+
+Scope: the Android recorder (`packages/capture_recorder`). iOS (SA-65), inventory hashing and the frozen manifest
 (SA-18), upload admission and owner binding are outside this increment, and nothing here qualifies physical hardware.
 
 ## Stop sequence
@@ -62,7 +64,4 @@ identity only, not the SA-18 manifest.
 
 ## Evidence
 
-JVM: `FinalizationJournalAndRecoveryTest`, `FinalizationPolicyTest`. Emulator: `scripts/test_android_finalization_e2e.py`
-(accelerated emulator-5582, user 0) runs reasoned stops, a stop dying at every phase, a real `Runtime.halt` during capture,
-reopen, quarantine and salvage, then validates containers with the official `mcap` reader and the SA-50 checker.
-See `docs/validation/sa-56-android-finalization-emulator.json`.
+The JVM finalization tests exercise the journal and container rules. The Camera2 collector emulator check runs the app's real start, save and replay path in both landscapes. [Current check instructions](../../scripts/mobile/README.md). [SA-56 interruption receipt](../validation/sa-56-android-finalization-emulator.json).

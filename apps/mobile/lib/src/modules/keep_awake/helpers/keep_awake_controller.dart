@@ -1,5 +1,5 @@
 import "package:flutter/foundation.dart";
-import "package:stera/src/services/kv_store/kv_store.dart";
+import "package:stateaction_collector/src/services/kv_store/kv_store.dart";
 import "package:wakelock_plus/wakelock_plus.dart";
 
 /// Owns the screen wakelock behind a single persisted preference. Decoupled

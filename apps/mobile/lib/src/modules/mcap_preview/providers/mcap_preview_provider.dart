@@ -2,8 +2,8 @@ import "dart:io";
 
 import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
-import "package:stera/src/services/mcap_reader/mcap_reader.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/services/mcap_reader/mcap_reader.dart";
 
 /// Opens a session's MCAP and exposes its topic list + metadata records for
 /// the preview page. Owns the [McapReader] — the topic player borrows it, so
