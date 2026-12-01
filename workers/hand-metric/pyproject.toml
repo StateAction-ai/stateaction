@@ -1,0 +1,104 @@
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "stateaction-hand-metric"
+version = "0.1.0"
+description = "StateAction metric hand pose runner (SA-167): bounded, model-neutral CPU core"
+# ViDiHand2 pins py3.10; this differs from workers/processing's 3.12 on purpose.
+requires-python = "==3.10.*"
+dependencies = []
+
+[project.scripts]
+stateaction-hand-metric = "stateaction_hand_metric.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/stateaction_hand_metric"]
+
+[dependency-groups]
+dev = ["mypy==1.19.1", "ruff==0.17.3"]
+cpu = ["numpy==1.26.4", "opencv-python-headless==4.10.0.84"]
+# Real ViDiHand2 adapter (SA-167 follow-up): not in default-groups, so `uv sync`/CI never
+# touches it. Pins match ViDiHand2's own requirements.txt at commit 23cf80c, minus the extras
+# its demos/SfM features need (flash-attn, nvdiffrast, depth-anything-3, pycolmap, evo, gradio,
+# notebook, moviepy, omegaconf, plyfile, trimesh, addict) that plain `predict()` never imports
+# (verified by running it end to end without them). opencv comes from the `cpu` group (headless
+# is functionally equivalent here — ViDiHand2 only calls `cv2.resize`, no GUI functions).
+gpu = [
+  "torch==2.7.0+cu128",
+  "scipy==1.12.0",
+  "smplx==0.1.28",
+  "safetensors==0.8.0",
+  "PyYAML>=6,<7",
+  "Pillow==10.2.0",
+  "imageio-ffmpeg==0.6.0",
+  "huggingface-hub[cli]==0.36.2",
+  "tqdm>=4.66,<5",
+  "einops==0.8.2",
+  "chumpy==0.70",
+]
+
+[tool.uv]
+required-version = "==0.13.6"
+default-groups = ["dev", "cpu"]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.extra-build-dependencies]
+# chumpy 0.70's setup.py does `import pip` at build time (legacy; see its own setup.py), which
+# uv's isolated build environment does not provide on its own — confirmed by a clean
+# `uv sync --group gpu --reinstall-package chumpy --no-cache`, which fails with
+# "ModuleNotFoundError: No module named 'pip'" without this.
+chumpy = ["pip"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+# NOTE (judgment call, SA-167): workers/processing requires-python is "==3.12.*", this project's
+# is "==3.10.*" (ViDiHand2 pins py3.10) — the two cannot share a resolved environment, so this
+# path source is declared (correct relative path and package import name verified against
+# workers/processing/pyproject.toml) but deliberately not added to any dependency group below;
+# adding it there makes `uv sync` unsatisfiable (confirmed: "stateaction-processing==0.1.0
+# depends on Python>=3.12,<3.13"). No module in this ticket imports stateaction_processing.
+stateaction-processing = { path = "../processing", editable = true }
+
+[tool.mypy]
+files = [
+  "src/stateaction_hand_metric/pins.py",
+  "src/stateaction_hand_metric/model_iface.py",
+  "src/stateaction_hand_metric/geometry.py",
+  "src/stateaction_hand_metric/gaps.py",
+  "src/stateaction_hand_metric/chunking.py",
+  "src/stateaction_hand_metric/status.py",
+  "src/stateaction_hand_metric/provenance.py",
+  "src/stateaction_hand_metric/writer.py",
+  "src/stateaction_hand_metric/runner.py",
+  "src/stateaction_hand_metric/calibration.py",
+  "src/stateaction_hand_metric/checkpoint.py",
+  "src/stateaction_hand_metric/vidihand2_adapter.py",
+  "src/stateaction_hand_metric/cli.py",
+]
+strict = true
+follow_imports = "skip"
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["stateaction_hand_metric"]
+
+[[tool.mypy.overrides]]
+module = ["cv2", "cv2.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Only imported lazily inside vidihand2_adapter.py/checkpoint.py, behind the (non-default) `gpu`
+# dependency group — not installed in the env `mypy` normally runs in.
+module = ["torch", "torch.*", "vidihand_v2.*", "chumpy", "chumpy.*"]
+ignore_missing_imports = true
