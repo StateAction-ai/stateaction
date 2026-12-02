@@ -72,8 +72,10 @@ const observations: HandObservationsV1 = {
             units: "model_estimated_meters",
             origin: "hand_geometric_center",
             metric_accuracy_validated: false,
-            joints: Array(21).fill(null),
-            mask: Array(21).fill(false),
+            joints: Array.from({ length: 21 }, (_, j) =>
+              j === 8 ? null : [0.05, -0.02, 0.5 + j * 0.125],
+            ),
+            mask: Array.from({ length: 21 }, (_, j) => j !== 8),
           },
         },
       ],
@@ -90,6 +92,12 @@ test("joins the observations to exact source identity and rebases from the first
   assert.equal(output.frames[0]!.hands[0]!.points.length, 21);
   assert.equal(output.frames[0]!.hands[0]!.points[8], null);
   assert.deepEqual(output.frames[0]!.hands[0]!.points[10], [10, 17]);
+  assert.equal(output.frames[0]!.hands[0]!.points3d?.length, 21);
+  assert.equal(output.frames[0]!.hands[0]!.points3d?.[8], null);
+  assert.deepEqual(
+    output.frames[0]!.hands[0]!.points3d?.[10],
+    [0.05, -0.02, 1.75],
+  );
   assert.deepEqual(output.frames[1]!.hands, []);
 });
 

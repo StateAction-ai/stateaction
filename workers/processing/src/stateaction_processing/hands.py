@@ -111,6 +111,11 @@ class HandObservation:
     hand_failed: Any | None = (
         None  # optional bool[2] (slot 0=left, 1=right) for truthful failed lanes
     )
+    mesh_vertices_m: Any | None = (
+        None  # optional float32[2, V, 3] camera-frame MANO hand mesh vertices
+    )
+    mesh_faces: Any | None = None  # optional uint16[2, F, 3] MANO hand mesh faces
+    camera_K: Any | None = None  # optional float32[3, 3] camera intrinsics K
     semantics: dict[str, Any] = field(default_factory=lambda: dict(SEMANTICS))
 
     @property

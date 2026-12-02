@@ -108,10 +108,16 @@ class Vidihand2Model:
             invalid="ignore"
         ):  # all-NaN column (no valid frame) -> NaN, expected
             hand_shape = np.nanmedian(fit["betas"], axis=0)  # [N, 2, 10] -> [2, 10]
+        verts3d = mano.mano2mesh(fit).astype(np.float32)  # [N, 2, 778, 3]
+        right_faces = np.asarray(mano.faces, dtype=np.uint16)
+        # Left hand is mirrored in X, so flip winding so outward normals stay positive.
+        faces = np.stack([right_faces[:, ::-1], right_faces], axis=0)
         return RotationFit(
             global_orient=global_orient.astype(np.float32),
             residual=residual.astype(np.float32),
             hand_shape=hand_shape.astype(np.float32),
+            verts3d=verts3d,
+            faces=faces,
         )
 
     def provenance(self) -> dict[str, Any]:

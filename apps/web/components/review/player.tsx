@@ -5,7 +5,9 @@ import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import type { Card, ReviewModel } from "../../lib/review/types";
 import { fmtClock, fmtPrecise } from "../../lib/review/timeline";
 import { cn } from "../../lib/utils";
-import { HandOverlay } from "./hand-overlay";
+import { Hand3DPanel } from "./hand-3d-panel";
+import { HandOverlay, type FrameHandsSnapshot } from "./hand-overlay";
+import type { HandRenderMode } from "../../lib/review/hand-mesh-render";
 import type { usePlayback } from "./use-playback";
 
 type Playback = ReturnType<typeof usePlayback>;
@@ -48,7 +50,13 @@ export function Player({
 }) {
   const { t, playing, status } = playback;
   const [overlay, setOverlay] = useState(true);
+  const [renderMode, setRenderMode] = useState<HandRenderMode>("shaded");
+  const [show3d, setShow3d] = useState(!embedded);
+  const [frameHands, setFrameHands] = useState<FrameHandsSnapshot | null>(null);
   const canOverlay = handFramesPath !== null && model.clips.length > 0;
+  const showSide3d = Boolean(
+    show3d && playback.src && canOverlay && !handPoseFailed,
+  );
   const l = laneState(model, model.lanes.left, t);
   const r = laneState(model, model.lanes.right, t);
   const handText = (state: ReturnType<typeof laneState>) =>
@@ -61,66 +69,86 @@ export function Player({
         !embedded && "max-md:sticky max-md:top-0 max-md:z-20",
       )}
     >
-      <div className="relative aspect-video max-h-[50vh] w-full overflow-hidden bg-[#05060a]">
-        {playback.src ? (
-          <video
-            key={playback.srcKey}
-            ref={playback.videoRef}
-            src={playback.src}
-            poster={poster}
-            data-testid="review-video"
-            className="h-full w-full bg-black object-contain"
-            playsInline
-            // The public demo plays silently.
-            muted={embedded}
-            preload="metadata"
-            onLoadedMetadata={playback.onLoadedMetadata}
-            onError={playback.onVideoError}
-            onEnded={playback.onEnded}
-            onSeeked={playback.onSeeked}
-            onPlaying={playback.onPlaying}
-          />
-        ) : poster ? (
-          <img src={poster} alt="" className="h-full w-full object-contain" />
-        ) : (
-          <div
-            data-testid="review-video-placeholder"
-            className="grid h-full w-full place-items-center px-6 pb-12 text-center text-[13px] text-[#9aa3b8]"
-          >
-            {status === "loading"
-              ? "Loading video…"
-              : (videoMessage ?? "The review video is not available.")}
-          </div>
+      <div
+        className={cn(
+          "grid w-full bg-[#05060a]",
+          showSide3d
+            ? "grid-cols-1 lg:grid-cols-[minmax(0,3fr)_minmax(240px,2fr)]"
+            : "grid-cols-1",
         )}
-        {playback.src && canOverlay && !handPoseFailed ? (
-          <HandOverlay
-            key={"hand-" + playback.srcKey}
-            videoRef={playback.videoRef}
-            model={model}
-            path={handFramesPath}
-            mediaOffsetS={mediaOffsetS}
-            enabled={overlay}
-            initialFrameAtZero={embedded === true}
-          />
-        ) : null}
-        <div className="absolute top-3 left-3.5 flex flex-wrap gap-1.5">
-          <Overlay data-testid="review-clock">{fmtPrecise(t)}</Overlay>
-          {status === "unavailable" ? (
-            <Overlay className="text-[#f2b84b]">video link unavailable</Overlay>
+      >
+        <div className="relative aspect-video max-h-[50vh] w-full overflow-hidden bg-[#05060a]">
+          {playback.src ? (
+            <video
+              key={playback.srcKey}
+              ref={playback.videoRef}
+              src={playback.src}
+              poster={poster}
+              data-testid="review-video"
+              className="h-full w-full bg-black object-contain"
+              playsInline
+              // The public demo plays silently.
+              muted={embedded}
+              preload="metadata"
+              onLoadedMetadata={playback.onLoadedMetadata}
+              onError={playback.onVideoError}
+              onEnded={playback.onEnded}
+              onSeeked={playback.onSeeked}
+              onPlaying={playback.onPlaying}
+            />
+          ) : poster ? (
+            <img src={poster} alt="" className="h-full w-full object-contain" />
+          ) : (
+            <div
+              data-testid="review-video-placeholder"
+              className="grid h-full w-full place-items-center px-6 pb-12 text-center text-[13px] text-[#9aa3b8]"
+            >
+              {status === "loading"
+                ? "Loading video…"
+                : (videoMessage ?? "The review video is not available.")}
+            </div>
+          )}
+          {playback.src && canOverlay && !handPoseFailed ? (
+            <HandOverlay
+              key={"hand-" + playback.srcKey}
+              videoRef={playback.videoRef}
+              model={model}
+              path={handFramesPath}
+              mediaOffsetS={mediaOffsetS}
+              enabled={overlay}
+              active={overlay || showSide3d}
+              renderMode={renderMode}
+              initialFrameAtZero={embedded === true}
+              onFrameHands={setFrameHands}
+            />
+          ) : null}
+          <div className="absolute top-3 left-3.5 flex flex-wrap gap-1.5">
+            <Overlay data-testid="review-clock">{fmtPrecise(t)}</Overlay>
+            {status === "unavailable" ? (
+              <Overlay className="text-[#f2b84b]">
+                video link unavailable
+              </Overlay>
+            ) : null}
+          </div>
+          {!canOverlay || !overlay || handPoseFailed ? (
+            <div className="absolute top-3 right-3.5 flex max-w-[70%] gap-1.5 text-right">
+              <Overlay>
+                {handPoseFailed || l === "failed" || r === "failed" ? (
+                  "Hand pose failed"
+                ) : (
+                  <>
+                    Left: {handText(l)} · Right: {handText(r)}
+                  </>
+                )}
+              </Overlay>
+            </div>
           ) : null}
         </div>
-        {!canOverlay || !overlay || handPoseFailed ? (
-          <div className="absolute top-3 right-3.5 flex max-w-[70%] gap-1.5 text-right">
-            <Overlay>
-              {handPoseFailed || l === "failed" || r === "failed" ? (
-                "Hand pose failed"
-              ) : (
-                <>
-                  Left: {handText(l)} · Right: {handText(r)}
-                </>
-              )}
-            </Overlay>
-          </div>
+        {showSide3d ? (
+          <Hand3DPanel
+            hands={frameHands?.hands ?? []}
+            failed={Boolean(frameHands?.failed)}
+          />
         ) : null}
       </div>
       <div
@@ -198,21 +226,48 @@ export function Player({
           ))}
         </select>
         {(!embedded || canOverlay) && (
-          <button
-            type="button"
-            aria-pressed={overlay && canOverlay && !handPoseFailed}
-            disabled={!canOverlay || handPoseFailed}
-            onClick={() => setOverlay((shown) => !shown)}
-            className={cn(
-              "min-h-11 rounded-lg border border-line bg-white px-3 text-sm font-semibold text-ink disabled:opacity-50",
-              overlay &&
-                canOverlay &&
-                !handPoseFailed &&
-                "border-transparent bg-brand-soft text-brand-ink",
-            )}
-          >
-            Hand overlay
-          </button>
+          <>
+            <button
+              type="button"
+              aria-pressed={overlay && canOverlay && !handPoseFailed}
+              disabled={!canOverlay || handPoseFailed}
+              onClick={() => setOverlay((shown) => !shown)}
+              className={cn(
+                "min-h-11 rounded-lg border border-line bg-white px-3 text-sm font-semibold text-ink disabled:opacity-50",
+                overlay &&
+                  canOverlay &&
+                  !handPoseFailed &&
+                  "border-transparent bg-brand-soft text-brand-ink",
+              )}
+            >
+              Hand overlay
+            </button>
+            {overlay && canOverlay && !handPoseFailed ? (
+              <button
+                type="button"
+                aria-pressed={renderMode === "shaded"}
+                onClick={() =>
+                  setRenderMode((m) => (m === "shaded" ? "skeleton" : "shaded"))
+                }
+                title="Switch between shaded 3D hand surface and skeleton"
+                className="min-h-11 rounded-lg border border-line bg-white px-3 text-sm font-semibold text-ink hover:bg-field"
+              >
+                {renderMode === "shaded" ? "Mesh" : "Skeleton"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-pressed={showSide3d}
+              disabled={!canOverlay || handPoseFailed}
+              onClick={() => setShow3d((shown) => !shown)}
+              className={cn(
+                "min-h-11 rounded-lg border border-line bg-white px-3 text-sm font-semibold text-ink disabled:opacity-50",
+                showSide3d && "border-transparent bg-brand-soft text-brand-ink",
+              )}
+            >
+              3D view
+            </button>
+          </>
         )}
       </div>
     </section>

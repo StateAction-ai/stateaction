@@ -64,6 +64,8 @@ class RunResult:
     # would make the rotation fit itself unbounded; see `chunking.plan_chunks`). `None` for the
     # same reason as the two fields above.
     hand_shape_per_chunk: list[Any] | None = None
+    verts3d: Any | None = None  # optional float32[N, 2, V, 3] MANO mesh vertices
+    faces: Any | None = None  # optional uint16[2, F, 3] MANO mesh faces
 
 
 class _CanvasMemo:
@@ -279,6 +281,8 @@ def run(
     out_presence: list[Any] = []
     out_wrist_rotation: list[Any] = []
     out_wrist_rotation_residual: list[Any] = []
+    out_verts3d: list[Any] = []
+    mesh_faces: Any | None = None
     hand_shape_per_chunk: list[Any] = []
     segment_boundaries: list[tuple[int, int]] = []
     repeated_frame_ids: list[int] = []
@@ -307,6 +311,7 @@ def run(
         status_seg = np.empty((seg_len, 2), dtype=object)
         wrist_rotation_seg = np.full((seg_len, 2, 3, 3), np.nan, dtype=np.float32)
         wrist_rotation_residual_seg = np.full((seg_len, 2), np.nan, dtype=np.float32)
+        verts3d_seg: Any | None = None
         fps = _segment_fps(
             frame_ids_list, timestamps_list, seg.start_index, seg.end_index
         )
@@ -369,6 +374,15 @@ def run(
                     fit.residual
                 )
                 hand_shape_per_chunk.append(fit.hand_shape)
+                if fit.verts3d is not None:
+                    v_arr = np.asarray(fit.verts3d, dtype=np.float32)
+                    if verts3d_seg is None:
+                        verts3d_seg = np.full(
+                            (seg_len, 2, v_arr.shape[2], 3), np.nan, dtype=np.float32
+                        )
+                    verts3d_seg[chunk.keep_start : chunk.keep_end] = v_arr
+                    if fit.faces is not None and mesh_faces is None:
+                        mesh_faces = np.asarray(fit.faces, dtype=np.uint16)
 
         real_positions = [
             i for i, repeated in enumerate(seg.repeated_mask) if not repeated
@@ -381,6 +395,8 @@ def run(
             out_wrist_rotation_residual.append(
                 wrist_rotation_residual_seg[real_positions]
             )
+            if verts3d_seg is not None:
+                out_verts3d.append(verts3d_seg[real_positions])
 
     return RunResult(
         frame_ids=frame_ids_list,
@@ -399,4 +415,10 @@ def run(
         if is_rotation_fitter
         else None,
         hand_shape_per_chunk=hand_shape_per_chunk if is_rotation_fitter else None,
+        verts3d=np.concatenate(out_verts3d, axis=0)
+        if len(out_verts3d) == len(out_status) and out_verts3d
+        else None,
+        faces=mesh_faces
+        if len(out_verts3d) == len(out_status) and out_verts3d
+        else None,
     )

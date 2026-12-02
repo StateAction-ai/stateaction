@@ -108,6 +108,16 @@ class Vidihand2HandInferencer:
             self._status = np.asarray(data["status"]).copy()
             self._joints3d = np.asarray(data["joints3d"], dtype=np.float32).copy()
             self._presence = np.asarray(data["presence"], dtype=np.float32).copy()
+            self._verts3d = (
+                np.asarray(data["verts3d"], dtype=np.float32).copy()
+                if "verts3d" in data.files
+                else None
+            )
+            self._faces = (
+                np.asarray(data["faces"], dtype=np.uint16).copy()
+                if "faces" in data.files
+                else None
+            )
         self._k_table = _k_lookup_from_provenance(self._provenance)
         self._index_arr: Any = np.asarray(MANO_TO_MEDIAPIPE_INDEX, dtype=np.int64)
         self.frames_inferred = 0
@@ -176,6 +186,11 @@ class Vidihand2HandInferencer:
             px[h] = np.nan
 
         self.frames_inferred += 1
+        mesh_verts = (
+            self._verts3d[row].copy()
+            if self._verts3d is not None and self._faces is not None
+            else None
+        )
         return HandObservation(
             identity=ident,
             transform=frame.transform,
@@ -188,6 +203,9 @@ class Vidihand2HandInferencer:
             inference_ms=(time.perf_counter() - t0) * 1000.0,
             metric_accuracy_validated=False,
             hand_failed=failed,
+            mesh_vertices_m=mesh_verts,
+            mesh_faces=self._faces if mesh_verts is not None else None,
+            camera_K=K.astype(np.float32) if K is not None else None,
             semantics=dict(VIDIHAND2_SEMANTICS),
         )
 

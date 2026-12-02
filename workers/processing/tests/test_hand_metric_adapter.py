@@ -252,6 +252,83 @@ class OptionAExportAdapterTests(unittest.TestCase):
         self.assertGreater(files["rrd_0"].stat().st_size, 0)
         self.assertIn("clips", metadata)
 
+    def test_mano_mesh_overlay_and_rrd_3d_mesh_logging(self) -> None:
+        from stateaction_processing.artifact_rrd import (
+            RrdWriter,
+            compute_vertex_normals,
+            render_mesh_overlay_rgb,
+        )
+        from stateaction_processing.artifact_types import ExportLimits
+        from stateaction_processing.h264_decode import FrameTransform
+        from stateaction_processing.hands import FrameIdentity, HandObservation
+
+        # Front-facing pyramid in RDF camera space (Z > 0, apex at Z=0.42 toward camera).
+        # Side faces wound so (v1-v0)x(v2-v0) points outward toward -Z.
+        verts = np.array(
+            [
+                [-0.08, -0.06, 0.50],
+                [0.08, -0.06, 0.50],
+                [0.00, 0.08, 0.50],
+                [0.00, 0.00, 0.42],
+            ],
+            dtype=np.float32,
+        )
+        faces = np.array([[0, 1, 2], [0, 3, 1], [1, 3, 2], [2, 3, 0]], dtype=np.uint16)
+        normals = compute_vertex_normals(verts, faces)
+        self.assertEqual(normals.shape, (4, 3))
+        self.assertTrue(np.isfinite(normals).all())
+        self.assertLess(float(normals[3, 2]), 0.0)  # apex normal faces camera (-Z)
+
+        rgb = np.zeros((120, 160, 3), dtype=np.uint8)
+        K = np.array(
+            [[160.0, 0.0, 80.0], [0.0, 160.0, 60.0], [0.0, 0.0, 1.0]],
+            dtype=np.float32,
+        )
+        blended = render_mesh_overlay_rgb(rgb, [(verts, faces, [240, 144, 114])], K)
+        self.assertEqual(blended.shape, rgb.shape)
+        self.assertGreater(int(blended.sum()), 0)
+        # Center pixel where apex projects should be shaded coral (R > G > B)
+        center = blended[60, 80]
+        self.assertGreater(int(center[0]), int(center[1]))
+        self.assertGreater(int(center[1]), int(center[2]))
+
+        # Exercise RrdWriter with has_mesh=True end-to-end and verify valid RRF2 output.
+        with tempfile.TemporaryDirectory() as td:
+            rrd_path = Path(td) / "mesh_test.rrd"
+            writer = RrdWriter(rrd_path, "clip-mesh-1", (160, 120), ExportLimits())
+            obs = HandObservation(
+                identity=FrameIdentity(
+                    sequence=0,
+                    source_frame_id="0",
+                    encoder_pts_us=0,
+                    capture_time_ns="0",
+                    log_time_ns="0",
+                    native_clock_id="android.camera.sensor_timestamp",
+                    native_timestamp_ns="0",
+                    native_timestamps={},
+                    calibration_id="cal-0",
+                    access_unit_sha256="0" * 64,
+                ),
+                transform=FrameTransform(160, 120),
+                image_landmarks_px=np.full((2, 21, 2), 80.0, dtype=np.float32),
+                model_relative_landmarks_m=np.full((2, 21, 3), 0.45, dtype=np.float32),
+                landmark_mask=np.ones((2, 21), dtype=bool),
+                hand_present=np.array([True, False], dtype=bool),
+                handedness_label=("left", ""),
+                handedness_score=np.array([0.95, np.nan], dtype=np.float32),
+                inference_ms=1.0,
+                mesh_vertices_m=np.stack([verts, np.full_like(verts, np.nan)], axis=0),
+                mesh_faces=np.stack([faces, faces], axis=0),
+                camera_K=K,
+            )
+            writer.add(rgb, 0, 0, obs)
+            stats = writer.close()
+            self.assertGreater(stats["bytes"], 0)
+            raw_rrd = rrd_path.read_bytes()
+            self.assertEqual(raw_rrd[:4], b"RRF2")
+            self.assertIn(b"camera_3d/hands/hand0/mesh", raw_rrd)
+            self.assertIn(b"camera_3d/camera", raw_rrd)
+
 
 if __name__ == "__main__":
     unittest.main()

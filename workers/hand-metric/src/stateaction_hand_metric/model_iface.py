@@ -50,6 +50,8 @@ class RotationFit:
     global_orient: Any
     residual: Any
     hand_shape: Any
+    verts3d: Any | None = None  # optional float32[N, 2, 778, 3], camera-frame metres
+    faces: Any | None = None  # optional uint16[2, 1538, 3] (left mirrored, right)
 
 
 @runtime_checkable

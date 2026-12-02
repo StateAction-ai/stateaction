@@ -31,7 +31,7 @@ whole-recording clip, never as a silent skip. Cutting stays off (one clip per
 recording) until a certified filter configuration (implementation, parameter
 digest and signal set) shows at least 99% manipulation recall on labelled
 recordings.
-Keep it simple; camera-frame metric hand pose (unvalidated until certified) is allowed behind a replaceable interface alongside MediaPipe so recipes can swap hand-pose modules cleanly; depth/mesh processing and iOS work remain deferred.
+Keep it simple; camera-frame metric hand pose (unvalidated until certified) and optional MANO hand mesh visualization for web/Rerun review are allowed behind a replaceable interface alongside MediaPipe so recipes can swap hand-pose modules cleanly; depth processing and iOS work remain deferred.
 Preserve raw source, frame/timestamp identity and truthful no-hand/failed
 results, which includes recording failed model windows or captions as failed,
 never as empty results. Do not fabricate detections or silently weaken
