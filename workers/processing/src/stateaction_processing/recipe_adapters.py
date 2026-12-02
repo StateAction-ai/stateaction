@@ -37,18 +37,19 @@ def plan_source(
     return plan, video
 
 
-def hand_pose(
-    request: dict[str, Any], source: Path, clip: ClipBinding, scratch: Path
+def _run_hand_export(
+    request: dict[str, Any],
+    source: Path,
+    clip: ClipBinding,
+    scratch: Path,
+    *,
+    inferencer_override: Any = None,
+    hand_producer: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Path], dict[str, int], dict[str, Any]]:
-    from . import hand_model
     from .artifact_export import export_artifacts
     from .artifact_seal import SealPlan
 
     binding = request["binding"]
-    require(
-        binding.get("modelSha256") == hand_model.PINS["sha256"],
-        "hand_model_pin_mismatch",
-    )
     context = ExportContext(
         job_id=request["jobId"],
         recording_id=request["recordingId"],
@@ -75,7 +76,9 @@ def hand_pose(
                 prior=(),
                 prepare_only=True,
                 clip=clip,
+                hand_producer=hand_producer,
             ),
+            inferencer_override=inferencer_override,
         )
     maps = [
         sink.root / item.relative_path
@@ -99,7 +102,7 @@ def hand_pose(
         "clip_mp4": "rgb",
         "thumbnail_jpeg": "thumbnail",
     }
-    files = {}
+    files: dict[str, Path] = {}
     for item in result.outputs:
         if item.role == "hand_presence_json":
             files["hand_presence"] = sink.root / item.relative_path
@@ -124,6 +127,107 @@ def hand_pose(
     for chunk in metadata["clips"]:
         chunk.pop("files", None)
     return files, {"frames": result.frames, "chunks": len(result.clips)}, metadata
+
+
+def hand_pose(
+    request: dict[str, Any], source: Path, clip: ClipBinding, scratch: Path
+) -> tuple[dict[str, Path], dict[str, int], dict[str, Any]]:
+    from . import hand_model
+
+    binding = request["binding"]
+    require(
+        binding.get("modelSha256") == hand_model.PINS["sha256"],
+        "hand_model_pin_mismatch",
+    )
+    return _run_hand_export(request, source, clip, scratch)
+
+
+VIDIHAND2_WEIGHTS_REV = "5117c7a34939cd6a2af0da12859237a38ede4276"
+VIDIHAND2_VDM_SHA256 = (
+    "8767174a11122c669912c523bc2245d285065b83cc7cc7d88478515f7c788e3b"
+)
+
+
+def hand_pose_vidihand2(
+    request: dict[str, Any],
+    source: Path,
+    clip: ClipBinding,
+    scratch: Path,
+    *,
+    runner: Any = None,
+) -> tuple[dict[str, Path], dict[str, int], dict[str, Any]]:
+    """Run `hand_pose_vidihand2@1` via Option A: extract admitted clip range -> py3.10
+    ViDiHand2 runner -> `export_artifacts` emitting the exact `hand_pose@2` inventory
+    swappable with `hand_pose_cpu@1` (SA-169)."""
+    from .hand_metric_adapter import Vidihand2HandInferencer, run_vidihand2_subprocess
+    from .hand_metric_extract import extract
+    from .hands import HandInferenceError
+
+    binding = request["binding"]
+    require(
+        binding.get("modelSha256") == VIDIHAND2_VDM_SHA256
+        and binding.get("modelRevision") == VIDIHAND2_WEIGHTS_REV,
+        "hand_model_pin_mismatch",
+    )
+    extract_dir = scratch / "vidihand2-extract"
+    metric_out_dir = scratch / "vidihand2-out"
+    with source.open("rb") as raw:
+        extract(
+            raw,
+            extract_dir,
+            source_profile=request.get("rgbProfile"),
+            source_range=clip.source_range,
+        )
+    if runner is not None:
+        npz_path, json_path = runner(extract_dir, metric_out_dir)
+    else:
+        npz_path, json_path = run_vidihand2_subprocess(extract_dir, metric_out_dir)
+
+    metric_prov = read_json(json_path, 16 * 1024**2)
+    if metric_prov.get("calibration_tier") == "none":
+        raise HandInferenceError("E_VIDIHAND2_NO_CALIBRATION", "no calibration or DA3")
+    if int(metric_prov.get("chunk_failure_count", 0)) > 0:
+        raise HandInferenceError(
+            "E_VIDIHAND2_CHUNK_FAILURE", metric_prov.get("chunk_failure_count")
+        )
+    observed_raw = request.get("observedGpu")
+    if observed_raw is None:
+        gpu_from_prov = metric_prov.get("gpu_name")
+        observed_gpu: str | None = (
+            str(gpu_from_prov)
+            if isinstance(gpu_from_prov, str)
+            and gpu_from_prov not in ("", "none", "cpu_or_fake")
+            else None
+        )
+    else:
+        observed_gpu = str(observed_raw)
+    hand_producer = {
+        "stage": "hand_pose",
+        "module_id": "hand_pose_vidihand2",
+        "module_version": 1,
+        "model_name": "vidihand2",
+        "model_revision": VIDIHAND2_WEIGHTS_REV,
+        "weights_sha256": VIDIHAND2_VDM_SHA256,
+        "quant": None,
+        "prompt_sha256": None,
+        "params_sha256": request_sha256({}),
+        "decoding_params": {
+            "mode": str(metric_prov.get("mode", "autoregressive")),
+            "decode": str(metric_prov.get("decode", "clip")),
+            "chunk_size": int(metric_prov.get("chunk_size", 900)),
+            "overlap": int(metric_prov.get("overlap", 84)),
+        },
+        "engine": {"name": "vidihand2", "version": "23cf80c"},
+        "gpu": {"requested_type": "H100", "observed_type": observed_gpu},
+    }
+    return _run_hand_export(
+        request,
+        source,
+        clip,
+        scratch,
+        inferencer_override=Vidihand2HandInferencer(npz_path, json_path),
+        hand_producer=hand_producer,
+    )
 
 
 def run_flora(

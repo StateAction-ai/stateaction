@@ -22,6 +22,7 @@ from typing import BinaryIO
 
 from .capture_stream import StreamLimits
 from .frames import FrameStream
+from .source_range import SourceRange
 
 
 class ExtractError(RuntimeError):
@@ -95,6 +96,7 @@ def extract(
     *,
     limits: StreamLimits | None = None,
     source_profile: str | None = None,
+    source_range: SourceRange | None = None,
 ) -> ExtractSummary:
     """Writes `out_dir/frames.raw` (every frame's RGB24 bytes, row-major, concatenated in frame
     order — not compressed: a short-lived transfer artifact, not an archive) and
@@ -104,7 +106,9 @@ def extract(
     assumption for a run).
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    stream = FrameStream(raw, limits, source_profile=source_profile)
+    stream = FrameStream(
+        raw, limits, source_profile=source_profile, source_range=source_range
+    )
     frame_ids: list[int] = []
     timestamps_ns: list[int] = []
     width: int | None = None

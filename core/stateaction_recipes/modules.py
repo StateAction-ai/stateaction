@@ -4,7 +4,7 @@ from typing import Literal, NamedTuple
 
 from stateaction_recipes import Call, Handle
 
-__all__ = ['clip_filter_passthrough', 'flora_captioner_vllm_fp8', 'flora_tempseg_vllm_fp8', 'frame_motion_energy', 'hand_pose_cpu', 'recording_mp4_remux']
+__all__ = ['clip_filter_passthrough', 'flora_captioner_vllm_fp8', 'flora_tempseg_vllm_fp8', 'frame_motion_energy', 'hand_pose_cpu', 'hand_pose_vidihand2', 'recording_mp4_remux']
 
 
 class _Outputs_clip_filter_passthrough(NamedTuple):
@@ -45,6 +45,14 @@ class _Outputs_hand_pose_cpu(NamedTuple):
 
 def hand_pose_cpu(*, video: Handle[Literal['video_range@1'], Literal['clip']]) -> Call[_Outputs_hand_pose_cpu, Literal['clip']]:
     return Call('hand_pose_cpu@1', {'video': video}, {}, lambda node: _Outputs_hand_pose_cpu(Handle(f'{node}.poses')))
+
+
+class _Outputs_hand_pose_vidihand2(NamedTuple):
+    poses: Handle[Literal['hand_pose@2'], Literal['clip']]
+
+
+def hand_pose_vidihand2(*, video: Handle[Literal['video_range@1'], Literal['clip']]) -> Call[_Outputs_hand_pose_vidihand2, Literal['clip']]:
+    return Call('hand_pose_vidihand2@1', {'video': video}, {}, lambda node: _Outputs_hand_pose_vidihand2(Handle(f'{node}.poses')))
 
 
 class _Outputs_recording_mp4_remux(NamedTuple):

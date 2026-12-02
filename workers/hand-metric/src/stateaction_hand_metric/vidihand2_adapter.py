@@ -40,7 +40,10 @@ class Vidihand2Model:
         decode: str = "clip",
         device: str = "cuda",
     ) -> None:
-        root = vidihand_root or DEFAULT_VIDIHAND_ROOT
+        env_root = os.environ.get("STATEACTION_VIDIHAND2_ROOT", "").strip()
+        root = vidihand_root or (Path(env_root) if env_root else DEFAULT_VIDIHAND_ROOT)
+        env_mano = os.environ.get("STATEACTION_MANO_PATH", "").strip()
+        mano_path = mano_source_path or (Path(env_mano) if env_mano else None)
         if root.resolve().name.endswith(".git") or (root / ".git").exists():
             # Defensive: this adapter must never run against a git-tracked checkout of the
             # vendor source — the cache dir is plain files fetched outside git, on purpose.
@@ -48,7 +51,7 @@ class Vidihand2Model:
 
         # Hash-verified BEFORE any vendor import, so a missing/mismatched checkpoint (or MANO
         # file) fails here, never inside vendor code's own HF-download fallback.
-        self._checkpoints = resolve_checkpoints(root, mano_source_path=mano_source_path)
+        self._checkpoints = resolve_checkpoints(root, mano_source_path=mano_path)
 
         os.environ["HF_HUB_OFFLINE"] = "1"
         if str(root) not in sys.path:
