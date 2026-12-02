@@ -51,6 +51,7 @@ T_FRAMES = "/stateaction/frame_events"
 T_SENSOR = "/stateaction/sensor_events"
 T_CLOSE = "/stateaction/close"
 T_CALIBRATIONS = "/stateaction/calibrations"
+CALIBRATION_V2 = "stateaction.capture.Calibration.v2"
 T_ACCEL, T_GYRO, T_POSE = (
     "/stateaction/imu/accel",
     "/stateaction/imu/gyro",
@@ -154,6 +155,7 @@ class CaptureReport:
     peak_pending_video: int = 0
     peak_inflight_frames: int = 0
     peak_held_access_units: int = 0
+    calibrations: list[dict[str, Any]] = field(default_factory=list)
     accepted: bool = False
 
     @property
@@ -471,8 +473,16 @@ class CaptureStream:
                         try_join(j, early[0], early[1])
                     yield from release_ready(False)
                 elif topics[topic][2] == "json":
+                    is_cal_v2 = (
+                        topic == T_CALIBRATIONS
+                        and schemas[channels[item.channel_id].schema_id].name
+                        == CALIBRATION_V2
+                    )
                     value = self._json(
-                        topic, topics[topic][0], item.data, optional is not None
+                        topic,
+                        CALIBRATION_V2 if is_cal_v2 else topics[topic][0],
+                        item.data,
+                        optional is not None,
                     )
                     add_recording(value)
                     if topic == T_PROFILE:
@@ -499,13 +509,22 @@ class CaptureStream:
                             "E_CALIBRATION_VALUES",
                             cid,
                         )
-                        _req(
-                            ref.calibration_values_ok(
-                                value, (rep.profile or {}).get("encoder", {})
-                            ),
-                            "E_CALIBRATION_VALUES",
-                            cid,
-                        )
+                        if is_cal_v2:
+                            _req(
+                                self._calibration_v2_values_ok(
+                                    value, (rep.profile or {}).get("encoder", {})
+                                ),
+                                "E_CALIBRATION_VALUES",
+                                cid,
+                            )
+                        else:
+                            _req(
+                                ref.calibration_values_ok(
+                                    value, (rep.profile or {}).get("encoder", {})
+                                ),
+                                "E_CALIBRATION_VALUES",
+                                cid,
+                            )
                         calibration_revisions[cid] = value
                     elif topic == CAMERA_METADATA and optional is not None:
                         optional.metadata(value)
@@ -809,6 +828,7 @@ class CaptureStream:
                 "calibrations": len(present),
                 **optional.finish(inventory, close),
             }
+        rep.calibrations = list(calibration_revisions.values())
         rep.accepted = True
 
     # ------------------------------------------------------------------------------------
@@ -881,6 +901,9 @@ class CaptureStream:
             )
         elif s.name == ref.RAW_IMAGE_SCHEMA and ref.RAW_IMAGE_DESC in hashes:
             _req(digest == hashes[ref.RAW_IMAGE_DESC], "E_DESCRIPTOR_HASH", s.name)
+        elif s.name == CALIBRATION_V2:
+            expected_digest, _ = contract.calibration_v2_schema()
+            _req(digest == expected_digest, "E_SCHEMA_MISMATCH", s.name)
         elif s.name in ref.CUSTOM or s.name in ref.CUSTOM12:
             filename = ref.CUSTOM.get(s.name) or ref.CUSTOM12[s.name]
             _req(
@@ -903,13 +926,52 @@ class CaptureStream:
     ) -> None:
         want = topics.get(c.topic)
         s = schemas.get(c.schema_id)
+        allowed = (
+            (want, (CALIBRATION_V2, "jsonschema", "json"))
+            if c.topic == T_CALIBRATIONS and want is not None
+            else (want,)
+        )
         _req(
             s is not None
             and want is not None
-            and (s.name, s.encoding, c.message_encoding) == want,
+            and (s.name, s.encoding, c.message_encoding) in allowed,
             "E_CHANNEL_ENCODING",
             c.topic,
         )
+
+    @staticmethod
+    def _calibration_v2_values_ok(cal: dict[str, Any], encoder: dict[str, Any]) -> bool:
+        """Value checks for Calibration.v2 (finite positive focal lengths, valid pinhole K/P,
+        encoder raster match, finite distortion coefficients)."""
+        import math
+
+        k = cal["K"]
+        p = cal["P"]
+        sk = cal["source"]["K"]
+        if not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            for v in (*k, *p, *sk)
+        ):
+            return False
+        if k[0] <= 0 or k[4] <= 0 or sk[0] <= 0 or sk[4] <= 0:
+            return False
+        if (k[1], k[3], k[6], k[7], k[8]) != (0, 0, 0, 0, 1):
+            return False
+        if "width" in encoder and cal["saved_width"] != encoder["width"]:
+            return False
+        if "height" in encoder and cal["saved_height"] != encoder["height"]:
+            return False
+        dist = cal["distortion"]
+        if dist.get("state") == "reported":
+            coeffs = dist.get("coefficients", [])
+            if len(coeffs) != 5 or not all(
+                isinstance(v, (int, float))
+                and not isinstance(v, bool)
+                and math.isfinite(v)
+                for v in coeffs
+            ):
+                return False
+        return True
 
     def _json(
         self, topic: str, schema_name: str, data: bytes, v12: bool
@@ -924,7 +986,12 @@ class CaptureStream:
             value = ss.parse_json(data)
         except (ss.MalformedJson, ValueError, UnicodeDecodeError):
             raise CaptureStreamError("E_MALFORMED_MESSAGE", topic) from None
-        violations = self._ref.contract_schema(schema_name).validate(value)
+        validator = (
+            contract.calibration_v2_schema()[1]
+            if schema_name == CALIBRATION_V2
+            else self._ref.contract_schema(schema_name)
+        )
+        violations = validator.validate(value)
         _req(
             not violations,
             "E_SCHEMA_MALFORMED",

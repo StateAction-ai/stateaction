@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 
 from . import pins
-from .checkpoint import resolve_checkpoints
+from .checkpoint import resolve_checkpoints, resolve_da3_checkpoint
 from .model_iface import ChunkFailure, HandPrediction, RotationFit
 
 DEFAULT_VIDIHAND_ROOT = Path.home() / ".cache/stateaction-hand-metric/vidihand2-src"
@@ -125,3 +125,58 @@ class Vidihand2Model:
             "gpu_name": self.gpu_name,
             "torch_version": torch.__version__,
         }
+
+
+class Da3CameraEstimator:
+    """Offline, hash-gated Depth Anything 3 (DA3-GIANT-1.1) Tier-3 camera estimator (SA-168).
+
+    Sets `HF_HUB_OFFLINE=1` and verifies `model.safetensors` against `expected_sha256` BEFORE
+    importing any `depth_anything_3` code, then loads directly from the verified directory
+    (`self._weights_path.parent`) — never calling `utils.camera.load_estimator()` or
+    `snapshot_download()`.
+    """
+
+    def __init__(
+        self,
+        *,
+        vidihand_root: Path | None = None,
+        da3_dir: Path | None = None,
+        expected_sha256: str = "",
+    ) -> None:
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        root = vidihand_root or DEFAULT_VIDIHAND_ROOT
+        if root.resolve().name.endswith(".git") or (root / ".git").exists():
+            raise ValueError(f"vidihand_root must not be a git checkout: {root}")
+        model_dir = da3_dir or (root / "checkpoints" / "da3" / "DA3-GIANT-1.1")
+        # Fail closed BEFORE any vendor/DA3 import (SA-168 criterion 4).
+        self._weights_path = resolve_da3_checkpoint(model_dir, expected_sha256)
+        self.expected_sha256 = expected_sha256.strip().lower()
+        self.repo = pins.DA3_REPO
+
+    def estimate_K(self, frames: Any, fps: float) -> Any:
+        del fps
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        arr = np.asarray(frames, dtype=np.uint8)
+        n, height, width = arr.shape[:3]
+        if n == 0:
+            return np.empty((0, 3, 3), dtype=np.float32)
+        import torch  # noqa: PLC0415
+        from depth_anything_3.api import DepthAnything3  # noqa: PLC0415
+
+        model = DepthAnything3.from_pretrained(str(self._weights_path.parent))
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = model.to(device).eval()
+        with torch.inference_mode():
+            pred = model.inference(list(arr), process_res=504)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        h, w = pred.depth.shape[1:]
+        k = np.asarray(pred.intrinsics, dtype=np.float64)
+        sx, sy = width / w, height / h
+        out = np.zeros((n, 3, 3), dtype=np.float32)
+        out[:, 0, 0] = k[:, 0, 0] * sx
+        out[:, 1, 1] = k[:, 1, 1] * sy
+        out[:, 0, 2] = (k[:, 0, 2] + 0.5) * sx - 0.5
+        out[:, 1, 2] = (k[:, 1, 2] + 0.5) * sy - 0.5
+        out[:, 2, 2] = 1.0
+        return out

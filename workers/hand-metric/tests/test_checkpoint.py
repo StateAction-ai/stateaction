@@ -21,6 +21,7 @@ from stateaction_hand_metric.checkpoint import (
     CheckpointError,
     _verify_file,
     resolve_checkpoints,
+    resolve_da3_checkpoint,
 )
 
 
@@ -95,6 +96,34 @@ class ResolveCheckpointsOrderingTests(unittest.TestCase):
         with self.assertRaises(CheckpointError) as ctx:
             resolve_checkpoints(root, mano_source_path=Path("/nonexistent/mano.pkl"))
         self.assertEqual(ctx.exception.code, "E_VDM_HASH_MISMATCH")
+
+
+class Da3CheckpointTests(unittest.TestCase):
+    def test_unpinned_hash_fails_closed(self) -> None:
+        d = Path(tempfile.mkdtemp())
+        with self.assertRaises(CheckpointError) as ctx:
+            resolve_da3_checkpoint(d, "")
+        self.assertEqual(ctx.exception.code, "E_DA3_HASH_UNPINNED")
+
+    def test_missing_da3_weights_fails_closed(self) -> None:
+        d = Path(tempfile.mkdtemp())
+        with self.assertRaises(CheckpointError) as ctx:
+            resolve_da3_checkpoint(d, "a" * 64)
+        self.assertEqual(ctx.exception.code, "E_DA3_MISSING")
+
+    def test_mismatched_da3_weights_fails_closed(self) -> None:
+        d = Path(tempfile.mkdtemp())
+        (d / "model.safetensors").write_bytes(b"wrong weights")
+        with self.assertRaises(CheckpointError) as ctx:
+            resolve_da3_checkpoint(d, "a" * 64)
+        self.assertEqual(ctx.exception.code, "E_DA3_HASH_MISMATCH")
+
+    def test_matching_da3_weights_passes(self) -> None:
+        d = Path(tempfile.mkdtemp())
+        payload = b"da3 pinned payload"
+        (d / "model.safetensors").write_bytes(payload)
+        digest = hashlib.sha256(payload).hexdigest()
+        self.assertEqual(resolve_da3_checkpoint(d, digest), d / "model.safetensors")
 
 
 if __name__ == "__main__":

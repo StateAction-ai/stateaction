@@ -83,7 +83,7 @@ target-version = "py312"
 select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["stateaction_processing"]
+known-first-party = ["stateaction_processing", "stateaction_hand_metric"]
 
 [[tool.mypy.overrides]]
 module = ["av", "av.*", "jsonschema", "rerun.*", "stateaction_contracts.*"]

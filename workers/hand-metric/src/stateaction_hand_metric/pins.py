@@ -12,6 +12,12 @@ PROJECTOR_SHA256 = "535c0f93b3f3c5b341f77537e7557c8763aee7e7bc0ec8ad7728a32f094e
 # The official MPI mano_v1_2.zip file, never the third-party HF repackage.
 MANO_RIGHT_SHA256 = "45d60aa3b27ef9107a7afd4e00808f307fd91111e1cfa35afd5c4a62de264767"
 
+# Optional Tier-3 camera intrinsics estimator (SA-168): Depth Anything 3 (DA3-GIANT-1.1),
+# used only when a clip has no in-MCAP or metadata calibration AND --allow-da3-fallback is set.
+# Always loaded offline after sha256 verification (never auto-downloaded at run time).
+DA3_REPO = "depth-anything/DA3-GIANT-1.1"
+DA3_WEIGHTS_FILENAME = "model.safetensors"
+
 # ViDiHandV2's own class docstring (vidihand_v2/inference.py): "joints3d [T, 2, 21, 3] (metres,
 # camera frame, hands [left, right], MANO joint order then the five fingertips)" — `predict()`
 # returns this same order unchanged (no OpenPose reindex happens after `solve()`). The exact

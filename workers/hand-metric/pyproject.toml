@@ -100,5 +100,5 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 # Only imported lazily inside vidihand2_adapter.py/checkpoint.py, behind the (non-default) `gpu`
 # dependency group — not installed in the env `mypy` normally runs in.
-module = ["torch", "torch.*", "vidihand_v2.*", "chumpy", "chumpy.*"]
+module = ["torch", "torch.*", "vidihand_v2.*", "depth_anything_3", "depth_anything_3.*", "chumpy", "chumpy.*"]
 ignore_missing_imports = true

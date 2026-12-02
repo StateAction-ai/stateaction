@@ -24,9 +24,15 @@ from typing import Any
 import numpy as np
 
 from . import provenance as provenance_mod
-from .calibration import CalibrationError, load_calibration
+from .calibration import (
+    Calibration,
+    CalibrationError,
+    load_calibration,
+    load_calibration_from_frames_json,
+)
 from .geometry import model_canvas
-from .runner import RunConfig, run
+from .model_iface import CameraEstimator, HandModel
+from .runner import RunConfig, _segment_fps, run
 from .writer import write_output
 
 FRAME_BYTES_PER_PIXEL = 3
@@ -86,47 +92,94 @@ def _library_versions() -> dict[str, str]:
     return versions
 
 
-def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=main.__doc__)
-    p.add_argument(
-        "extract_dir", type=Path, help="dir holding frames.raw + frames.json"
+def _sample_frames_for_da3(
+    raw_path: Path, width: int, height: int, n: int, max_samples: int = 32
+) -> tuple[Any, Any]:
+    """Read at most `max_samples` evenly spaced frames from `frames.raw` without loading the
+    whole recording into memory."""
+    if n <= 0:
+        return np.empty((0, height, width, 3), dtype=np.uint8), np.empty(
+            (0,), dtype=np.int64
+        )
+    indices = np.unique(
+        np.linspace(0, n - 1, min(max_samples, n)).round().astype(np.int64)
     )
-    p.add_argument("metadata_json", type=Path)
-    p.add_argument("out_dir", type=Path)
-    p.add_argument("--presence-threshold", type=float, default=0.5)
-    p.add_argument("--chunk-size", type=int, default=900)
-    p.add_argument("--overlap", type=int, default=84)
-    p.add_argument("--max-repeat-gap", type=int, default=3)
-    p.add_argument("--resize", type=int, default=480)
-    a = p.parse_args(argv)
+    frame_bytes = width * height * FRAME_BYTES_PER_PIXEL
+    sampled = np.empty((len(indices), height, width, 3), dtype=np.uint8)
+    with raw_path.open("rb") as f:
+        for slot, idx in enumerate(indices):
+            f.seek(int(idx) * frame_bytes)
+            chunk = f.read(frame_bytes)
+            if len(chunk) != frame_bytes:
+                raise ValueError(
+                    f"frames.raw truncated at frame {idx}: expected {frame_bytes} bytes, got {len(chunk)}"
+                )
+            sampled[slot] = np.frombuffer(chunk, dtype=np.uint8).reshape(
+                height, width, 3
+            )
+    return sampled, indices
 
-    meta = json.loads((a.extract_dir / "frames.json").read_text())
-    frame_ids: list[int] = meta["source_frame_ids"]
-    timestamps_ns: list[int] = meta["timestamps_ns"]
-    width, height = meta["width"], meta["height"]
-    config = RunConfig(
-        presence_threshold=a.presence_threshold,
-        chunk_size=a.chunk_size,
-        overlap=a.overlap,
-        max_repeat_gap=a.max_repeat_gap,
-        resize=a.resize,
-        mode="autoregressive",
-        decode="clip",
-    )
-    canvas = model_canvas(width, height, config.resize)
 
+def _interpolate_K(sampled_K: Any, indices: Any, n: int) -> Any:
+    """Linearly interpolate sampled pinhole K [S, 3, 3] across all `n` frames."""
+    k = np.asarray(sampled_K, dtype=np.float64)
+    if len(k) == 1:
+        return np.repeat(k.astype(np.float32), n, axis=0)
+    xs = np.arange(n, dtype=np.float64)
+    out = np.zeros((n, 3, 3), dtype=np.float32)
+    out[:, 0, 0] = np.interp(xs, indices, k[:, 0, 0])
+    out[:, 1, 1] = np.interp(xs, indices, k[:, 1, 1])
+    out[:, 0, 2] = np.interp(xs, indices, k[:, 0, 2])
+    out[:, 1, 2] = np.interp(xs, indices, k[:, 1, 2])
+    out[:, 2, 2] = 1.0
+    return out
+
+
+def _resolve_calibration(
+    frames_meta: dict[str, Any], metadata_json: Path | None
+) -> Calibration | None:
+    """Tier 1/2: prefer in-MCAP Calibration.v2/v1 from `frames.json`, then legacy `metadata.json`."""
     try:
-        calib = load_calibration(a.metadata_json)
+        calib = load_calibration_from_frames_json(frames_meta)
     except CalibrationError as e:
         if e.code != "E_NO_CALIBRATION":
             raise
-        # Plan criterion: "Calibration source none yields no_calibration; never guess a field
-        # of view" — `run(K=None)` already implements this, but until this `except` existed
-        # this CLI never reached it: the exception simply propagated and nothing was written
-        # at all for an uncalibrated recording (plan review finding).
-        # `run()`'s K=None path never consumes `frames` or `model` (it returns a fixed-shape,
-        # all-no_calibration result from `n = len(frame_ids)` alone) — nothing to read or
-        # construct here.
+        calib = None
+    if calib is not None:
+        return calib
+    if metadata_json is None or str(metadata_json) == "none":
+        return None
+    try:
+        return load_calibration(metadata_json)
+    except CalibrationError as e:
+        if e.code == "E_NO_CALIBRATION":
+            return None
+        raise
+
+
+def execute_extract_dir(
+    *,
+    extract_dir: Path,
+    metadata_json: Path | None,
+    out_dir: Path,
+    config: RunConfig,
+    allow_da3_fallback: bool = False,
+    da3_dir: Path | None = None,
+    da3_sha256: str = "",
+    model: HandModel | None = None,
+    camera_estimator: CameraEstimator | None = None,
+    gpu_name_override: str | None = None,
+) -> dict[str, Any]:
+    """Core CLI execution path (separated for deterministic CPU unit testing)."""
+    meta = json.loads((extract_dir / "frames.json").read_text())
+    frame_ids: list[int] = meta["source_frame_ids"]
+    timestamps_ns: list[int] = meta["timestamps_ns"]
+    width, height = meta["width"], meta["height"]
+    canvas = model_canvas(width, height, config.resize)
+
+    calib = _resolve_calibration(meta, metadata_json)
+
+    if calib is None and not allow_da3_fallback:
         result = run(
             frame_ids,
             timestamps_ns,
@@ -144,63 +197,153 @@ def main(argv: list[str] | None = None) -> int:
             chunk_size=config.chunk_size,
             overlap=config.overlap,
             max_repeat_gap=config.max_repeat_gap,
-            input_intrinsics={"source": None, "reason": e.code},
+            input_intrinsics={"source": None, "reason": "E_NO_CALIBRATION"},
             new_intrinsics={},
             distortion_source="none",
             gpu_name="none",
             library_versions=_library_versions(),
+            extra={"calibration_tier": "none"},
         )
         npz_path, json_path = write_output(
-            a.out_dir, arrays=_result_arrays(result), provenance=prov
+            out_dir, arrays=_result_arrays(result), provenance=prov
         )
-        print(
-            json.dumps(
-                {"npz": str(npz_path), "json": str(json_path), **prov},
-                indent=2,
-                default=str,
-            )
-        )
-        return 0
+        return {"npz": str(npz_path), "json": str(json_path), **prov}
 
-    K = calib.K_for(frame_ids)
-
-    from .vidihand2_adapter import Vidihand2Model  # noqa: PLC0415 - heavy, GPU-only import
-
-    model = Vidihand2Model()
-
-    frames = _frame_generator(
-        a.extract_dir / "frames.raw", width, height, len(frame_ids)
-    )
-    import resource
-
-    import torch
-
-    torch.cuda.reset_peak_memory_stats()
-    t0 = time.time()
-    result = run(frame_ids, timestamps_ns, frames, K, None, None, model, config)
-    elapsed_s = time.time() - t0
-    peak_vram_mb = torch.cuda.max_memory_allocated() / 1024**2
-    peak_rss_gib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 / 1024
-
-    # The actual K used, not just its textual source/model: every revision ViDiHand2 was given,
-    # and the equivalent resized (dist=None -> plain scale) K any of them maps to on `canvas` —
-    # a prior version of this provenance recorded the original raster as `canvas` and omitted
-    # both (plan review finding: "cannot reproduce the geometry used for the output").
     scale_x, scale_y = canvas[0] / width, canvas[1] / height
 
-    def _scaled_k(k: Any) -> Any:
+    def _new_k_for_canvas(k: Any, d: Any | None) -> Any:
+        if d is not None:
+            import cv2  # noqa: PLC0415
+
+            new_k, _ = cv2.getOptimalNewCameraMatrix(
+                np.asarray(k, dtype=np.float32),
+                np.asarray(d, dtype=np.float32),
+                (width, height),
+                0.0,
+                canvas,
+            )
+            return np.asarray(new_k, dtype=np.float64).tolist()
         scaled = np.asarray(k, dtype=np.float64).copy()
         scaled[0] *= scale_x
         scaled[1] *= scale_y
         return scaled.tolist()
 
-    revisions = [
-        {
-            "first_source_frame_id": r.first_source_frame_id,
-            "K_3x3": np.asarray(r.K, dtype=np.float64).tolist(),
+    da3_provenance: dict[str, Any] = {}
+    if calib is None:
+        # Tier 3: DA3 fallback (must fail closed on missing/mismatched weights BEFORE decode).
+        estimator: CameraEstimator
+        if camera_estimator is not None:
+            estimator = camera_estimator
+        else:
+            from .vidihand2_adapter import Da3CameraEstimator  # noqa: PLC0415
+
+            estimator = Da3CameraEstimator(da3_dir=da3_dir, expected_sha256=da3_sha256)
+        if hasattr(estimator, "repo") and hasattr(estimator, "expected_sha256"):
+            da3_provenance = {
+                "da3_repo": str(getattr(estimator, "repo")),
+                "da3_sha256": str(getattr(estimator, "expected_sha256")),
+            }
+        dist: Any | None = None
+        calibration_tier = "estimated_da3"
+        distortion_source = "none_estimated_da3"
+        if not frame_ids:
+            K = np.empty((0, 3, 3), dtype=np.float32)
+            sampled_revs: list[dict[str, Any]] = []
+            scaled_revs: list[dict[str, Any]] = []
+        else:
+            sampled_frames, sample_indices = _sample_frames_for_da3(
+                extract_dir / "frames.raw", width, height, len(frame_ids)
+            )
+            fps_est = _segment_fps(frame_ids, timestamps_ns, 0, len(frame_ids))
+            sampled_K = estimator.estimate_K(sampled_frames, fps_est)
+            K = _interpolate_K(sampled_K, sample_indices, len(frame_ids))
+            sampled_revs = [
+                {
+                    "first_source_frame_id": frame_ids[int(idx)],
+                    "K_3x3": np.asarray(sampled_K[i], dtype=np.float64).tolist(),
+                }
+                for i, idx in enumerate(sample_indices)
+            ]
+            scaled_revs = [
+                {
+                    "first_source_frame_id": frame_ids[int(idx)],
+                    "K_3x3": _new_k_for_canvas(sampled_K[i], None),
+                }
+                for i, idx in enumerate(sample_indices)
+            ]
+        input_intrinsics: dict[str, Any] = {
+            "source": "estimated_da3",
+            "model": "pinhole",
+            "calibration_tier": calibration_tier,
+            "revisions": sampled_revs,
+            **da3_provenance,
         }
-        for r in calib.revisions
-    ]
+        new_intrinsics: dict[str, Any] = {
+            "note": "estimated_da3 (dist=None): plain scale to `canvas`",
+            "revisions": scaled_revs,
+        }
+    else:
+        K = calib.K_for(frame_ids)
+        dist = calib.dist
+        calibration_tier = calib.calibration_tier
+        distortion_source = calib.distortion_source
+        revisions = [
+            {
+                "first_source_frame_id": r.first_source_frame_id,
+                "K_3x3": np.asarray(r.K, dtype=np.float64).tolist(),
+            }
+            for r in calib.revisions
+        ]
+        input_intrinsics = {
+            "source": calib.source,
+            "model": calib.model,
+            "calibration_tier": calibration_tier,
+            "revisions": revisions,
+        }
+        new_intrinsics = {
+            "note": (
+                "dist!=None: getOptimalNewCameraMatrix(alpha=0.0) on `canvas`"
+                if dist is not None
+                else "dist=None: plain scale from the original raster to `canvas`"
+            ),
+            "revisions": [
+                {
+                    "first_source_frame_id": r.first_source_frame_id,
+                    "K_3x3": _new_k_for_canvas(r.K, dist),
+                }
+                for r in calib.revisions
+            ],
+        }
+
+    if model is None:
+        from .vidihand2_adapter import Vidihand2Model  # noqa: PLC0415
+
+        model = Vidihand2Model()
+
+    frames = _frame_generator(extract_dir / "frames.raw", width, height, len(frame_ids))
+    import resource
+
+    peak_vram_mb: float | None = None
+    try:
+        import torch  # noqa: PLC0415
+
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+    except ImportError:
+        torch = None
+
+    t0 = time.time()
+    result = run(frame_ids, timestamps_ns, frames, K, dist, None, model, config)
+    elapsed_s = time.time() - t0
+    if torch is not None and torch.cuda.is_available():
+        peak_vram_mb = torch.cuda.max_memory_allocated() / 1024**2
+    peak_rss_gib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 / 1024
+
+    gpu_name = (
+        gpu_name_override
+        if gpu_name_override is not None
+        else str(getattr(model, "gpu_name", "cpu_or_fake"))
+    )
     prov = provenance_mod.build_provenance(
         mode=config.mode,
         decode=config.decode,
@@ -208,25 +351,13 @@ def main(argv: list[str] | None = None) -> int:
         chunk_size=config.chunk_size,
         overlap=config.overlap,
         max_repeat_gap=config.max_repeat_gap,
-        input_intrinsics={
-            "source": calib.source,
-            "model": calib.model,
-            "revisions": revisions,
-        },
-        new_intrinsics={
-            "note": "dist=None (ARCore): plain scale from the original raster to `canvas`",
-            "revisions": [
-                {
-                    "first_source_frame_id": r.first_source_frame_id,
-                    "K_3x3": _scaled_k(r.K),
-                }
-                for r in calib.revisions
-            ],
-        },
-        distortion_source="not_exposed_by_arcore",
-        gpu_name=model.gpu_name,
+        input_intrinsics=input_intrinsics,
+        new_intrinsics=new_intrinsics,
+        distortion_source=distortion_source,
+        gpu_name=gpu_name,
         library_versions=_library_versions(),
         extra={
+            "calibration_tier": calibration_tier,
             "chunk_failure_count": result.chunk_failure_count,
             "repeated_frame_count": len(result.repeated_frame_ids),
             "flagged_neighbor_count": len(result.flagged_neighbor_ids),
@@ -240,15 +371,55 @@ def main(argv: list[str] | None = None) -> int:
         },
     )
     npz_path, json_path = write_output(
-        a.out_dir, arrays=_result_arrays(result), provenance=prov
+        out_dir, arrays=_result_arrays(result), provenance=prov
     )
-    print(
-        json.dumps(
-            {"npz": str(npz_path), "json": str(json_path), **prov},
-            indent=2,
-            default=str,
-        )
+    return {"npz": str(npz_path), "json": str(json_path), **prov}
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=main.__doc__)
+    p.add_argument(
+        "extract_dir", type=Path, help="dir holding frames.raw + frames.json"
     )
+    p.add_argument(
+        "metadata_json",
+        type=Path,
+        help="legacy metadata.json path, or 'none' when using MCAP calibration / DA3 fallback",
+    )
+    p.add_argument("out_dir", type=Path)
+    p.add_argument("--presence-threshold", type=float, default=0.5)
+    p.add_argument("--chunk-size", type=int, default=900)
+    p.add_argument("--overlap", type=int, default=84)
+    p.add_argument("--max-repeat-gap", type=int, default=3)
+    p.add_argument("--resize", type=int, default=480)
+    p.add_argument(
+        "--allow-da3-fallback",
+        action="store_true",
+        help="enable offline hash-verified Depth Anything 3 K estimation when no calibration is present",
+    )
+    p.add_argument("--da3-dir", type=Path, default=None)
+    p.add_argument("--da3-sha256", type=str, default="")
+    a = p.parse_args(argv)
+
+    config = RunConfig(
+        presence_threshold=a.presence_threshold,
+        chunk_size=a.chunk_size,
+        overlap=a.overlap,
+        max_repeat_gap=a.max_repeat_gap,
+        resize=a.resize,
+        mode="autoregressive",
+        decode="clip",
+    )
+    out = execute_extract_dir(
+        extract_dir=a.extract_dir,
+        metadata_json=a.metadata_json,
+        out_dir=a.out_dir,
+        config=config,
+        allow_da3_fallback=a.allow_da3_fallback,
+        da3_dir=a.da3_dir,
+        da3_sha256=a.da3_sha256,
+    )
+    print(json.dumps(out, indent=2, default=str))
     return 0
 
 
