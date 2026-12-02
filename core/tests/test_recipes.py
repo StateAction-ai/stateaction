@@ -395,3 +395,47 @@ class RecipesTest(unittest.TestCase):
                 test = run_path(str(folder / "test_module.py"))
                 implementation = run_path(str(folder / "impl.py"))
                 test["test_stub"](implementation["run_stub"])
+
+    def test_egocentric_default_v1_and_v2_hand_pose_swappability(self):
+        v1 = json.loads((ROOT / "recipes/compiled/egocentric_default.json").read_text())
+        v2 = json.loads(
+            (ROOT / "recipes/compiled/egocentric_default@2.json").read_text()
+        )
+        self.assertEqual(v1["recipe"], "egocentric_default@1")
+        self.assertEqual(v2["recipe"], "egocentric_default@2")
+        self.assertEqual(v1["topoOrder"], v2["topoOrder"])
+        self.assertEqual(v1["fanOut"], v2["fanOut"])
+        for node_id in ("clips", "review_video", "segment", "caption"):
+            self.assertEqual(v1["nodes"][node_id], v2["nodes"][node_id])
+
+        hp_v1 = v1["nodes"]["hand_pose"]
+        hp_v2 = v2["nodes"]["hand_pose"]
+        self.assertEqual(hp_v1["module"], "hand_pose_cpu@1")
+        self.assertIsNone(hp_v1["resources"]["gpu"])
+        self.assertEqual(hp_v2["module"], "hand_pose_vidihand2@1")
+        self.assertEqual(hp_v2["resources"]["gpu"], "H100")
+        self.assertEqual(
+            hp_v2["resources"]["budget"],
+            {"fixedSeconds": 120, "perSourceSecond": "0.75"},
+        )
+        self.assertEqual(hp_v1["inputs"], hp_v2["inputs"])
+        self.assertEqual(hp_v1["outputs"], hp_v2["outputs"])
+        self.assertEqual(hp_v2["outputs"], {"poses": "hand_pose@2"})
+        self.assertIn("hand_pose_vidihand2@1", v2["license"]["nonCommercialModules"])
+        self.assertNotIn("hand_pose_cpu@1", v1["license"]["nonCommercialModules"])
+
+        for graph, expected_module in (
+            (v1, "hand_pose_cpu@1"),
+            (v2, "hand_pose_vidihand2@1"),
+        ):
+            run = run_local(graph, ROOT, seconds=3)
+            self.assertEqual(run["status"], "passed")
+            hp_runs = [row for row in run["runs"] if row["node"] == "hand_pose"]
+            self.assertEqual(len(hp_runs), 3)
+            self.assertTrue(
+                all(
+                    row["provenance"]["module"] == expected_module
+                    and row["outputs"]["poses"]["type"] == "hand_pose@2"
+                    for row in hp_runs
+                )
+            )
