@@ -108,6 +108,9 @@ class HandObservation:
     metric_accuracy_validated: bool = False
     joint_confidence: None = None
     joint_visibility: None = None
+    hand_failed: Any | None = (
+        None  # optional bool[2] (slot 0=left, 1=right) for truthful failed lanes
+    )
     semantics: dict[str, Any] = field(default_factory=lambda: dict(SEMANTICS))
 
     @property

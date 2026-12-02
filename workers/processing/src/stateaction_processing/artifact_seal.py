@@ -202,6 +202,7 @@ class SealPlan:
     )
     prepare_only: bool = False
     clip: ClipBinding | None = None
+    hand_producer: dict[str, Any] | None = None
 
 
 def plan_from_task(
@@ -283,15 +284,18 @@ class LaneBuilder:
 
 
 def side_states(obs: Any) -> tuple[str, str]:
-    """(left, right) state of one inferred frame: `present` or the explicit `no_hand` result."""
+    """(left, right) state of one inferred frame: `present`, `failed`, or explicit `no_hand`."""
     sides = {
         obs.handedness_label[j]
         for j in range(len(obs.handedness_label))
         if bool(obs.hand_present[j])
     }
+    failed = getattr(obs, "hand_failed", None)
+    left_failed = failed is not None and bool(failed[0])
+    right_failed = failed is not None and bool(failed[1])
     return (
-        "present" if "left" in sides else "no_hand",
-        "present" if "right" in sides else "no_hand",
+        "present" if "left" in sides else ("failed" if left_failed else "no_hand"),
+        "present" if "right" in sides else ("failed" if right_failed else "no_hand"),
     )
 
 
@@ -428,14 +432,10 @@ class RecordingWriter:
                 )
             )
         provenance = hand_model.PINS
-        doc = {
-            "schema": "stateaction.hand_presence.v1",
-            "job_id": context.job_id,
-            "recording_id": context.recording_id,
-            "source_manifest_sha256": context.source_manifest_sha256,
-            "clock_domain": self.clock_domain,
-            "frame_count": self.frames,
-            "producer": {
+        producer = (
+            plan.hand_producer
+            if plan.hand_producer is not None
+            else {
                 "stage": "hand_pose",
                 "module_id": plan.hand_module.partition("@")[0],
                 "module_version": int(plan.hand_module.partition("@")[2]),
@@ -457,7 +457,16 @@ class RecordingWriter:
                 },
                 "engine": {"name": "mediapipe", "version": _engine_version()},
                 "gpu": {"requested_type": "none", "observed_type": None},
-            },
+            }
+        )
+        doc = {
+            "schema": "stateaction.hand_presence.v1",
+            "job_id": context.job_id,
+            "recording_id": context.recording_id,
+            "source_manifest_sha256": context.source_manifest_sha256,
+            "clock_domain": self.clock_domain,
+            "frame_count": self.frames,
+            "producer": producer,
             "lanes": {"left": self.left.spans(), "right": self.right.spans()},
         }
         data = _jsonb(doc)

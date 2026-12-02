@@ -130,6 +130,7 @@ def export_artifacts(
     scratch_dir: Path | None = None,
     on_clip_closed: Callable[[dict[str, Any]], None] | None = None,
     seal: SealPlan | None = None,
+    inferencer_override: Any = None,
 ) -> ExportResult:
     limits = limits or ExportLimits()
     require(
@@ -167,7 +168,9 @@ def export_artifacts(
     )
     scratch.mkdir(parents=True, exist_ok=True)
     forbidden = (*context.forbidden_strings, str(scratch))
-    verified = hand_model.resolve_model(model)  # hash-checked BEFORE any decode
+    verified = (
+        hand_model.resolve_model(model) if inferencer_override is None else None
+    )  # hash-checked BEFORE any decode
     preroll = (
         AccessUnitBuffer(scratch)
         if source_range and source_range.start_ordinal
@@ -230,7 +233,12 @@ def export_artifacts(
         )
 
     try:
-        with HandInferencer(verified) as inferencer:
+        inferencer_cm = (
+            inferencer_override
+            if inferencer_override is not None
+            else HandInferencer(verified)
+        )
+        with inferencer_cm as inferencer:
             for frame in stream:
                 if clip is not None:
                     au = frame.access_unit
