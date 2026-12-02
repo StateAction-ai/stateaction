@@ -47,6 +47,48 @@ RAW_NAME = "frames.raw"
 JSON_NAME = "frames.json"
 
 
+def _serialize_mcap_calibration(
+    calibrations: list[dict[str, object]],
+) -> dict[str, object] | None:
+    """Normalize in-MCAP Calibration.v1/v2 records for `frames.json` (`None` when absent)."""
+    if not calibrations:
+        return None
+    ordered = sorted(calibrations, key=lambda c: int(str(c["first_source_frame_id"])))
+    first = ordered[0]
+    has_tier = "calibration_tier" in first
+    src = first.get("source")
+    intrinsics_source = (
+        str(src["intrinsics_source"])
+        if isinstance(src, dict) and "intrinsics_source" in src
+        else "unknown"
+    )
+    revisions: list[dict[str, object]] = []
+    for c in ordered:
+        revisions.append(
+            {
+                "first_source_frame_id": int(str(c["first_source_frame_id"])),
+                "K_3x3_row_major": [float(x) for x in c["K"]],  # type: ignore[attr-defined]
+                "saved_width": int(str(c["saved_width"])),
+                "saved_height": int(str(c["saved_height"])),
+                "distortion": c.get("distortion"),
+            }
+        )
+    return {
+        "schema": (
+            "stateaction.capture.Calibration.v2"
+            if has_tier
+            else "stateaction.capture.Calibration.v1"
+        ),
+        "model": str(first.get("model", "pinhole")),
+        "calibration_tier": (
+            str(first["calibration_tier"]) if has_tier else "mcap_calibration_v1"
+        ),
+        "source": intrinsics_source,
+        "distortion": first.get("distortion"),
+        "revisions": revisions,
+    }
+
+
 def extract(
     raw: BinaryIO,
     out_dir: Path,
@@ -108,6 +150,7 @@ def extract(
                 "timestamps_ns": timestamps_ns,
                 "width": width,
                 "height": height,
+                "calibration": _serialize_mcap_calibration(report.calibrations),
             }
         )
     )

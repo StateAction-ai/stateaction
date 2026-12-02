@@ -84,6 +84,38 @@ Behavior = HandPrediction | ChunkFailure
 Script = Callable[[Any, Any, float], HandPrediction]
 
 
+@runtime_checkable
+class CameraEstimator(Protocol):
+    """Optional Tier-3 camera intrinsics estimator (SA-168, e.g. Depth Anything 3) used only
+    when a recording has no hardware calibration and DA3 fallback is explicitly enabled."""
+
+    def estimate_K(self, frames: Any, fps: float) -> Any:
+        """frames: uint8[F, H, W, 3] (or sampled subset). Returns float32[F, 3, 3] pinhole K."""
+        ...
+
+
+class FakeCameraEstimator:
+    """Deterministic CPU test double for `CameraEstimator`."""
+
+    def __init__(self, focal_px: float = 600.0) -> None:
+        self._focal_px = float(focal_px)
+        self.calls: list[tuple[tuple[int, ...], float]] = []
+
+    def estimate_K(self, frames: Any, fps: float) -> Any:
+        import numpy as np  # noqa: PLC0415
+
+        arr = np.asarray(frames)
+        self.calls.append((arr.shape, float(fps)))
+        n, h, w = arr.shape[:3]
+        K = np.zeros((n, 3, 3), dtype=np.float32)
+        K[:, 0, 0] = self._focal_px
+        K[:, 1, 1] = self._focal_px
+        K[:, 0, 2] = w / 2.0
+        K[:, 1, 2] = h / 2.0
+        K[:, 2, 2] = 1.0
+        return K
+
+
 class FakeHandModel:
     """Deterministic CPU test double. Construct with EXACTLY ONE of:
     - `script`: a callable `(frames, K, fps) -> HandPrediction` the test provides, called fresh

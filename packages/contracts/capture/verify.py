@@ -348,20 +348,102 @@ def main() -> None:
         | {p.name for p in ROOT.glob("*.ros2msg")}
         | {"foxglove-compressed-video.desc", cc.RAW_IMAGE_DESC}
     )
-    assert disk <= set(manifest["files"]) | set(manifest12["files"]), (
-        f"Unpinned contract files: {disk - set(manifest['files']) - set(manifest12['files'])}"
+    addition_files = {f"{n}.schema.json" for n in build_schemas.SCHEMAS_ADDITIONS}
+    assert disk <= set(manifest["files"]) | set(manifest12["files"]) | addition_files, (
+        f"Unpinned contract files: {disk - set(manifest['files']) - set(manifest12['files']) - addition_files}"
     )
     assert all(
         (ROOT / f"{n}.schema.json").read_bytes() == build_schemas.render(b)
-        for n, b in {**build_schemas.SCHEMAS, **build_schemas.SCHEMAS12}.items()
+        for n, b in {
+            **build_schemas.SCHEMAS,
+            **build_schemas.SCHEMAS12,
+            **build_schemas.SCHEMAS_ADDITIONS,
+        }.items()
     ), "schema files differ from build_schemas.py output"
     validators, portable = {}, {}
-    for name, file in {**cc.CUSTOM, **cc.CUSTOM12}.items():
+    for name, file in {
+        **cc.CUSTOM,
+        **cc.CUSTOM12,
+        **{
+            f"stateaction.capture.{n}": f"{n}.schema.json"
+            for n in build_schemas.SCHEMAS_ADDITIONS
+        },
+    }.items():
         schema = json.loads((ROOT / file).read_text())
         Draft202012Validator.check_schema(schema)
         validators[name] = Oracle(schema)
         portable[name] = strict_schema.Schema(schema)
     diff = Differential(validators, portable)
+    # Direct Calibration.v2 (Camera2) schema verification (SA-168)
+    _cal_v2_base = {
+        "recording_id": "0194f7b0-0000-7000-8000-000000000001",
+        "calibration_id": "cam2_0",
+        "stream_id": "rgb",
+        "model": "pinhole",
+        "calibration_tier": "camera2_intrinsic_calibration",
+        "saved_width": 1920,
+        "saved_height": 1080,
+        "K": [1200.0, 0.0, 960.0, 0.0, 1200.0, 540.0, 0.0, 0.0, 1.0],
+        "P": [1200.0, 0.0, 960.0, 0.0, 0.0, 1200.0, 540.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        "source": {
+            "width": 1920,
+            "height": 1080,
+            "intrinsics_source": "android.lens_intrinsic_calibration",
+            "value_type": "float32",
+            "K": [1200.0, 0.0, 960.0, 0.0, 1200.0, 540.0, 0.0, 0.0, 1.0],
+        },
+        "source_to_saved": {
+            "crop": {"left": 0, "top": 0, "width": 1920, "height": 1080},
+            "scaled_width": 1920,
+            "scaled_height": 1080,
+            "rotation_cw_degrees": 0,
+            "mirror_horizontal": False,
+            "operation_order": "crop,resize",
+            "pixel_center_convention": "camera2_active_array",
+            "matrix": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        },
+        "distortion": {
+            "state": "reported",
+            "model": "plumb_bob",
+            "coefficient_order": "camera2_k1_k2_k3_p1_p2",
+            "coefficients": [-0.08, 0.02, -0.003, 0.001, -0.0005],
+            "measured": False,
+        },
+        "first_source_frame_id": "0",
+        "first_native_timestamp_ns": "1000000000",
+        "native_clock_id": "android.elapsed_realtime",
+    }
+    assert diff("stateaction.capture.Calibration.v2", _cal_v2_base) == []
+    _cal_v2_fallback = {
+        **_cal_v2_base,
+        "calibration_tier": "camera2_focal_fallback",
+        "distortion": {
+            "state": "not_exposed_by_source",
+            "model": "none",
+            "measured": False,
+        },
+    }
+    assert diff("stateaction.capture.Calibration.v2", _cal_v2_fallback) == []
+    assert (
+        diff(
+            "stateaction.capture.Calibration.v2",
+            {**_cal_v2_base, "calibration_tier": "arcore_legacy"},
+        )
+        != []
+    )
+    assert (
+        diff(
+            "stateaction.capture.Calibration.v2",
+            {
+                **_cal_v2_base,
+                "source_to_saved": {
+                    **_cal_v2_base["source_to_saved"],
+                    "pixel_center_convention": "integer_centers_assumed_not_verified_against_arcore",
+                },
+            },
+        )
+        != []
+    )
     short = {n.split(".")[2]: n for n in cc.CUSTOM}
     # direct interpreter cases (declared by hand; also checked against jsonschema)
     schema_cases = json.loads((ROOT / "fixtures/schema_cases.json").read_text())

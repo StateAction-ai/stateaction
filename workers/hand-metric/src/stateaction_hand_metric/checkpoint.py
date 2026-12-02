@@ -144,3 +144,20 @@ def resolve_checkpoints(
         mano_source_path=mano_source,
         mano_target_path=mano_target,
     )
+
+
+def resolve_da3_checkpoint(da3_dir: Path, expected_sha256: str) -> Path:
+    """Offline, hash-verified gate for the optional Depth Anything 3 (DA3) Tier-3 camera
+    intrinsics estimator (SA-168). Fails closed before any DA3 import if the expected digest is
+    unpinned or if `model.safetensors` is missing or hash-mismatched."""
+    digest = expected_sha256.strip().lower()
+    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise CheckpointError("E_DA3_HASH_UNPINNED", expected_sha256)
+    weights_path = da3_dir / pins.DA3_WEIGHTS_FILENAME
+    _verify_file(
+        weights_path,
+        digest,
+        missing_code="E_DA3_MISSING",
+        mismatch_code="E_DA3_HASH_MISMATCH",
+    )
+    return weights_path

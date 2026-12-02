@@ -911,6 +911,118 @@ def _camera_metadata() -> dict:
     )
 
 
+def _calibration_v2() -> dict:
+    """Camera2-native calibration (SA-168): supports hardware intrinsics + radial/tangential
+    distortion and focal-length pinhole fallback without ARCore-only constants."""
+    crop = obj(
+        ["left", "top", "width", "height"],
+        {
+            "left": integer(0, 16383),
+            "top": integer(0, 16383),
+            "width": integer(1, 16384),
+            "height": integer(1, 16384),
+        },
+    )
+    reported_dist = obj(
+        ["state", "model", "coefficient_order", "coefficients", "measured"],
+        {
+            "state": {"const": "reported"},
+            "model": {"const": "plumb_bob"},
+            "coefficient_order": {
+                "enum": ["opencv_k1_k2_p1_p2_k3", "camera2_k1_k2_k3_p1_p2"]
+            },
+            "coefficients": numbers(5),
+            "measured": {"type": "boolean"},
+        },
+    )
+    absent_dist = obj(
+        ["state", "model", "measured"],
+        {
+            "state": {"const": "not_exposed_by_source"},
+            "model": {"const": "none"},
+            "measured": {"const": False},
+        },
+    )
+    return schema_v(
+        "Calibration",
+        obj(
+            [
+                "recording_id",
+                "calibration_id",
+                "stream_id",
+                "model",
+                "calibration_tier",
+                "saved_width",
+                "saved_height",
+                "K",
+                "P",
+                "source",
+                "source_to_saved",
+                "distortion",
+                "first_source_frame_id",
+                "first_native_timestamp_ns",
+                "native_clock_id",
+            ],
+            {
+                "recording_id": ref("uuid"),
+                "calibration_id": ref("label"),
+                "stream_id": {"const": "rgb"},
+                "model": {"const": "pinhole"},
+                "calibration_tier": {
+                    "enum": [
+                        "camera2_intrinsic_calibration",
+                        "camera2_focal_fallback",
+                    ]
+                },
+                "saved_width": integer(1, 16384),
+                "saved_height": integer(1, 16384),
+                "K": numbers(9),
+                "P": numbers(12),
+                "source": obj(
+                    ["width", "height", "intrinsics_source", "value_type", "K"],
+                    {
+                        "width": integer(1, 16384),
+                        "height": integer(1, 16384),
+                        "intrinsics_source": ref("label"),
+                        "value_type": {"enum": ["float32", "float64"]},
+                        "K": numbers(9),
+                    },
+                ),
+                "source_to_saved": obj(
+                    [
+                        "crop",
+                        "scaled_width",
+                        "scaled_height",
+                        "rotation_cw_degrees",
+                        "mirror_horizontal",
+                        "operation_order",
+                        "pixel_center_convention",
+                        "matrix",
+                    ],
+                    {
+                        "crop": crop,
+                        "scaled_width": integer(1, 16384),
+                        "scaled_height": integer(1, 16384),
+                        "rotation_cw_degrees": {"enum": [0, 90, 180, 270]},
+                        "mirror_horizontal": {"type": "boolean"},
+                        "operation_order": {"const": "crop,resize"},
+                        "pixel_center_convention": {
+                            "enum": ["camera2_active_array", "integer_centers"]
+                        },
+                        "matrix": numbers(9),
+                    },
+                ),
+                "distortion": {"anyOf": [reported_dist, absent_dist]},
+                "first_source_frame_id": ref("int64Decimal"),
+                "first_native_timestamp_ns": ref("int64Decimal"),
+                "native_clock_id": ref("clockDomain"),
+            },
+        ),
+        "v2",
+        "stateaction.capture.Calibration.v2",
+    )
+
+
 # schema key -> output file stem. The v1.1 keys keep their historical `<key>.schema.json` names.
 SCHEMAS12 = {
     "Profile.v2": _profile_v2(),
@@ -918,6 +1030,11 @@ SCHEMAS12 = {
     "Calibration": _calibration(),
     "DepthEvent": _depth_event(),
     "CameraMetadata": _camera_metadata(),
+}
+
+# Additive Camera2 schemas (SA-168) kept separate from frozen v1.1/v1.2 wire manifests.
+SCHEMAS_ADDITIONS = {
+    "Calibration.v2": _calibration_v2(),
 }
 
 
@@ -953,7 +1070,7 @@ def render(body: dict) -> bytes:
 def main() -> int:
     check = "--check" in sys.argv[1:]
     drift = []
-    for name, body in {**SCHEMAS, **SCHEMAS12}.items():
+    for name, body in {**SCHEMAS, **SCHEMAS12, **SCHEMAS_ADDITIONS}.items():
         path = CAP / f"{name}.schema.json"
         data = render(body)
         if check:

@@ -66,3 +66,17 @@ def manifest(*, v12: bool = False) -> dict[str, Any]:
     data = json.loads(path.read_text())
     files: dict[str, Any] = data["files"]
     return files
+
+
+@lru_cache(maxsize=1)
+def calibration_v2_schema() -> tuple[str, Any]:
+    """Load the additive Camera2 Calibration.v2 schema and its SHA-256 digest (SA-168)."""
+    import hashlib
+
+    path = contract_dir() / "Calibration.v2.schema.json"
+    if not path.is_file():
+        raise ContractUnavailable(f"Calibration.v2 schema not found at {path}")
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    validator = strict_schema().Schema(json.loads(raw))
+    return digest, validator
