@@ -262,6 +262,38 @@
         "engine": "mediapipe",
         "requires": ["weights_sha256"]
       }
+    },
+    {
+      "moduleId": "hand_pose_vidihand2",
+      "version": 1,
+      "stage": "hand_pose",
+      "description": "GPU metric hand pose inference via ViDiHand2 on H100 (SA-169), emitting hand_pose@2 swappable with hand_pose_cpu.",
+      "license": {
+        "id": "research-only-unlicensed",
+        "commercialUse": false
+      },
+      "gpu": {
+        "minimum": "H100",
+        "supported": ["H100"]
+      },
+      "localOnly": false,
+      "outputs": [
+        "clip_mp4",
+        "hand_arrays_npz",
+        "hand_observations_json",
+        "frame_map_json",
+        "thumbnail_jpeg",
+        "viewer_rrd",
+        "hand_presence_json",
+        "recording_mp4",
+        "diagnostic_blob"
+      ],
+      "provenance": {
+        "modelName": "vidihand2",
+        "modelRevision": "5117c7a34939cd6a2af0da12859237a38ede4276",
+        "engine": "vidihand2",
+        "requires": ["model_revision", "weights_sha256", "observed_gpu"]
+      }
     }
   ]
 }

@@ -24,7 +24,13 @@ from stateaction_contracts.recipe_graph import (
 
 from .artifact_types import sha256_file
 from .flora_adapter import canonical_bytes
-from .recipe_adapters import JSON_ARTIFACTS, hand_pose, plan_source, run_flora
+from .recipe_adapters import (
+    JSON_ARTIFACTS,
+    hand_pose,
+    hand_pose_vidihand2,
+    plan_source,
+    run_flora,
+)
 from .source_range import ClipBinding
 
 METADATA_LIMIT = 512 * 1024
@@ -146,33 +152,54 @@ def validate_binding(
         binding["moduleLockSha256"] == node["moduleLockSha256"], "binding_lock_mismatch"
     )
     if node["resources"]["gpu"] is not None:
-        pins = {
-            "volumeName",
-            "volumeVersion",
-            "modelRevision",
-            "functionId",
-            "definitionId",
-            "imageId",
-            "volumeManifestSha256",
-            "modelSha256",
-            "promptSha256",
-        }
-        require(
-            binding["mode"] in ("local_replay", "modal") and pins <= binding.keys(),
-            "replay_binding_invalid",
-        )
-        published = read_json(
-            repo / "packages/contracts/api/flora-checkpoints.v1.json", METADATA_LIMIT
-        )
-        model = "tempseg" if ref == "flora_tempseg_vllm_fp8@1" else "captioner"
-        checkpoint = published["checkpoints"][model]
-        require(
-            binding["volumeName"] == published["volumeName"]
-            and binding["volumeVersion"] == published["volumeVersion"]
-            and binding["volumeManifestSha256"] == checkpoint["manifestSha256"]
-            and binding["modelRevision"] == checkpoint["modelRevision"],
-            "replay_checkpoint_mismatch",
-        )
+        if ref == "hand_pose_vidihand2@1":
+            from .recipe_adapters import VIDIHAND2_VDM_SHA256, VIDIHAND2_WEIGHTS_REV
+
+            vidihand_pins = {
+                "volumeName",
+                "volumeVersion",
+                "modelRevision",
+                "functionId",
+                "definitionId",
+                "imageId",
+                "modelSha256",
+            }
+            require(
+                binding["mode"] in ("local_replay", "modal")
+                and vidihand_pins <= binding.keys()
+                and binding["modelSha256"] == VIDIHAND2_VDM_SHA256
+                and binding["modelRevision"] == VIDIHAND2_WEIGHTS_REV,
+                "replay_binding_invalid",
+            )
+        else:
+            pins = {
+                "volumeName",
+                "volumeVersion",
+                "modelRevision",
+                "functionId",
+                "definitionId",
+                "imageId",
+                "volumeManifestSha256",
+                "modelSha256",
+                "promptSha256",
+            }
+            require(
+                binding["mode"] in ("local_replay", "modal") and pins <= binding.keys(),
+                "replay_binding_invalid",
+            )
+            published = read_json(
+                repo / "packages/contracts/api/flora-checkpoints.v1.json",
+                METADATA_LIMIT,
+            )
+            model = "tempseg" if ref == "flora_tempseg_vllm_fp8@1" else "captioner"
+            checkpoint = published["checkpoints"][model]
+            require(
+                binding["volumeName"] == published["volumeName"]
+                and binding["volumeVersion"] == published["volumeVersion"]
+                and binding["volumeManifestSha256"] == checkpoint["manifestSha256"]
+                and binding["modelRevision"] == checkpoint["modelRevision"],
+                "replay_checkpoint_mismatch",
+            )
     else:
         require(binding["mode"] in ("local_cpu", "modal"), "cpu_binding_invalid")
     if binding["mode"] == "modal":
@@ -263,6 +290,10 @@ def execute(
                 files = {"video": video}
         elif ref == "hand_pose_cpu@1":
             files, counts, hand_metadata = hand_pose(request, source, clip, scratch)
+        elif ref == "hand_pose_vidihand2@1":
+            files, counts, hand_metadata = hand_pose_vidihand2(
+                request, source, clip, scratch
+            )
         else:
             segment_files = {}
             if "segments" in inputs:

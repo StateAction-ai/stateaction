@@ -21,6 +21,11 @@ MODULES = {
         {"video": "review_video@1"},
     ),
     "hand_pose_cpu@1": ("clip", {"video": "video_range@1"}, {"poses": "hand_pose@2"}),
+    "hand_pose_vidihand2@1": (
+        "clip",
+        {"video": "video_range@1"},
+        {"poses": "hand_pose@2"},
+    ),
     "flora_tempseg_vllm_fp8@1": (
         "clip",
         {"video": "video_range@1"},

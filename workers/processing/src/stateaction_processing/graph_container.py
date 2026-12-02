@@ -17,7 +17,16 @@ CALL_ID = re.compile(r"fc-[A-Za-z0-9]{1,77}")
 FUNCTION_ID = re.compile(r"fu-[A-Za-z0-9]{1,77}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 CPU_MODULES = {"clip_filter_passthrough@1", "recording_mp4_remux@1", "hand_pose_cpu@1"}
-GPU_MODULES = {"flora_tempseg_vllm_fp8@1", "flora_captioner_vllm_fp8@1"}
+GPU_MODULES = {
+    "flora_tempseg_vllm_fp8@1",
+    "flora_captioner_vllm_fp8@1",
+    "hand_pose_vidihand2@1",
+}
+GPU_BY_MODULE = {
+    "flora_tempseg_vllm_fp8@1": "RTX-PRO-6000",
+    "flora_captioner_vllm_fp8@1": "RTX-PRO-6000",
+    "hand_pose_vidihand2@1": "H100",
+}
 REAP_SECONDS = 15
 
 
@@ -95,7 +104,7 @@ def container_facts(bootstrap, module, env):
         and not Path("/dev/nvidiactl").exists()
     ):
         return None
-    if module in GPU_MODULES and bootstrap["gpu"] == "RTX-PRO-6000":
+    if module in GPU_MODULES and bootstrap["gpu"] == GPU_BY_MODULE[module]:
         from flora_ext.stage_glue import gpu_matches, observed_gpu_name
         from flora_ext.stage_runtime import gpu_name
 
@@ -167,8 +176,14 @@ def run_graph_bootstrap(raw, call_id, *, module, budget_seconds, env=os.environ)
                 "TMPDIR",
                 "PYTHONPATH",
                 "STATEACTION_HAND_MODEL",
+                "STATEACTION_HAND_METRIC_PYTHON",
+                "STATEACTION_VIDIHAND2_ROOT",
+                "STATEACTION_MANO_PATH",
+                "STATEACTION_DA3_DIR",
+                "STATEACTION_DA3_SHA256",
                 "STATEACTION_CAPTURE_CONTRACT_DIR",
                 "STATEACTION_FLORA_CHECKPOINTS",
+                "HF_HUB_OFFLINE",
                 "HF_HOME",
                 "FLORA_MODEL_CACHE",
                 "TOKENIZERS_PARALLELISM",

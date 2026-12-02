@@ -906,6 +906,7 @@ test("the module manifest lists every MVP module with its licence, GPU and prove
     "flora_captioner_hf",
     "hand_pose_cpu_v1",
     "hand_pose_cpu",
+    "hand_pose_vidihand2",
   ]);
   for (const m of manifest.modules) {
     const local = /^(stub|replay)_/.test(m.moduleId);
