@@ -330,6 +330,7 @@ def export_artifacts(
         manifest = build_manifest(
             context, report, sha, nbytes, clips_meta, outputs, receipts, miss, stats, frames_inferred,
             total_ms, digest.hexdigest(), config_hash, limits,
+            hand_producer=seal.hand_producer if seal is not None else None,
         )  # fmt: skip
         if seal is not None:
             manifest = to_recipe_result(
@@ -483,6 +484,8 @@ def build_manifest(
     obs_digest: str,
     config_hash: str,
     limits: ExportLimits,
+    *,
+    hand_producer: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     by_path = {o.relative_path: o for o in outputs}
     file_ids = {p: receipts[p].file_id for p in by_path}  # store-selected immutable ids
@@ -577,6 +580,32 @@ def build_manifest(
                 ),
             )
         )
+    if hand_producer is not None:
+        model_name = str(hand_producer.get("model_name") or "unknown")[:64]
+        weights_sha = hand_producer.get("weights_sha256")
+        model_provenance = {
+            "name": model_name,
+            "asset_sha256": str(weights_sha) if isinstance(weights_sha, str) else "",
+            "license": (
+                "research-only-unlicensed"
+                if model_name == "vidihand2"
+                else "unspecified"
+            ),
+        }
+        hand_limitation = (
+            f"3D hand points are camera-frame estimates from {model_name}; "
+            "metric accuracy is not validated."
+        )
+    else:
+        model_provenance = {
+            "name": "mediapipe_hand_landmarker",
+            "asset_sha256": hand_model.PINS["sha256"],
+            "license": "Apache-2.0",
+        }
+        hand_limitation = (
+            "3D hand points are MediaPipe model-relative estimates; "
+            "metric accuracy is not validated."
+        )
     doc: dict[str, Any] = {
         "schema": "stateaction.processing_result.v1",
         "job_id": ctx.job_id,
@@ -588,11 +617,7 @@ def build_manifest(
             "image_spec_sha256": ctx.image_spec_sha256,
             "config_sha256": config_hash,
             "profile_revision": ctx.profile_revision,
-            "model": {
-                "name": "mediapipe_hand_landmarker",
-                "asset_sha256": hand_model.PINS["sha256"],
-                "license": "Apache-2.0",
-            },
+            "model": model_provenance,
             "rerun_sdk_version": "0.41.0",
         },
         "verified_sources": [
@@ -616,7 +641,7 @@ def build_manifest(
         "checks": checks,
         "metric_accuracy_validated": False,
         "limitations": [
-            "3D hand points are MediaPipe model-relative estimates; metric accuracy is not validated.",
+            hand_limitation,
             (
                 "Frame-map transforms describe this export (identity). Native calibration evidence stays in the source MCAP."
                 if v12

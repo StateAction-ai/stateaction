@@ -7,7 +7,7 @@ import {
 import { TransportError } from "../transport/errors.js";
 import type { AcceptanceDeps } from "./service.js";
 
-export const GRAPH_MANIFEST_CONTRACT = "artifacts.processing-result.v7";
+export const GRAPH_MANIFEST_CONTRACT = "artifacts.processing-result.v8";
 
 type ProvedFile = {
   node_id: string;
@@ -111,7 +111,7 @@ export async function composeGraphManifest(
   const facts = await graphPublicationFacts(deps.pool, jobId);
   const { run, nodes, outputs, files, nodeFacts } = facts;
   const common = {
-    schema: "stateaction.processing_result.v7",
+    schema: "stateaction.processing_result.v8",
     job_id: jobId,
     recording_id: run.recording_id,
     source_manifest_sha256: run.source_manifest_sha256,

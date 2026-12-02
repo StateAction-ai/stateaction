@@ -182,6 +182,18 @@ def render_sa154():
                 "schema_violation",
             ),
         ],
+        "artifacts.processing-result.v8": [
+            ok(
+                "settled recording graph and its verified plan",
+                {**result, "schema": "stateaction.processing_result.v8"},
+            ),
+            mut(
+                "publication names the receipt digest explicitly",
+                {**result, "schema": "stateaction.processing_result.v8"},
+                [("/nodes/0/receipt_sha256", DELETE)],
+                "schema_violation",
+            ),
+        ],
         "jobs.graph-claim.v1": [
             ok("worker claims exactly one node and call", claim),
             mut(

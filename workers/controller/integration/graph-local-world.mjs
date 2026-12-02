@@ -489,6 +489,7 @@ async function exerciseGraph() {
           : {}),
         CONTROLLER_POLL_MS: "50",
       },
+      detached: true,
       stdio: "ignore",
     },
   );
@@ -1099,14 +1100,18 @@ try {
   } finally {
     try {
       if (runner && runner.exitCode === null && runner.signalCode === null) {
-        runner.kill("SIGTERM");
+        try {
+          process.kill(-runner.pid, "SIGTERM");
+        } catch {}
         if (
           !(await Promise.race([
             runnerClosed.then(() => true),
             wait(2000, false),
           ]))
         ) {
-          runner.kill("SIGKILL");
+          try {
+            process.kill(-runner.pid, "SIGKILL");
+          } catch {}
           await runnerClosed;
         }
       }

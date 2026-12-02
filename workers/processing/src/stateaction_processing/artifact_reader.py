@@ -574,6 +574,8 @@ def open_result(
         manifest_contract = "artifacts.processing-result.v6"
     elif schema == "stateaction.processing_result.v7":
         manifest_contract = "artifacts.processing-result.v7"
+    elif schema == "stateaction.processing_result.v8":
+        manifest_contract = "artifacts.processing-result.v8"
     else:
         raise ArtifactError("E_CONTRACT_VIOLATION", "processing-result schema")
     validated = _contract_check(manifest_contract, data, required=require_contracts)
@@ -640,7 +642,11 @@ def open_result(
         )
     for meta in manifest["clips"]:
         producer = producers.get(meta["clip_id"])
-        if schema == "stateaction.processing_result.v7" and "original_clip_id" in meta:
+        if (
+            schema
+            in ("stateaction.processing_result.v7", "stateaction.processing_result.v8")
+            and "original_clip_id" in meta
+        ):
             owners = [
                 node["source_job_id"]
                 for node in manifest["nodes"]

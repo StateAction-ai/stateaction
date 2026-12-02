@@ -49,6 +49,25 @@ class ModalHandPoseSettingsTests(unittest.TestCase):
         self.assertIn('"HF_HUB_OFFLINE": "1"', src)
         self.assertIn("models.read_only()", src)
         self.assertIn("run_graph_bootstrap", src)
+        self.assertIn('"numpy==2.5.4"', src)
+        self.assertIn('"av==19.0.2"', src)
+        self.assertIn("'setuptools<81' wheel pip", src)
+
+    def test_package_main_entrypoint_invokes_cli_help(self) -> None:
+        import os
+        import subprocess
+        import sys
+
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+        proc = subprocess.run(
+            [sys.executable, "-m", "stateaction_hand_metric", "--help"],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("usage:", proc.stdout.lower())
 
 
 if __name__ == "__main__":

@@ -67,10 +67,10 @@ image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git", "ca-certificates", "libglib2.0-0", "libgl1", "curl")
     .pip_install(
-        "av==16.0.1",
+        "av==19.0.2",
         "Pillow==12.3.0",
         "jsonschema==4.26.0",
-        "numpy==1.26.4",
+        "numpy==2.5.4",
         "rerun-sdk==0.41.0",
         "psutil==7.2.2",
     )
@@ -83,7 +83,7 @@ image = (
             "torch==2.7.0+cu128 numpy==1.26.4 opencv-python-headless==4.10.0.84 "
             "scipy==1.12.0 smplx==0.1.28 safetensors==0.8.0 'PyYAML>=6,<7' "
             "Pillow==10.2.0 imageio-ffmpeg==0.6.0 'huggingface-hub[cli]==0.36.2' "
-            "'tqdm>=4.66,<5' einops==0.8.2"
+            "'tqdm>=4.66,<5' einops==0.8.2 'setuptools<81' wheel pip"
         ),
         (
             f"/root/.local/bin/uv pip install --python {HAND_METRIC_VENV}/bin/python "

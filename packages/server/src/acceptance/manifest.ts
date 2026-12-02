@@ -200,7 +200,8 @@ export function checkManifest(
   const clipManifest =
     manifest.schema === "stateaction.processing_result.v5" ||
     manifest.schema === "stateaction.processing_result.v6" ||
-    manifest.schema === "stateaction.processing_result.v7";
+    manifest.schema === "stateaction.processing_result.v7" ||
+    manifest.schema === "stateaction.processing_result.v8";
   if (clipTask !== clipManifest) {
     return bad("manifest_clip_mismatch");
   }

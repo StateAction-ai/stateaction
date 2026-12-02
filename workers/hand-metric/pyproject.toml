@@ -80,6 +80,7 @@ files = [
   "src/stateaction_hand_metric/checkpoint.py",
   "src/stateaction_hand_metric/vidihand2_adapter.py",
   "src/stateaction_hand_metric/cli.py",
+  "src/stateaction_hand_metric/__main__.py",
 ]
 strict = true
 follow_imports = "skip"

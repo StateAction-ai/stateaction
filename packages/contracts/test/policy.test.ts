@@ -7,7 +7,8 @@ import { requestSha256 } from "../src/canonical.js";
 const api = new URL("../api/", import.meta.url);
 const text = (path: string) => readFileSync(new URL(path, api), "utf8");
 // Prior catalog revisions stay published and immutable.
-const catalog = JSON.parse(text("catalog.v24.json"));
+const catalog = JSON.parse(text("catalog.v25.json"));
+const catalogV24 = JSON.parse(text("catalog.v24.json"));
 const catalogV23 = JSON.parse(text("catalog.v23.json"));
 const catalogV22 = JSON.parse(text("catalog.v22.json"));
 const catalogV21 = JSON.parse(text("catalog.v21.json"));
@@ -1199,7 +1200,7 @@ test("catalog v23 adds the SA-150 contracts while pinning published bytes", () =
 
 test("catalog v24 pins graph execution and result contracts", () => {
   assertExactSuperset(
-    catalog,
+    catalogV24,
     catalogV23,
     ["v23", "v24"],
     [
@@ -1215,4 +1216,14 @@ test("catalog v24 pins graph execution and result contracts", () => {
     ],
   );
   assert.equal(lock.files["catalog.v24.json"], sha256("catalog.v24.json"));
+});
+
+test("catalog v25 adds processing-result.v8 for swappable hand-pose model provenance", () => {
+  assertExactSuperset(
+    catalog,
+    catalogV24,
+    ["v24", "v25"],
+    ["artifacts.processing-result.v8"],
+  );
+  assert.equal(lock.files["catalog.v25.json"], sha256("catalog.v25.json"));
 });
