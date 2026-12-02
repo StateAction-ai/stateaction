@@ -69,6 +69,11 @@ def _result_arrays(result: Any) -> dict[str, Any]:
             if result.wrist_rotation is not None
             else {}
         ),
+        **(
+            {"verts3d": result.verts3d, "faces": result.faces}
+            if result.verts3d is not None and result.faces is not None
+            else {}
+        ),
     }
 
 

@@ -16,7 +16,11 @@ export type ClipHandFrames = {
     ptsUs: number;
     sourceFrameId: string;
     timestampNs: string;
-    hands: { side: "left" | "right"; points: ([number, number] | null)[] }[];
+    hands: {
+      side: "left" | "right";
+      points: ([number, number] | null)[];
+      points3d?: ([number, number, number] | null)[];
+    }[];
   }[];
 };
 
@@ -80,6 +84,13 @@ export function handFramesFromArtifacts(
         points: h.image_landmarks_px.map((point, joint) =>
           h.image_mask[joint] ? point : null,
         ),
+        ...(h.points_3d
+          ? {
+              points3d: h.points_3d.joints.map((point, joint) =>
+                h.points_3d.mask[joint] ? point : null,
+              ),
+            }
+          : {}),
       })),
     };
   });

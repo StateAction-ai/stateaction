@@ -14,33 +14,20 @@ import {
   handsAtFrame,
   type ClipPtsRange,
 } from "../../lib/review/hand-frames";
+import {
+  renderShadedHandOverlay,
+  type HandRenderMode,
+  type RenderableHand,
+} from "../../lib/review/hand-mesh-render";
 import type { ReviewModel } from "../../lib/review/types";
 
-const EDGES = [
-  [0, 1],
-  [1, 2],
-  [2, 3],
-  [3, 4],
-  [0, 5],
-  [5, 6],
-  [6, 7],
-  [7, 8],
-  [5, 9],
-  [9, 10],
-  [10, 11],
-  [11, 12],
-  [9, 13],
-  [13, 14],
-  [14, 15],
-  [15, 16],
-  [13, 17],
-  [0, 17],
-  [17, 18],
-  [18, 19],
-  [19, 20],
-] as const;
 const LABEL = "Hand pose";
 const CACHE_SIZE = 4;
+
+export type FrameHandsSnapshot = {
+  failed: boolean;
+  hands: RenderableHand[];
+};
 
 export function HandOverlay({
   videoRef,
@@ -48,14 +35,20 @@ export function HandOverlay({
   path,
   mediaOffsetS,
   enabled,
+  active = enabled,
+  renderMode = "shaded",
   initialFrameAtZero = false,
+  onFrameHands,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   model: ReviewModel;
   path: string;
   mediaOffsetS: number;
   enabled: boolean;
+  active?: boolean;
+  renderMode?: HandRenderMode;
   initialFrameAtZero?: boolean;
+  onFrameHands?: (snapshot: FrameHandsSnapshot | null) => void;
 }) {
   const [pts, setPts] = useState<number | null>(null);
   const [chunks, setChunks] = useState(new Map<number, ClipHandFrames>());
@@ -103,7 +96,7 @@ export function HandOverlay({
   }, [videoRef, mediaOffsetS, initialFrameAtZero]);
 
   const clip =
-    enabled && pts !== null ? clipForFrame(model.clips, ranges, pts) : null;
+    active && pts !== null ? clipForFrame(model.clips, ranges, pts) : null;
   const cached = clip === null ? undefined : chunks.get(clip);
   const clipId = clip === null ? undefined : model.clips[clip]?.clipId;
   useEffect(() => {
@@ -139,8 +132,8 @@ export function HandOverlay({
   }, [cached, clip, clipId, failure, path]);
 
   useEffect(() => {
-    if (!enabled) setFailure(null);
-  }, [enabled]);
+    if (!active) setFailure(null);
+  }, [active]);
 
   const frame = cached && pts !== null ? frameAtPts(cached, pts) : null;
   const aligned =
@@ -171,41 +164,25 @@ export function HandOverlay({
                       .join(" · ")
                   : "No hand detected";
 
+  useEffect(() => {
+    onFrameHands?.(result);
+  }, [onFrameHands, result]);
+
   useLayoutEffect(() => {
     const context = canvas?.getContext("2d");
     if (!context || !canvas) return;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    if (!result) return;
-    for (const { side, points } of result.hands) {
-      const color = side === "left" ? "#55b6ff" : "#ff7ab9";
-      const unit = Math.max(canvas.width, canvas.height) / 480;
-      context.lineCap = "round";
-      context.beginPath();
-      for (const [a, b] of EDGES) {
-        const start = points[a];
-        const end = points[b];
-        if (!start || !end) continue;
-        context.moveTo(...start);
-        context.lineTo(...end);
-      }
-      context.strokeStyle = "#111827";
-      context.lineWidth = 4 * unit;
-      context.stroke();
-      context.strokeStyle = color;
-      context.lineWidth = 2 * unit;
-      context.stroke();
-      for (const point of points) {
-        if (!point) continue;
-        context.beginPath();
-        context.arc(point[0], point[1], 3 * unit, 0, 2 * Math.PI);
-        context.fillStyle = color;
-        context.fill();
-        context.strokeStyle = "#111827";
-        context.lineWidth = unit;
-        context.stroke();
-      }
+    if (!enabled || !result) {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      return;
     }
-  }, [canvas, result]);
+    renderShadedHandOverlay(
+      context,
+      canvas.width,
+      canvas.height,
+      result.hands,
+      renderMode,
+    );
+  }, [canvas, enabled, renderMode, result]);
 
   if (!enabled) return null;
   return (

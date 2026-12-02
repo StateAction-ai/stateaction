@@ -34,11 +34,157 @@ HAND_EDGES = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5
 # Entities are detector SLOTS (detection order), never handedness: two hands may carry the same label.
 SLOTS = ("hand0", "hand1")
 SLOT_COLORS = {"hand0": [80, 200, 255], "hand1": [255, 160, 40]}
+# ViDiHand2 paper palette: cool periwinkle-blue left hand, warm coral-peach right hand.
+MESH_SLOT_COLORS = {"hand0": [107, 168, 245], "hand1": [240, 144, 114]}
 HANDEDNESS_NOTE = (
     "model handedness label under a mirrored-input assumption; capture mirror unknown"
 )
-ALLOWED_ENTITIES = ("rgb", "model_relative_3d", "notes")
+ALLOWED_ENTITIES = ("rgb", "model_relative_3d", "camera_3d", "notes")
 APPLICATION_ID = "stateaction-clip-review"
+
+
+def compute_vertex_normals(verts: Any, faces: Any) -> Any:
+    """Area-weighted smooth per-vertex outward normals for a triangle mesh `[V, 3]`."""
+    v = np.asarray(verts, dtype=np.float32)
+    f = np.asarray(faces, dtype=np.int32)
+    v0 = v[f[:, 0]]
+    v1 = v[f[:, 1]]
+    v2 = v[f[:, 2]]
+    fn = np.cross(v1 - v0, v2 - v0)  # [F, 3], magnitude = 2 * area
+    vn = np.zeros_like(v, dtype=np.float32)
+    np.add.at(vn, f[:, 0], fn)
+    np.add.at(vn, f[:, 1], fn)
+    np.add.at(vn, f[:, 2], fn)
+    norms = np.linalg.norm(vn, axis=-1, keepdims=True)
+    return np.where(norms > 1e-8, vn / np.where(norms > 1e-8, norms, 1.0), 0.0).astype(
+        np.float32
+    )
+
+
+def render_mesh_overlay_rgb(
+    rgb: Any,
+    meshes: list[tuple[Any, Any, list[int]]],
+    K: Any,
+    *,
+    alpha: float = 0.82,
+) -> Any:
+    """Alpha-blend Blinn-Phong shaded camera-frame 3D hand meshes over an RGB uint8 frame.
+
+    Uses painter's-algorithm depth sorting + back-face culling over `PIL.ImageDraw` so it runs
+    identically on CPU and GPU workers with zero OpenGL/EGL dependencies.
+    """
+    if not meshes:
+        return rgb
+    from PIL import Image, ImageDraw
+
+    h, w = int(rgb.shape[0]), int(rgb.shape[1])
+    k = np.asarray(K, dtype=np.float64)
+    fx, fy, cx, cy = float(k[0, 0]), float(k[1, 1]), float(k[0, 2]), float(k[1, 2])
+    key_light = np.array([-0.35, -0.55, -0.76], dtype=np.float64)
+    key_light /= np.linalg.norm(key_light)
+    rim_light = np.array([0.45, -0.25, 0.86], dtype=np.float64)
+    rim_light /= np.linalg.norm(rim_light)
+    view_dir = np.array([0.0, 0.0, -1.0], dtype=np.float64)
+    half_vec = key_light + view_dir
+    half_vec /= np.linalg.norm(half_vec)
+    alpha_u8 = int(np.clip(round(alpha * 255.0), 0, 255))
+
+    tris: list[tuple[float, tuple[float, ...], tuple[int, int, int, int]]] = []
+    for verts, faces, base_rgb in meshes:
+        v = np.asarray(verts, dtype=np.float64)
+        f = np.asarray(faces, dtype=np.int32)
+        if v.ndim != 2 or v.shape[1] != 3 or f.ndim != 2 or f.shape[1] != 3:
+            continue
+        v0 = v[f[:, 0]]
+        v1 = v[f[:, 1]]
+        v2 = v[f[:, 2]]
+        z_ok = (v0[:, 2] > 1e-4) & (v1[:, 2] > 1e-4) & (v2[:, 2] > 1e-4)
+        fin = (
+            np.isfinite(v0).all(axis=1)
+            & np.isfinite(v1).all(axis=1)
+            & np.isfinite(v2).all(axis=1)
+        )
+        keep = z_ok & fin
+        if not keep.any():
+            continue
+        v0, v1, v2 = v0[keep], v1[keep], v2[keep]
+        fn = np.cross(v1 - v0, v2 - v0)
+        fn_len = np.linalg.norm(fn, axis=1, keepdims=True)
+        valid_n = fn_len[:, 0] > 1e-10
+        if not valid_n.any():
+            continue
+        v0, v1, v2, fn, fn_len = (
+            v0[valid_n],
+            v1[valid_n],
+            v2[valid_n],
+            fn[valid_n],
+            fn_len[valid_n],
+        )
+        n_unit = fn / fn_len
+        # Back-face cull in RDF camera space (camera at origin looking along +Z):
+        # front-facing triangles have n . (-centroid) > 0, i.e. n . centroid < 0.
+        centroid = (v0 + v1 + v2) / 3.0
+        front = np.einsum("ij,ij->i", n_unit, centroid) < 0.0
+        if not front.any():
+            continue
+        v0, v1, v2, n_unit, centroid = (
+            v0[front],
+            v1[front],
+            v2[front],
+            n_unit[front],
+            centroid[front],
+        )
+        # Project to pixel coordinates
+        u0 = fx * (v0[:, 0] / v0[:, 2]) + cx
+        y0 = fy * (v0[:, 1] / v0[:, 2]) + cy
+        u1 = fx * (v1[:, 0] / v1[:, 2]) + cx
+        y1 = fy * (v1[:, 1] / v1[:, 2]) + cy
+        u2 = fx * (v2[:, 0] / v2[:, 2]) + cx
+        y2 = fy * (v2[:, 1] / v2[:, 2]) + cy
+
+        # Blinn-Phong shading
+        diff = np.clip(n_unit @ key_light, 0.0, 1.0)
+        rim = np.clip(n_unit @ rim_light, 0.0, 1.0) * 0.22
+        spec = (np.clip(n_unit @ half_vec, 0.0, 1.0) ** 24.0) * 0.28
+        shade = 0.26 + 0.68 * diff + rim
+        base: Any = np.asarray(base_rgb, dtype=np.float64)
+        rgb_lit = np.clip(
+            shade[:, None] * base[None, :] + spec[:, None] * 255.0, 0.0, 255.0
+        ).astype(np.uint8)
+        depths = centroid[:, 2]
+        for idx in range(len(depths)):
+            if (
+                max(u0[idx], u1[idx], u2[idx]) < 0
+                or min(u0[idx], u1[idx], u2[idx]) > w
+                or max(y0[idx], y1[idx], y2[idx]) < 0
+                or min(y0[idx], y1[idx], y2[idx]) > h
+            ):
+                continue
+            r, g, b = int(rgb_lit[idx, 0]), int(rgb_lit[idx, 1]), int(rgb_lit[idx, 2])
+            tris.append(
+                (
+                    float(depths[idx]),
+                    (
+                        float(u0[idx]),
+                        float(y0[idx]),
+                        float(u1[idx]),
+                        float(y1[idx]),
+                        float(u2[idx]),
+                        float(y2[idx]),
+                    ),
+                    (r, g, b, alpha_u8),
+                )
+            )
+    if not tris:
+        return rgb
+    tris.sort(key=lambda item: item[0], reverse=True)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay, "RGBA")
+    for _, poly, rgba in tris:
+        draw.polygon(poly, fill=rgba)
+    base_img = Image.fromarray(np.ascontiguousarray(rgb), mode="RGB").convert("RGBA")
+    blended = Image.alpha_composite(base_img, overlay).convert("RGB")
+    return np.asarray(blended, dtype=np.uint8)
 
 
 def proxy_shape(width: int, height: int, limits: ExportLimits) -> tuple[int, int, bool]:
@@ -118,6 +264,8 @@ class ProxyEncoder:
 
 
 class RrdWriter:
+    _mesh_blueprint_sent: bool = False
+
     def __init__(
         self,
         path: Path,
@@ -130,7 +278,9 @@ class RrdWriter:
         import rerun.blueprint as rrb
 
         self._rr = rr
+        self._rrb = rrb
         self.path, self.limits = path, limits
+        self._mesh_blueprint_sent = False
         w, h = raster
         self.pw, self.ph, _ = proxy_shape(w, h, limits)
         self.sx, self.sy = self.pw / w, self.ph / h
@@ -207,12 +357,75 @@ class RrdWriter:
     ) -> None:
         rr, rec = self._rr, self.rec
         self._source_frames[clip_pts] = source_frame_id
-        self._write_samples(self.encoder.encode(rgb, clip_pts))
+        has_mesh = (
+            getattr(obs, "mesh_vertices_m", None) is not None
+            and getattr(obs, "mesh_faces", None) is not None
+            and getattr(obs, "camera_K", None) is not None
+        )
+        mesh_overlays: list[tuple[Any, Any, list[int]]] = []
+        if has_mesh:
+            if not self._mesh_blueprint_sent:
+                self._mesh_blueprint_sent = True
+                rrb = self._rrb
+                rec.log("camera_3d", rr.ViewCoordinates.RDF, static=True)
+                rec.log(
+                    "notes/camera_3d",
+                    rr.TextDocument(
+                        "Camera-frame 3D MANO hand mesh from ViDiHand2 (metres, RDF camera frame). "
+                        "Metric accuracy is not validated until certified."
+                    ),
+                    static=True,
+                )
+                self._send_blueprint(
+                    rrb.Horizontal(
+                        rrb.Spatial2DView(
+                            origin="rgb", name="RGB + 3D hand mesh overlay"
+                        ),
+                        rrb.Vertical(
+                            rrb.Spatial3DView(
+                                origin="camera_3d",
+                                name="3D hand mesh render (camera frame)",
+                            ),
+                            rrb.TextDocumentView(origin="notes", name="Notes"),
+                            row_shares=[4, 1],
+                        ),
+                        column_shares=[3, 2],
+                    )
+                )
+            for j, slot in enumerate(SLOTS[: obs.hand_present.shape[0]]):
+                if not obs.hand_present[j]:
+                    continue
+                v_j = obs.mesh_vertices_m[j]
+                if np.isfinite(v_j).all():
+                    mesh_overlays.append(
+                        (v_j, obs.mesh_faces[j], MESH_SLOT_COLORS[slot])
+                    )
+
+        rgb_for_proxy = (
+            render_mesh_overlay_rgb(rgb, mesh_overlays, obs.camera_K)
+            if mesh_overlays
+            else rgb
+        )
+        self._write_samples(self.encoder.encode(rgb_for_proxy, clip_pts))
         self._set_frame_time(clip_pts, source_frame_id)
         # Clear both slots every frame so a missing hand never persists.
         for slot in SLOTS:
             rec.log(f"rgb/hands/{slot}", rr.Clear(recursive=True))
             rec.log(f"model_relative_3d/{slot}", rr.Clear(recursive=True))
+            if has_mesh:
+                rec.log(f"camera_3d/hands/{slot}", rr.Clear(recursive=True))
+        if has_mesh:
+            k_proxy = np.asarray(obs.camera_K, dtype=np.float32).copy()
+            k_proxy[0, :] *= self.sx
+            k_proxy[1, :] *= self.sy
+            rec.log(
+                "camera_3d/camera",
+                rr.Pinhole(
+                    image_from_camera=k_proxy,
+                    resolution=[self.pw, self.ph],
+                    image_plane_distance=0.15,
+                ),
+            )
         labels = []
         for j, slot in enumerate(SLOTS[: obs.hand_present.shape[0]]):
             if not obs.hand_present[j]:
@@ -221,6 +434,21 @@ class RrdWriter:
                 f"{slot}: {obs.handedness_label[j]} (score {float(obs.handedness_score[j]):.2f}); "
                 + HANDEDNESS_NOTE
             )
+            if has_mesh:
+                v_j = obs.mesh_vertices_m[j]
+                if np.isfinite(v_j).all():
+                    f_j = obs.mesh_faces[j]
+                    normals = compute_vertex_normals(v_j, f_j)
+                    mc = MESH_SLOT_COLORS[slot]
+                    rec.log(
+                        f"camera_3d/hands/{slot}/mesh",
+                        rr.Mesh3D(
+                            vertex_positions=v_j,
+                            triangle_indices=f_j,
+                            vertex_normals=normals,
+                            albedo_factor=[mc[0], mc[1], mc[2], 255],
+                        ),
+                    )
             if not obs.landmark_mask[j].any():
                 continue
             color = SLOT_COLORS[slot]
@@ -230,23 +458,26 @@ class RrdWriter:
             )
             local = obs.model_relative_landmarks_m[j]
             edges = [(a, b) for a, b in HAND_EDGES if ok[a] and ok[b]]
-            rec.log(
-                f"rgb/hands/{slot}/joints",
-                rr.Points2D(px[ok], radii=max(2.0, self.pw / 320), colors=color),
-            )
-            rec.log(
-                f"model_relative_3d/{slot}/joints",
-                rr.Points3D(local[ok], radii=0.004, colors=color),
-            )
-            if edges:
+            if not has_mesh:
                 rec.log(
-                    f"rgb/hands/{slot}/bones",
-                    rr.LineStrips2D([px[[a, b]] for a, b in edges], colors=color),
+                    f"rgb/hands/{slot}/joints",
+                    rr.Points2D(px[ok], radii=max(2.0, self.pw / 320), colors=color),
                 )
                 rec.log(
-                    f"model_relative_3d/{slot}/bones",
-                    rr.LineStrips3D([local[[a, b]] for a, b in edges], colors=color),
+                    f"model_relative_3d/{slot}/joints",
+                    rr.Points3D(local[ok], radii=0.004, colors=color),
                 )
+                if edges:
+                    rec.log(
+                        f"rgb/hands/{slot}/bones",
+                        rr.LineStrips2D([px[[a, b]] for a, b in edges], colors=color),
+                    )
+                    rec.log(
+                        f"model_relative_3d/{slot}/bones",
+                        rr.LineStrips3D(
+                            [local[[a, b]] for a, b in edges], colors=color
+                        ),
+                    )
         if labels:
             rec.log("notes/handedness", rr.TextLog(" | ".join(labels)))
 

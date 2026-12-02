@@ -7,7 +7,7 @@ Read the linked doc before working in its area.
 ## Current scope ([full text](docs/delivery-scope.md))
 
 - A recording of up to about two hours yields action segments, a caption per segment and hand pose, reviewed in the web UI (Rerun for hand pose).
-- Keep it simple. Camera-frame metric hand pose (unvalidated until certified) is allowed behind a replaceable interface alongside MediaPipe; depth/mesh and iOS stay deferred.
+- Keep it simple. Camera-frame metric hand pose (unvalidated until certified) and optional MANO hand mesh visualization for review are allowed behind a replaceable interface alongside MediaPipe; depth processing and iOS stay deferred.
 - Segmentation and captioning start with NVIDIA FLORA (non-commercial licence, proof only). Keep it behind a replaceable interface.
 - Record model name, revision, weights hash, prompt, decoding parameters and GPU type with every segment and caption.
 - The clip is the pipeline and review unit ([design](docs/components/clip-pipeline.md)). Clips are cut only inside detected non-action spans, never inside an action; a short or all-action recording is one clip. Keep the raw source whole, keep source frame IDs and timestamps in every clip output, and record every excluded span with reason, signals, thresholds and filter version. A failed filter is "not filtered" (one whole-recording clip), never a silent skip. Cutting stays off until a certified filter configuration (implementation, parameter digest, signal set) shows at least 99% manipulation recall on labelled recordings. Use a downscaled proxy only after it is shown equivalent.
