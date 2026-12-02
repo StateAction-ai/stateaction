@@ -1,4 +1,4 @@
-// Generated listing of the published schema files; keep in sync with api/catalog.v24.json (checked by tests).
+// Generated listing of the published schema files; keep in sync with api/catalog.v25.json (checked by tests).
 // Catalog v21 adds selective stage rerun and result selection contracts.
 import captureRecipeSelect from "../api/http/capture-recipe-select.v1.schema.json" with { type: "json" };
 import clipReviewCommandV2 from "../api/http/clip-review-command.v2.schema.json" with { type: "json" };
@@ -8,6 +8,7 @@ import stageRerunCommandV2 from "../api/http/stage-rerun-command.v2.schema.json"
 import stageRerunPlanV2 from "../api/http/stage-rerun-plan.v2.schema.json" with { type: "json" };
 import stageRerunResultV2 from "../api/http/stage-rerun-result.v2.schema.json" with { type: "json" };
 import cachedOriginatingRecipe from "../api/artifacts/cached-originating-recipe.v1.schema.json" with { type: "json" };
+import processingResultV8 from "../api/artifacts/processing-result.v8.schema.json" with { type: "json" };
 import processingResultV7 from "../api/artifacts/processing-result.v7.schema.json" with { type: "json" };
 import processingResultV6 from "../api/artifacts/processing-result.v6.schema.json" with { type: "json" };
 import rerunContract0 from "../api/http/stage-rerun-plan-request.v1.schema.json" with { type: "json" };
@@ -22,7 +23,7 @@ import dagRunV2 from "../api/http/dag-run.v2.schema.json" with { type: "json" };
 import stageRerunPlanV1 from "../api/http/stage-rerun-plan.v1.schema.json" with { type: "json" };
 import recordingAnnotationsV3 from "../api/http/recording-annotations.v3.schema.json" with { type: "json" };
 import segmentMarksV2 from "../api/http/segment-marks.v2.schema.json" with { type: "json" };
-import catalog from "../api/catalog.v24.json" with { type: "json" };
+import catalog from "../api/catalog.v25.json" with { type: "json" };
 import common from "../api/common.v1.schema.json" with { type: "json" };
 import commonV2 from "../api/common.v2.schema.json" with { type: "json" };
 import s0 from "../api/artifacts/frame-map.v1.schema.json" with { type: "json" };
@@ -165,6 +166,7 @@ export const contractSchemas: Readonly<Record<string, object>> = {
   "artifacts.cached-originating-recipe.v1": cachedOriginatingRecipe,
   "artifacts.processing-result.v6": processingResultV6,
   "artifacts.processing-result.v7": processingResultV7,
+  "artifacts.processing-result.v8": processingResultV8,
   "artifacts.segments.v2": cached0,
   "artifacts.captions.v2": cached1,
   "artifacts.hand-presence.v2": cached2,

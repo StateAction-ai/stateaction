@@ -238,6 +238,17 @@ class OptionAExportAdapterTests(unittest.TestCase):
         self.assertIn("failed", right_states)
         self.assertIn("no_hand", right_states)
         self.assertIn("present", right_states)
+        # Truthful ViDiHand2 provenance and limitations (never hardcoded MediaPipe/Apache-2.0)
+        self.assertEqual(
+            metadata["provenance"]["model"],
+            {
+                "name": "vidihand2",
+                "asset_sha256": VIDIHAND2_VDM_SHA256,
+                "license": "research-only-unlicensed",
+            },
+        )
+        self.assertIn("vidihand2", metadata["limitations"][0])
+        self.assertNotIn("MediaPipe", metadata["limitations"][0])
         self.assertGreater(files["rrd_0"].stat().st_size, 0)
         self.assertIn("clips", metadata)
 
