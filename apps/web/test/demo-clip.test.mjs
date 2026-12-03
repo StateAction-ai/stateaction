@@ -70,6 +70,12 @@ test("homepage IndEgo hand-pose JSON matches the 28.4 s excerpt and has frame 0 
       for (const [x, y] of hand.points) {
         assert.ok(Number.isFinite(x) && Number.isFinite(y));
       }
+      assert.equal(hand.points3d.length, 21);
+      for (const [x, y, z] of hand.points3d) {
+        assert.ok(
+          Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z),
+        );
+      }
     }
     if (i > 0) {
       assert.ok(frame.ptsUs > frames[i - 1].ptsUs);
