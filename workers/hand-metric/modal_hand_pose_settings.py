@@ -37,7 +37,7 @@ def function_options(env: dict[str, str] | None = None) -> dict[str, object]:
         "restrict_modal_access": True,
         "secrets": [],
         "timeout": budget_s(env),
-        "cpu": CPU,
-        "memory": MEMORY_MIB,
+        "cpu": (CPU, CPU),
+        "memory": (MEMORY_MIB, MEMORY_MIB),
         "ephemeral_disk": EPHEMERAL_DISK_MIB,
     }
