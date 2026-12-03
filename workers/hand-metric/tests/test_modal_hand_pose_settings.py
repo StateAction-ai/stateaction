@@ -31,8 +31,8 @@ class ModalHandPoseSettingsTests(unittest.TestCase):
         self.assertTrue(opts["single_use_containers"])
         self.assertTrue(opts["restrict_modal_access"])
         self.assertEqual(opts["secrets"], [])
-        self.assertEqual(opts["cpu"], 8)
-        self.assertEqual(opts["memory"], 32768)
+        self.assertEqual(opts["cpu"], (8, 8))
+        self.assertEqual(opts["memory"], (32768, 32768))
         self.assertEqual(opts["timeout"], 7200)
 
     def test_budget_s_rejects_out_of_range(self) -> None:
