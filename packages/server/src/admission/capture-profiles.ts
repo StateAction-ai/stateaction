@@ -2,6 +2,7 @@ import { HARDWARE_RGB_PROFILE } from "@stateaction/contracts";
 import {
   CPU_CANARY_RECIPE_REF,
   DEFAULT_RECIPE_REF,
+  VIDIHAND2_CANARY_RECIPE_REF,
 } from "../jobs/recipe-release.js";
 
 export type CaptureChannel = {
@@ -32,7 +33,11 @@ export const CAPTURE_SOURCES = [
     captureFormat: "stateaction.capture.v1",
     rgbProfile: HARDWARE_RGB_PROFILE,
     defaultRecipeId: DEFAULT_RECIPE_REF,
-    allowedRecipeIds: [DEFAULT_RECIPE_REF, CPU_CANARY_RECIPE_REF],
+    allowedRecipeIds: [
+      DEFAULT_RECIPE_REF,
+      CPU_CANARY_RECIPE_REF,
+      VIDIHAND2_CANARY_RECIPE_REF,
+    ],
   },
 ] as const;
 

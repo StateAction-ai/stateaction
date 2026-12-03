@@ -31,6 +31,11 @@ OPERATION_SECONDS = 20.0
 LIST_CPU = 13.1
 LIST_MEMORY = 2.22
 LIST_RTX_PRO_6000 = 842
+LIST_H100 = 1098
+LIST_GPU_RATES = {
+    "RTX-PRO-6000": LIST_RTX_PRO_6000,
+    "H100": LIST_H100,
+}
 NONPREEMPTIBLE_MULTIPLIER = 3
 
 ALTERNATES = (
@@ -338,11 +343,12 @@ def check_resources(resources, bounds):
             "gpu_resources",
         )
     else:
+        min_gpu_rate = LIST_GPU_RATES.get(gpu)
         require(
-            gpu == "RTX-PRO-6000"
+            min_gpu_rate is not None
             and gpu_config.count == 1
             and gpu_config.gpu_type.upper() == gpu
-            and bounds.micro_usd_per_gpu_second >= LIST_RTX_PRO_6000,
+            and bounds.micro_usd_per_gpu_second >= min_gpu_rate,
             "gpu_resources",
         )
     rate = cpu / 1000 * LIST_CPU + memory / 1024 * LIST_MEMORY
@@ -390,8 +396,11 @@ async def read_manifest(url, size):
 
 
 async def inspect_volumes(client, policy, variant, bounds, pins, reader):
-    match = re.fullmatch(r"flora_(captioner|tempseg)_(?:vllm_fp8|hf)@1", bounds.module)
-    if not match:
+    flora_match = re.fullmatch(
+        r"flora_(captioner|tempseg)_(?:vllm_fp8|hf)@1", bounds.module
+    )
+    is_vidihand2 = bounds.module == "hand_pose_vidihand2@1"
+    if not flora_match and not is_vidihand2:
         require(not variant.volume_mounts, "unexpected_volume")
         return []
     require(len(variant.volume_mounts) == 1, "volume_mount")
@@ -403,7 +412,6 @@ async def inspect_volumes(client, policy, variant, bounds, pins, reader):
         and not mount.sub_path,
         "volume_mount",
     )
-    checkpoint = pins["checkpoints"][match[1]]
     listing = await policy.call(
         client,
         "VolumeList",
@@ -419,6 +427,20 @@ async def inspect_volumes(client, policy, variant, bounds, pins, reader):
         and found.metadata.version == pins["volumeVersion"],
         "volume_identity",
     )
+    if is_vidihand2:
+        return [
+            {
+                "volumeId": mount.volume_id,
+                "name": found.metadata.name,
+                "environment": bounds.environment,
+                "version": found.metadata.version,
+                "mountPath": mount.mount_path,
+                "subPath": mount.sub_path,
+                "readOnly": mount.read_only,
+                "allowBackgroundCommits": mount.allow_background_commits,
+            }
+        ]
+    checkpoint = pins["checkpoints"][flora_match[1]]
     path = f"flora/{checkpoint['checkpointId']}/MANIFEST.json"
     descriptor = await policy.call(
         client,

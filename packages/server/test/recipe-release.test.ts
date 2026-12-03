@@ -8,6 +8,7 @@ import videoLock from "../../../modules/recording_mp4_remux/module.lock.json" wi
 import {
   CPU_CANARY_RECIPE_REF,
   DEFAULT_RECIPE_REF,
+  VIDIHAND2_CANARY_RECIPE_REF,
   publishedRecipe,
 } from "../src/jobs/recipe-release.js";
 
@@ -24,6 +25,17 @@ test("the published CPU recipe declares fan-out, original video and a renamed CP
   );
   assert.equal(publishedRecipe("indego_hosted_canary@1"), undefined);
   assert.equal(publishedRecipe("unpublished@1"), undefined);
+});
+
+test("the published ViDiHand2 canary swaps only the hand-pose leaf to H100 while keeping CPU swappable", () => {
+  const graph = publishedRecipe(VIDIHAND2_CANARY_RECIPE_REF);
+  assert.ok(graph);
+  assert.equal(graph.fanOut?.clip, "source_span.plan");
+  assert.equal(graph.nodes.track_hands?.module, "hand_pose_vidihand2@1");
+  assert.equal(graph.nodes.track_hands?.resources.gpu, "H100");
+  assert.equal(graph.nodes.source_span?.resources.gpu, null);
+  assert.equal(graph.nodes.original_video?.resources.gpu, null);
+  assert.ok(publishedRecipe(CPU_CANARY_RECIPE_REF));
 });
 
 test("the published default preserves the existing clip-stage resource budgets", () => {
