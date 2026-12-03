@@ -51,7 +51,7 @@ export function Player({
   const { t, playing, status } = playback;
   const [overlay, setOverlay] = useState(true);
   const [renderMode, setRenderMode] = useState<HandRenderMode>("shaded");
-  const [show3d, setShow3d] = useState(!embedded);
+  const [show3d, setShow3d] = useState(true);
   const [frameHands, setFrameHands] = useState<FrameHandsSnapshot | null>(null);
   const canOverlay = handFramesPath !== null && model.clips.length > 0;
   const showSide3d = Boolean(
