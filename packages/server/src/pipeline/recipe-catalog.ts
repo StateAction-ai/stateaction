@@ -25,8 +25,11 @@ const compiled = [
 ] as CompiledGraph[];
 
 const DOCUMENTED_WORKFLOW = "flora-spike-c";
-const CATALOG_IDS = [
+const ACTIVE_CATALOG_IDS = [
   ...new Set(CAPTURE_SOURCES.flatMap((source) => source.allowedRecipeIds)),
+];
+const CATALOG_IDS = [
+  ...ACTIVE_CATALOG_IDS,
   DOCUMENTED_WORKFLOW,
   ...compiled.map(({ recipe }) => recipe),
 ];
@@ -60,8 +63,8 @@ export type RecipeDefinition = RecipeCatalogEntry & {
 const STAFF_RECIPE_JOBS = `WITH staff AS (
   SELECT catalog_has_role($1, 'staff') AS ok
 ), usage_jobs AS (
-  SELECT j.id AS job_id, r.id AS recording_id, j.recipe, r.started_at, j.created_at,
-    coalesce(j.recipe ->> 'recipeId', i.originating_recipe_ref ->> 'recipeId',
+  SELECT j.id AS job_id, r.id AS recording_id, j.recipe, (g.job_id IS NOT NULL) AS has_graph, r.started_at, j.created_at,
+    coalesce(g.recipe_ref, j.recipe ->> 'recipeId', i.originating_recipe_ref ->> 'recipeId',
       i.originating_recipe_ref ->> 'workflowId') AS recipe_id,
     (j.state = 'succeeded' AND j.result_manifest_sha256 IS NOT NULL) AS result_available,
     (j.id = r.current_job_id OR c.live_job_id = j.id OR c.selected_job_id = j.id) AS current,
@@ -70,11 +73,12 @@ const STAFF_RECIPE_JOBS = `WITH staff AS (
     costs.cost_usd::numeric AS cost_usd
   FROM jobs j
   JOIN recordings r ON r.id = j.recording_id AND r.deleted_at IS NULL
+  LEFT JOIN job_recipe_graph_definitions g ON g.job_id = j.id
   LEFT JOIN review_clips c ON c.id = j.clip_id
   LEFT JOIN cached_processing_imports i ON i.job_id = j.id AND i.manifest_sha256 = j.result_manifest_sha256
   ${JOB_COST_LATERAL}
-  WHERE (SELECT ok FROM staff) AND (j.recipe IS NOT NULL OR i.originating_recipe_ref IS NOT NULL)
-    AND ($2::text IS NULL OR coalesce(j.recipe ->> 'recipeId', i.originating_recipe_ref ->> 'recipeId',
+  WHERE (SELECT ok FROM staff) AND (g.recipe_ref IS NOT NULL OR j.recipe IS NOT NULL OR i.originating_recipe_ref IS NOT NULL)
+    AND ($2::text IS NULL OR coalesce(g.recipe_ref, j.recipe ->> 'recipeId', i.originating_recipe_ref ->> 'recipeId',
       i.originating_recipe_ref ->> 'workflowId') = $2)
 ), recipe_usage AS (
   SELECT * FROM usage_jobs
@@ -82,6 +86,7 @@ const STAFF_RECIPE_JOBS = `WITH staff AS (
   SELECT NULL, r.id,
     CASE WHEN p.recipe ->> 'schemaVersion' = '1' AND jsonb_typeof(p.recipe -> 'stages') = 'array'
       THEN p.recipe END,
+    false,
     r.started_at, p.matched_at, p.recipe_id, false, false, NULL, NULL
   FROM recording_capture_profiles p JOIN recordings r ON r.id = p.recording_id AND r.deleted_at IS NULL
   WHERE (SELECT ok FROM staff) AND p.state = 'selected' AND ($2::text IS NULL OR p.recipe_id = $2)
@@ -141,14 +146,12 @@ export async function listRecipeCatalog(pool: Queryable, staff: string) {
   );
   return {
     recipes: rows.length
-      ? CATALOG_IDS.flatMap((id) => {
-          const totals = rows.find(
-            (row): row is TotalsRow => row.recipe_id === id,
-          );
-          return id === DOCUMENTED_WORKFLOW && !totals
-            ? []
-            : [catalogEntry(id, totals)];
-        })
+      ? ACTIVE_CATALOG_IDS.map((id) =>
+          catalogEntry(
+            id,
+            rows.find((row): row is TotalsRow => row.recipe_id === id),
+          ),
+        )
       : [],
     captureSources: rows.length ? [...CAPTURE_SOURCES] : [],
   };
@@ -171,7 +174,7 @@ export async function getRecipeDefinition(
   const { rows } = await pool.query<UsageRow>(
     `${STAFF_RECIPE_JOBS}, representative AS (
       SELECT DISTINCT ON (recording_id) recording_id, started_at,
-        CASE WHEN recipe IS NOT NULL OR recipe_id = '${DOCUMENTED_WORKFLOW}' THEN job_id END AS job_id, recipe,
+        CASE WHEN recipe IS NOT NULL OR has_graph OR recipe_id = '${DOCUMENTED_WORKFLOW}' THEN job_id END AS job_id, recipe,
         bool_or(result_available) OVER (PARTITION BY recording_id) AS result_available
       FROM recipe_usage
       ORDER BY recording_id, current DESC NULLS LAST, (recipe_usage.job_id IS NOT NULL) DESC, created_at DESC, recipe_usage.job_id DESC
