@@ -719,6 +719,35 @@ class VerifierTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ModalProtocolChanged):
                 check_sdk()
 
+    async def test_h100_vidihand2_accepts_readonly_models_volume_and_enforces_rate(
+        self,
+    ):
+        variant, bounds = self.load("tempseg", GPU)
+        variant.resources.gpu_config.gpu_type = "H100"
+        h100_bounds = replace(
+            bounds,
+            module="hand_pose_vidihand2@1",
+            gpu="H100",
+            micro_usd_per_gpu_second=1098,
+        )
+        observed = await inspect.aio(
+            self.client, h100_bounds, self.pins, reader=self.manifest
+        )
+        self.assertTrue(observed.function_id)
+        self.assertEqual(len(observed.definition_sha256), 64)
+
+        with self.assertRaisesRegex(DefinitionRejected, "^gpu_resources$"):
+            await inspect.aio(
+                self.client,
+                replace(h100_bounds, micro_usd_per_gpu_second=1097),
+                self.pins,
+                reader=self.manifest,
+            )
+
+        variant.volume_mounts[0].read_only = False
+        with self.assertRaisesRegex(DefinitionRejected, "^volume_mount$"):
+            await inspect.aio(self.client, h100_bounds, self.pins, reader=self.manifest)
+
 
 if __name__ == "__main__":
     unittest.main()
