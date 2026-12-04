@@ -57,6 +57,8 @@ class ModalHandPoseSettingsTests(unittest.TestCase):
         self.assertIn("moviepy==1.0.3", src)
         self.assertIn("pycolmap==3.11.1", src)
         self.assertIn("matplotlib==3.9.4", src)
+        self.assertIn("evo==1.31.1", src)
+        self.assertIn("scikit-learn==1.6.1", src)
 
     def test_package_main_entrypoint_invokes_cli_help(self) -> None:
         import os
