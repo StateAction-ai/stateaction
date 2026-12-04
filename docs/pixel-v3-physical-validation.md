@@ -7,10 +7,10 @@ finalized, and every MCAP message decoded without structural errors. The
 source hashes, counts and limitations. Household images and sensor payloads stay
 in the ignored local `captures/` directory.
 
-| Capture | RGB / depth / tracked poses | Encoder failures | Decoded messages |
-|---|---:|---:|---:|
-| `session_20261022_151917` | 245 / 245 / 245 | 0 / 245 attempts | 16,305 / 16,305 |
-| `session_20261022_152005` | 186 / 186 / 186 | 0 / 186 attempts | 11,888 / 11,888 |
+| Capture                   | RGB / depth / tracked poses | Encoder failures | Decoded messages |
+| ------------------------- | --------------------------: | ---------------: | ---------------: |
+| `session_20261022_151917` |             245 / 245 / 245 | 0 / 245 attempts |  16,305 / 16,305 |
+| `session_20261022_152005` |             186 / 186 / 186 | 0 / 186 attempts |  11,888 / 11,888 |
 
 Every RGB frame is 1920×1080; depth is native uint16 160×90 millimetres. All
 per-frame calibration/mapping contracts pass. All depth payloads differ within
@@ -36,14 +36,14 @@ close to straight up/down retain native orientation; the top-right rotate
 button provides an override. This is a gravity-based presentation default,
 not recovery of unrecorded display orientation or a pose-accuracy certificate.
 
-The [playback build receipt](playback-orientation-build-receipt.json) identifies
+The [playback build receipt](validation/playback-orientation-build-receipt.json) identifies
 the installed APK and source revision. Six Flutter tests include the actual
 latest Pixel MCAP; tests also render an asymmetric image at all four rotations
 and verify the displayed pixel order, layout dimensions and unchanged decoded
 image bytes. Flutter analysis passes. Recorder Kotlin and raw recordings were
 not modified by this UI change. The user subsequently confirmed correct video
 orientation. The separate recording-list thumbnail path still used the raw
-image; the [thumbnail update](thumbnail-orientation-build-receipt.json) now reuses
+image; the [thumbnail update](validation/thumbnail-orientation-build-receipt.json) now reuses
 the same playback orientation decision and is installed. Its ten regression
 checks include the real recording and thumbnail widget; Flutter analysis passes.
 

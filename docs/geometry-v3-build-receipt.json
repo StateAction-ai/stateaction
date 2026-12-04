@@ -8,10 +8,7 @@
     "path": "artifacts/stera-pixel9proxl-geometry-v3-debug.apk",
     "sha256": "be6670d0f09d614f1446478e5cee9ce77279bfc7c20f0ddb416110bfa4a573de",
     "size_bytes": 180393722,
-    "flutter_abis": [
-      "arm64-v8a",
-      "x86_64"
-    ],
+    "flutter_abis": ["arm64-v8a", "x86_64"],
     "NO_AUTH_MODE": true,
     "signature_v2_verified": true
   },
@@ -96,5 +93,5 @@
     "scripts/process_geometry_capture.py": "c9753b4dbcdcecbb693e9e4ad1a9a4d2d7ec3238fd784f2c3b15e542133a89cc",
     "tests/test_capture_geometry_v3.py": "c425ab23b4a933320dd0a89c2dff49e9550cf94e2d80001fff412a7703aa5ac6"
   },
-  "subsequent_playback_update": "docs/playback-orientation-build-receipt.json"
+  "subsequent_playback_update": "docs/validation/playback-orientation-build-receipt.json"
 }
