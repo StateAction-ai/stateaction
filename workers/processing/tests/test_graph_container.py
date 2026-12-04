@@ -71,3 +71,51 @@ class ContainerBindingTests(unittest.TestCase):
             mock.patch("pathlib.Path.exists", return_value=False),
         ):
             self.assertIsNone(container_facts(self.boot, "hand_pose_cpu@1", self.env))
+
+    def test_compresses_large_receipt_inline_below_modal_async_limit(self):
+        import zlib
+        from pathlib import Path
+
+        large = {
+            "receipt": json.dumps({"pad": "x" * 10000}),
+            "files": [
+                {
+                    "port": "poses",
+                    "logicalFile": "rrd_0",
+                    "name": "rrd_0.rrd",
+                    "fileId": "f1",
+                }
+            ],
+        }
+        raw = json.dumps(large).encode("utf-8")
+        self.assertGreater(len(raw), 8192)
+
+        def fake_popen(cmd, **_kwargs):
+            Path(cmd[-1]).write_bytes(raw)
+            proc = mock.MagicMock()
+            proc.pid = 999999
+            proc.returncode = 0
+            proc.communicate.return_value = (None, None)
+            return proc
+
+        with (
+            mock.patch(
+                "stateaction_processing.graph_container.runtime_definition",
+                return_value=("fu-Example", "1" * 64),
+            ),
+            mock.patch("pathlib.Path.exists", return_value=False),
+            mock.patch("subprocess.Popen", side_effect=fake_popen),
+            mock.patch("stateaction_processing.graph_container.reap_group"),
+        ):
+            result = run_graph_bootstrap(
+                json.dumps({**self.boot, "nodeDeadline": "2099-01-01T00:00:00.000Z"}),
+                "fc-example",
+                module="hand_pose_cpu@1",
+                budget_seconds=60,
+                env=self.env,
+            )
+        self.assertEqual(result["exitCode"], 0)
+        self.assertIsInstance(result["receipt"], dict)
+        self.assertEqual(set(result["receipt"].keys()), {"zlib"})
+        self.assertLess(len(result["receipt"]["zlib"]), 4096)
+        self.assertEqual(json.loads(zlib.decompress(result["receipt"]["zlib"])), large)
