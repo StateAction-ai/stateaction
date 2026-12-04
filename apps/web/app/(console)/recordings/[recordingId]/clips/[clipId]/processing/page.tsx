@@ -177,7 +177,7 @@ export default async function ClipProcessingPage({
 
       <RecipeFlow
         nodes={result.graph}
-        initialStep={typeof step === "string" ? step : undefined}
+        initialStep={typeof step === "string" ? step : result.graph[0]?.id}
         retry={
           result.graphRuntime
             ? graphAction(

@@ -270,7 +270,7 @@ test(
           ),
           ["$input", "segment", "caption", "hand_pose"],
         );
-        await inspect("$input");
+        await until(`!!${ready(panel("$input"))}`);
         assert.ok(
           await ev(
             `!!${ready(panel("$input"))}.querySelector("#original-video-heading")`,

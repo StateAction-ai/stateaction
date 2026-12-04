@@ -19,7 +19,7 @@ import {
 
 const width = 122;
 const height = 84;
-const columnGap = 22;
+const columnGap = 32;
 const rowGap = 20;
 const pad = 14;
 const mark = {
@@ -42,23 +42,119 @@ function layout(nodes: readonly RecipeGraphNode[]) {
     (columns[level] ??= []).push(node);
   }
   const rows = Math.max(...columns.map((column) => column.length));
-  return {
-    width: columns.length * (width + columnGap) - columnGap + 2 * pad,
-    height: rows * (height + rowGap) - rowGap + 2 * pad,
-    positions: new Map(
-      columns.flatMap((column, level) =>
-        column.map(
-          (node, row) =>
-            [
-              node.id,
-              {
-                x: pad + level * (width + columnGap),
-                y: pad + (row + (rows - column.length) / 2) * (height + rowGap),
-              },
-            ] as const,
-        ),
+  const positions = new Map(
+    columns.flatMap((column, level) =>
+      column.map(
+        (node, row) =>
+          [
+            node.id,
+            {
+              x: pad + level * (width + columnGap),
+              y: pad + (row + (rows - column.length) / 2) * (height + rowGap),
+              level,
+            },
+          ] as const,
       ),
     ),
+  );
+  const edges: { from: string; to: string; path: string }[] = [];
+  const outgoing = new Map<string, string[]>();
+  const incoming = new Map<string, string[]>();
+  for (const node of nodes) {
+    for (const parent of node.parents) {
+      if (!positions.has(parent)) continue;
+      (outgoing.get(parent) ?? outgoing.set(parent, []).get(parent)!).push(
+        node.id,
+      );
+      (incoming.get(node.id) ?? incoming.set(node.id, []).get(node.id)!).push(
+        parent,
+      );
+    }
+  }
+  for (const list of outgoing.values()) {
+    list.sort((a, b) => {
+      const pa = positions.get(a)!;
+      const pb = positions.get(b)!;
+      return pa.y - pb.y || pa.x - pb.x;
+    });
+  }
+  for (const list of incoming.values()) {
+    list.sort((a, b) => {
+      const pa = positions.get(a)!;
+      const pb = positions.get(b)!;
+      return pa.y - pb.y || pb.x - pa.x;
+    });
+  }
+  function portY(boxY: number, index: number, count: number, inset: number) {
+    if (count <= 1) return boxY + height / 2;
+    const span = height - 2 * inset;
+    return boxY + inset + (span * index) / (count - 1);
+  }
+  const canvasHeight = rows * (height + rowGap) - rowGap + 2 * pad;
+  for (const node of nodes) {
+    const to = positions.get(node.id)!;
+    const inList = incoming.get(node.id) ?? [];
+    for (const parent of node.parents) {
+      const from = positions.get(parent);
+      if (!from) continue;
+      const outList = outgoing.get(parent) ?? [];
+      const x = from.x + width;
+      const y = portY(from.y, outList.indexOf(node.id), outList.length, 22);
+      const end = to.x - 2;
+      const finish = portY(to.y, inList.indexOf(parent), inList.length, 22);
+      const span = to.level - from.level;
+      let d: string;
+      if (span <= 1) {
+        const cx = (x + end) / 2;
+        d = `M${x} ${y} C${cx} ${y} ${cx} ${finish} ${end} ${finish}`;
+      } else {
+        // Route skip-column edges cleanly through a clear horizontal lane so
+        // they never clip intermediate nodes or collide with adjacent arrows.
+        const midBoxes: { top: number; bottom: number }[] = [];
+        for (let lvl = from.level + 1; lvl < to.level; lvl++) {
+          for (const mid of columns[lvl] ?? []) {
+            const mp = positions.get(mid.id)!;
+            midBoxes.push({ top: mp.y, bottom: mp.y + height });
+          }
+        }
+        midBoxes.sort((a, b) => a.top - b.top);
+        const candidates: number[] = [];
+        if (midBoxes.length > 0) {
+          candidates.push(Math.max(6, midBoxes[0]!.top - 10));
+          for (let i = 0; i < midBoxes.length - 1; i++) {
+            const gapTop = midBoxes[i]!.bottom;
+            const gapBottom = midBoxes[i + 1]!.top;
+            if (gapBottom - gapTop >= 14) {
+              candidates.push((gapTop + gapBottom) / 2);
+            }
+          }
+          candidates.push(
+            Math.min(
+              canvasHeight - 6,
+              midBoxes[midBoxes.length - 1]!.bottom + 10,
+            ),
+          );
+        }
+        const preferred = (y + finish) / 2;
+        const clear = candidates.filter((cy) =>
+          midBoxes.every((b) => cy <= b.top - 4 || cy >= b.bottom + 4),
+        );
+        const laneY =
+          (clear.length ? clear : [preferred]).sort(
+            (a, b) => Math.abs(a - preferred) - Math.abs(b - preferred),
+          )[0] ?? preferred;
+        const x1 = x + columnGap * 0.6;
+        const x2 = end - columnGap * 0.6;
+        d = `M${x} ${y} C${x + columnGap * 0.35} ${y} ${x1 - 6} ${laneY} ${x1} ${laneY} L${x2} ${laneY} C${x2 + 6} ${laneY} ${end - columnGap * 0.35} ${finish} ${end} ${finish}`;
+      }
+      edges.push({ from: parent, to: node.id, path: d });
+    }
+  }
+  return {
+    width: columns.length * (width + columnGap) - columnGap + 2 * pad,
+    height: canvasHeight,
+    positions,
+    edges,
   };
 }
 
@@ -149,7 +245,7 @@ export function RecipeFlow({
             tabIndex={overflow ? 0 : -1}
           >
             <div
-              className="relative mx-auto"
+              className="relative"
               style={{ width: canvas.width, height: canvas.height }}
             >
               <svg
@@ -171,26 +267,15 @@ export function RecipeFlow({
                     <path d="M0 0 5 2.5 0 5z" fill="currentColor" />
                   </marker>
                 </defs>
-                {nodes.flatMap((node) =>
-                  node.parents.map((parent) => {
-                    const from = canvas.positions.get(parent);
-                    const to = canvas.positions.get(node.id)!;
-                    if (!from) return null;
-                    const x = from.x + width;
-                    const y = from.y + height / 2;
-                    const end = to.x - 2;
-                    const finish = to.y + height / 2;
-                    return (
-                      <path
-                        key={JSON.stringify([parent, node.id])}
-                        d={`M${x} ${y} C${x + columnGap / 2} ${y} ${end - columnGap / 2} ${finish} ${end} ${finish}`}
-                        fill="none"
-                        stroke="currentColor"
-                        markerEnd={`url(#${id}-arrow)`}
-                      />
-                    );
-                  }),
-                )}
+                {canvas.edges.map((edge) => (
+                  <path
+                    key={JSON.stringify([edge.from, edge.to])}
+                    d={edge.path}
+                    fill="none"
+                    stroke="currentColor"
+                    markerEnd={`url(#${id}-arrow)`}
+                  />
+                ))}
               </svg>
               {nodes.map((node) => {
                 const tone = node.status ? statusTone(node.status) : undefined;

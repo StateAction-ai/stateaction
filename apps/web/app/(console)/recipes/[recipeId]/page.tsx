@@ -114,7 +114,7 @@ export default async function RecipePage({
       </header>
       <RecipeFlow
         nodes={nodes}
-        initialStep={typeof step === "string" ? step : undefined}
+        initialStep={typeof step === "string" ? step : nodes[0]?.id}
         details={
           recipe
             ? Object.fromEntries(
