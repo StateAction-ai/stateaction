@@ -1,70 +1,51 @@
 # StateAction.ai
 
-Open source pipeline for robotics researchers. A person records first-person
-video on an Android phone, the backend turns the recording into temporal action
-segments, a caption per segment and hand pose, and a researcher reviews all
-three in a web console with a Rerun preview for hand pose.
+**An open-source egocentric data pipeline for robot learning.**
 
-License: [Apache-2.0](LICENSE). Third-party terms: [NOTICE](NOTICE).
+Capture first-person video on Android, process it into timestamped action segments, captions and estimated hand pose, then review the results in your browser.
 
-## Status
+[Explore the live clip](https://stateaction.ai/) · [Run the pipeline](#quickstart) · [Request a sample for your study](https://stateaction.ai/#collection)
 
-Early and under active development. The mobile recorder, upload path, Postgres
-and S3-compatible storage, web console, job orchestration and the Python
-processing worker are in the repository and tested on a local stack and an
-Android emulator. Production processing of two-hour recordings, iOS, and
-geometry/depth/mesh processing are not finished or are deferred. Host tests and
-emulator runs do not qualify physical sensors, iOS signing or long recordings.
+[![Illustration of the StateAction pipeline from Android capture through action segmentation, captions and hand pose to browser review](docs/assets/pipeline-preview.svg)](https://stateaction.ai/)
 
-Segmentation and captioning currently use NVIDIA FLORA (TempSeg and Captioner)
-behind a replaceable interface. FLORA is under a non-commercial research
-license and is not included here; you obtain it from NVIDIA under its own terms.
-See [docs/delivery-scope.md](docs/delivery-scope.md) for the full scope.
+The [live example](https://stateaction.ai/) shows an excerpt from [IndEgo](https://huggingface.co/datasets/FraunhoferIPK/IndEgo). Scrub the video, select an action segment, and inspect estimated hand pose alongside the recording.
 
-## Architecture
+## What you can do
 
-| Source                                  | Purpose                                                       |
-| --------------------------------------- | ------------------------------------------------------------- |
-| `apps/mobile`                           | Flutter collector for Android                                 |
-| `packages/stera_recorder`               | Android/iOS recorder plugin and native tests                  |
-| `apps/web`                              | Next.js console and API                                       |
-| `workers/controller`                    | Python Render workflow, executors and repair command          |
-| `packages/server`, `packages/contracts` | Server-only helpers and versioned platform contracts          |
-| `workers/processing`                    | Python processing worker                                      |
-| `workers/flora`                         | Optional tooling to run FLORA on Modal (you supply the model) |
-| `scripts`, `infra`                      | Tooling and local Postgres/S3-compatible services             |
+- **Collect first-person recordings.** Capture on Android and upload to your stack. Processing keeps source frame and timestamp references so you can trace results back to the original recording.
+- **Process and review clips.** Run the annotation pipeline, check where actions start and end, read their captions, and inspect estimated hand pose in the web console.
+- **Use it in a study.** [Set up the open-source stack](https://stateaction.ai/#stack) or [tell us what you need recorded](https://stateaction.ai/#collection) to request a sample.
 
-Flow: Android capture, upload, Postgres plus object storage, job orchestration,
-processing (decode, hand pose, segmentation, captioning), review in the web UI.
-The reference deployment targets Render with Cloudflare R2 storage.
+## Quickstart
 
-## Quick start
-
-Requirements: Node 24.22.2, pnpm 10.33.0, uv 0.13.6; Flutter, JDK 21 and the
-Android SDK for mobile work. See [platform setup](scripts/platform/README.md)
-and [mobile setup](scripts/mobile/README.md).
+On Linux, install Git, Make, Node 24.22.2, pnpm 10.33.0, uv 0.13.6, Python 3, and Docker with Compose. Then run:
 
 ```sh
 git clone https://github.com/StateAction-ai/stateaction.git
 cd stateaction
 make install
-make check
+make render-cli
+uv sync --project workers/controller --locked
+make smoke
 ```
 
-The [local runtime smoke](scripts/platform/README.md#real-local-runtime) runs
-real Postgres, S3-compatible storage, the Next API, the job runner and the
-Python worker without any cloud account.
+The smoke test checks the web API, PostgreSQL migrations, S3-compatible storage and registration of the processing task in the local Render runner. It uses local services and requires neither a cloud account nor a GPU. The [platform guide](scripts/platform/README.md#real-local-runtime) covers running the stack interactively. See [mobile setup](scripts/mobile/README.md) to build the Android collector.
 
-## Non-goals
+The project is under active development. See the [delivery scope](docs/delivery-scope.md) for supported workflows and validation limits. Hand pose is an estimate, and the smoke test does not qualify physical sensors or long recordings.
 
-- Not a hosted service; you run and pay for your own deployment and GPU.
-- Not a bundle of model weights. No FLORA source, weights or recordings ship here.
-- No geometry, depth or mesh reconstruction and no iOS release yet.
-- Raw recordings and captured images never belong in Git.
+## Repository map
 
-## Contributing and security
+| Path                                                                                  | What lives there                                                      |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [`apps/mobile`](apps/mobile) and [`packages/stera_recorder`](packages/stera_recorder) | Flutter collector and native recorder plugin                          |
+| [`apps/web`](apps/web)                                                                | Landing page, review console and API                                  |
+| [`workers`](workers), [`recipes`](recipes) and [`modules`](modules)                   | Job orchestration, processing workers and replaceable pipeline stages |
+| [`packages/contracts`](packages/contracts) and [`packages/server`](packages/server)   | Versioned contracts and server helpers                                |
+| [`infra`](infra) and [`scripts`](scripts)                                             | Local infrastructure, deployment and development tooling              |
+| [`docs`](docs)                                                                        | Architecture, operations and validation                               |
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
-Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
-Maintainer and agent workflow notes live in [AGENTS.md](AGENTS.md) and
-[docs/repository-workflow.md](docs/repository-workflow.md).
+## Contributing and licensing
+
+See [Contributing](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), and the [security policy](SECURITY.md).
+
+StateAction code is available under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for third-party terms. Obtain the FLORA segmentation and captioning models separately. The versions used by StateAction are covered by NVIDIA’s non-commercial research license.

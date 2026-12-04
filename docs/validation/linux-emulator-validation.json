@@ -29,10 +29,7 @@
   "api35_live_arcore": {
     "status": "failed session creation",
     "reason": "Rear camera HAL exposes10; ARCore requests0",
-    "abis_tested": [
-      "arm64-v8a",
-      "x86_64"
-    ]
+    "abis_tested": ["arm64-v8a", "x86_64"]
   },
   "next_step": "Use the native encoder/writer fixture loop for repeatable tests; real Pixel capture remains required for physical depth and metric hand accuracy."
 }

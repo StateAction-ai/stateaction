@@ -8,10 +8,7 @@
     "build_output": "stera-app/apps/mobile/build/app/outputs/flutter-apk/app-debug.apk",
     "sha256": "75f5848adf7ad8e8f3157d83d61919f2d6d2c7d95b792f1cb61587c8e475fed0",
     "size_bytes": 180393722,
-    "abis": [
-      "arm64-v8a",
-      "x86_64"
-    ],
+    "abis": ["arm64-v8a", "x86_64"],
     "configuration": {
       "NO_AUTH_MODE": true
     },
@@ -98,7 +95,7 @@
     },
     "live_arcore_emulator": {
       "status": "camera_frames_received_tracking_not_initialized_no_live_mcap",
-      "receipt": "docs/linux-emulator-validation.json",
+      "receipt": "docs/validation/linux-emulator-validation.json",
       "not_covered_by_codec_tests": true
     },
     "physical_pixel": {
