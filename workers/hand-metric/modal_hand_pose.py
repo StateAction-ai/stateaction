@@ -88,7 +88,8 @@ image = (
             "safetensors==0.8.0 'PyYAML>=6,<7' Pillow==10.2.0 imageio==2.37.0 "
             "imageio-ffmpeg==0.6.0 'huggingface-hub[cli]==0.36.2' 'tqdm>=4.66,<5' "
             "einops==0.8.2 omegaconf==2.3.0 addict==2.4.0 trimesh==4.6.4 "
-            "plyfile==1.1 pillow-heif==0.22.0 e3nn==0.5.6 'setuptools<81' wheel pip"
+            "plyfile==1.1 pillow-heif==0.22.0 e3nn==0.5.6 moviepy==1.0.3 "
+            "pycolmap==3.11.1 matplotlib==3.9.4 'setuptools<81' wheel pip"
         ),
         (
             f"/root/.local/bin/uv pip install --python {HAND_METRIC_VENV}/bin/python "

@@ -54,6 +54,9 @@ class ModalHandPoseSettingsTests(unittest.TestCase):
         self.assertIn("'setuptools<81' wheel pip", src)
         self.assertIn('DA3_REV = "3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"', src)
         self.assertIn("from depth_anything_3.api import DepthAnything3", src)
+        self.assertIn("moviepy==1.0.3", src)
+        self.assertIn("pycolmap==3.11.1", src)
+        self.assertIn("matplotlib==3.9.4", src)
 
     def test_package_main_entrypoint_invokes_cli_help(self) -> None:
         import os
