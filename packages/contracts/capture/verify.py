@@ -323,8 +323,19 @@ def main() -> None:
     assert (native / cc.MANIFEST_V12).read_bytes() == (
         ROOT / cc.MANIFEST_V12
     ).read_bytes(), "v1.2 native manifest drift"
-    # Every native asset must be pinned by one manifest (no stray or stale copies).
-    pinned = set(manifest["files"]) | set(manifest12["files"]) | {cc.MANIFEST_V12}
+    addition_files = {f"{n}.schema.json" for n in build_schemas.SCHEMAS_ADDITIONS}
+    for name in sorted(addition_files):
+        source = (ROOT / name).read_bytes()
+        assert (native / name).read_bytes() == source, (
+            f"Addition native asset drift: {name}"
+        )
+    # Every native asset must be pinned by one manifest or additive schema (no stray or stale copies).
+    pinned = (
+        set(manifest["files"])
+        | set(manifest12["files"])
+        | {cc.MANIFEST_V12}
+        | addition_files
+    )
     stray = {p.name for p in native.iterdir() if p.is_file()} - pinned
     assert not stray, f"Unpinned native assets: {stray}"
     # v1.1 stays frozen: its manifest never lists a v1.2 file; v1.2 reuses the v1.1 bytes unchanged.
@@ -348,7 +359,6 @@ def main() -> None:
         | {p.name for p in ROOT.glob("*.ros2msg")}
         | {"foxglove-compressed-video.desc", cc.RAW_IMAGE_DESC}
     )
-    addition_files = {f"{n}.schema.json" for n in build_schemas.SCHEMAS_ADDITIONS}
     assert disk <= set(manifest["files"]) | set(manifest12["files"]) | addition_files, (
         f"Unpinned contract files: {disk - set(manifest['files']) - set(manifest12['files']) - addition_files}"
     )
@@ -574,6 +584,14 @@ def main() -> None:
             )
             seen = set()
             by_name = {n: validators[n] for n in validators}
+            schema_files = {
+                **cc.CUSTOM,
+                **cc.CUSTOM12,
+                **{
+                    f"stateaction.capture.{n}": f"{n}.schema.json"
+                    for n in build_schemas.SCHEMAS_ADDITIONS
+                },
+            }
             for schema, channel, message in reader.iter_messages():
                 if (
                     schema.name == "foxglove.CompressedVideo"
@@ -588,7 +606,7 @@ def main() -> None:
                     continue
                 if schema.name not in seen:
                     assert (
-                        schema.data == (ROOT / cc.CUSTOM[schema.name]).read_bytes()
+                        schema.data == (ROOT / schema_files[schema.name]).read_bytes()
                     ), f"Emitted schema drift: {schema.name}"
                     seen.add(schema.name)
                 assert (

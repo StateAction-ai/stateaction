@@ -30,10 +30,13 @@ class H264CaptureWriter(
     private val channels = mutableMapOf<String, Int>()
     private val sequences = mutableMapOf<String, Int>()
     private val dropReasons = sortedMapOf<String, Long>()
+    private val emittedCalibrations = mutableSetOf<String>()
+    private val seenFrameCalibrations = mutableSetOf<String>()
     private var sensorEvents = 0L
     private var poseMessages = 0L
     private var invalidPoses = 0L
     private var videoMessages = 0L
+    private var calibrationMessages = 0L
     private val motionCounts = MotionSensorKind.values().associateWith { 0L }.toMutableMap()
     private var opened = false
     var closed = false; private set
@@ -62,12 +65,103 @@ class H264CaptureWriter(
         json(CaptureProtocol.CLOCKS, this.clocks)
     }
 
+    /**
+     * Additive `Calibration.v2` message on `/stateaction/calibrations`. The schema and channel are registered lazily
+     * on the first valid calibration message so takes without calibration emissions stay byte-compatible with v1.1.
+     */
+    @Synchronized fun calibration(event: Map<String, Any?>) {
+        checkOpen()
+        require(event.keys == CALIBRATION_KEYS) { "Calibration.v2 keys must match schema exactly" }
+        require(event["recording_id"] == recordingId && event["stream_id"] == "rgb" && event["model"] == "pinhole") {
+            "Wrong calibration recording/stream/model"
+        }
+        val cid = event["calibration_id"] as? String ?: throw IllegalArgumentException("Missing calibration_id")
+        require(Regex(LABEL).matches(cid)) { "Invalid calibration_id: $cid" }
+        require(cid !in emittedCalibrations) { "Duplicate calibration_id: $cid" }
+        require(cid !in seenFrameCalibrations) { "Calibration $cid must be emitted before any FrameEvent references it" }
+        require(emittedCalibrations.size < CaptureProtocol.MAX_CALIBRATIONS) { "Calibration limit exceeded" }
+        require(event["calibration_tier"] in setOf("camera2_intrinsic_calibration", "camera2_focal_fallback")) {
+            "Unsupported calibration_tier"
+        }
+        val savedWidth = event["saved_width"] as? Int ?: throw IllegalArgumentException("saved_width must be an integer")
+        val savedHeight = event["saved_height"] as? Int ?: throw IllegalArgumentException("saved_height must be an integer")
+        require(savedWidth in 1..16384 && savedHeight in 1..16384) { "Invalid saved dimensions" }
+        val encoder = profile["encoder"] as? Map<*, *>
+        val encoderWidth = (encoder?.get("width") as? Number)?.toInt()
+        val encoderHeight = (encoder?.get("height") as? Number)?.toInt()
+        if (encoderWidth != null) require(savedWidth == encoderWidth) { "saved_width $savedWidth differs from encoder width $encoderWidth" }
+        if (encoderHeight != null) require(savedHeight == encoderHeight) { "saved_height $savedHeight differs from encoder height $encoderHeight" }
+        val k = finiteNumberList(event["K"], 9, "K")
+        require(k[0] > 0.0 && k[4] > 0.0) { "K focal lengths must be positive" }
+        require(k[1] == 0.0 && k[3] == 0.0 && k[6] == 0.0 && k[7] == 0.0 && k[8] == 1.0) { "Invalid pinhole K matrix" }
+        finiteNumberList(event["P"], 12, "P")
+        val source = event["source"] as? Map<*, *> ?: throw IllegalArgumentException("source required")
+        require(source.keys == CALIBRATION_SOURCE_KEYS) { "source keys must match schema exactly" }
+        val sourceWidth = source["width"] as? Int ?: throw IllegalArgumentException("source.width must be an integer")
+        val sourceHeight = source["height"] as? Int ?: throw IllegalArgumentException("source.height must be an integer")
+        require(sourceWidth in 1..16384 && sourceHeight in 1..16384) { "Invalid source dimensions" }
+        val intrinsicsSource = source["intrinsics_source"] as? String ?: throw IllegalArgumentException("source.intrinsics_source required")
+        require(Regex(LABEL).matches(intrinsicsSource)) { "Invalid source.intrinsics_source" }
+        require(source["value_type"] in setOf("float32", "float64")) { "Invalid source.value_type" }
+        val sk = finiteNumberList(source["K"], 9, "source.K")
+        require(sk[0] > 0.0 && sk[4] > 0.0) { "source.K focal lengths must be positive" }
+        val s2s = event["source_to_saved"] as? Map<*, *> ?: throw IllegalArgumentException("source_to_saved required")
+        require(s2s.keys == CALIBRATION_S2S_KEYS) { "source_to_saved keys must match schema exactly" }
+        val crop = s2s["crop"] as? Map<*, *> ?: throw IllegalArgumentException("source_to_saved.crop required")
+        require(crop.keys == CALIBRATION_CROP_KEYS) { "source_to_saved.crop keys must match schema exactly" }
+        require((crop["left"] as? Int) in 0..16383 && (crop["top"] as? Int) in 0..16383) { "Invalid crop origin" }
+        require((crop["width"] as? Int) in 1..16384 && (crop["height"] as? Int) in 1..16384) { "Invalid crop size" }
+        require((s2s["scaled_width"] as? Int) in 1..16384 && (s2s["scaled_height"] as? Int) in 1..16384) { "Invalid scaled size" }
+        require(s2s["rotation_cw_degrees"] in setOf(0, 90, 180, 270)) { "Invalid rotation_cw_degrees" }
+        require(s2s["mirror_horizontal"] is Boolean) { "mirror_horizontal must be boolean" }
+        require(s2s["operation_order"] == "crop,resize") { "operation_order must be crop,resize" }
+        require(s2s["pixel_center_convention"] in setOf("camera2_active_array", "integer_centers")) {
+            "Invalid pixel_center_convention"
+        }
+        finiteNumberList(s2s["matrix"], 9, "source_to_saved.matrix")
+        val distortion = event["distortion"] as? Map<*, *> ?: throw IllegalArgumentException("distortion required")
+        when (distortion["state"]) {
+            "reported" -> {
+                require(distortion.keys == CALIBRATION_REPORTED_DIST_KEYS) { "reported distortion keys must match schema exactly" }
+                require(distortion["model"] == "plumb_bob") { "Reported distortion requires plumb_bob model" }
+                require(distortion["coefficient_order"] in setOf("opencv_k1_k2_p1_p2_k3", "camera2_k1_k2_k3_p1_p2")) {
+                    "Unsupported distortion coefficient_order"
+                }
+                finiteNumberList(distortion["coefficients"], 5, "distortion.coefficients")
+                require(distortion["measured"] is Boolean) { "distortion.measured must be boolean" }
+            }
+            "not_exposed_by_source" -> {
+                require(distortion.keys == CALIBRATION_ABSENT_DIST_KEYS) { "absent distortion keys must match schema exactly" }
+                require(distortion["model"] == "none" && distortion["measured"] == false) {
+                    "Absent distortion must have model=none and measured=false"
+                }
+            }
+            else -> throw IllegalArgumentException("Unsupported distortion state")
+        }
+        CaptureProtocol.decimal(event, "first_source_frame_id")
+        CaptureProtocol.decimal(event, "first_native_timestamp_ns")
+        val clockId = event["native_clock_id"] as? String ?: throw IllegalArgumentException("native_clock_id required")
+        require(Regex(CLOCK_DOMAIN).matches(clockId)) { "Invalid native_clock_id: $clockId" }
+        if (CaptureProtocol.CALIBRATIONS !in channels) {
+            val schema = mcap.addSchema(
+                CaptureProtocol.CALIBRATION_SCHEMA,
+                "jsonschema",
+                asset(CaptureProtocol.CALIBRATION_SCHEMA_FILE),
+            )
+            channels[CaptureProtocol.CALIBRATIONS] = mcap.addChannel(CaptureProtocol.CALIBRATIONS, "json", schema, emptyMap())
+        }
+        json(CaptureProtocol.CALIBRATIONS, event)
+        emittedCalibrations.add(cid)
+        calibrationMessages++
+    }
+
     /** acquired / submitted / dropped evidence; written events are produced only by [accessUnit]. */
     @Synchronized fun frameEvent(event: Map<String, Any?>) {
         checkOpen()
         ledger.validateEvent(event)
         json(CaptureProtocol.FRAMES, event)
         ledger.acceptEvent(event)
+        (event["calibration_id"] as? String)?.let { seenFrameCalibrations.add(it) }
         if (event["state"] == "dropped") {
             val reason = event["reason"] as String
             dropReasons[reason] = (dropReasons[reason] ?: 0L) + 1
@@ -200,6 +294,7 @@ class H264CaptureWriter(
             val schema = when (topic) {
                 CaptureProtocol.VIDEO -> "foxglove.CompressedVideo"
                 POSE_TOPIC -> POSE_SCHEMA
+                CaptureProtocol.CALIBRATIONS -> CaptureProtocol.CALIBRATION_SCHEMA
                 else -> "stateaction.capture.${JSON_TOPICS.toMap().getValue(topic)}.v1"
             }
             mapOf("topic" to topic, "message_encoding" to encoding, "schema_name" to schema,
@@ -215,7 +310,7 @@ class H264CaptureWriter(
 
     @Synchronized fun stats(): Map<String, Any?> = ledger.stats() + mapOf(
         "video_messages" to videoMessages, "pose_messages" to poseMessages, "invalid_pose_events" to invalidPoses,
-        "sensor_events" to sensorEvents, "drops" to dropReasons.toMap(),
+        "sensor_events" to sensorEvents, "calibration_messages" to calibrationMessages, "drops" to dropReasons.toMap(),
         "motion_events" to motionCounts.mapKeys { it.key.id }, "closed" to closed, "close_outcome" to closeOutcome,
     )
 
@@ -235,6 +330,32 @@ class H264CaptureWriter(
         const val POSE_TOPIC = "/tracking/pose"
         const val POSE_SCHEMA = "geometry_msgs/msg/PoseStamped"
         const val UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+        const val LABEL = "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        const val CLOCK_DOMAIN = "^[a-z][a-z0-9_]{0,31}(\\.[a-z][a-z0-9_]{0,31}){0,3}$"
+        private const val MATRIX_BOUND = 1_000_000_000.0
+        private val CALIBRATION_KEYS = setOf(
+            "recording_id", "calibration_id", "stream_id", "model", "calibration_tier",
+            "saved_width", "saved_height", "K", "P", "source", "source_to_saved", "distortion",
+            "first_source_frame_id", "first_native_timestamp_ns", "native_clock_id",
+        )
+        private val CALIBRATION_SOURCE_KEYS = setOf("width", "height", "intrinsics_source", "value_type", "K")
+        private val CALIBRATION_S2S_KEYS = setOf(
+            "crop", "scaled_width", "scaled_height", "rotation_cw_degrees",
+            "mirror_horizontal", "operation_order", "pixel_center_convention", "matrix",
+        )
+        private val CALIBRATION_CROP_KEYS = setOf("left", "top", "width", "height")
+        private val CALIBRATION_REPORTED_DIST_KEYS = setOf("state", "model", "coefficient_order", "coefficients", "measured")
+        private val CALIBRATION_ABSENT_DIST_KEYS = setOf("state", "model", "measured")
+
+        private fun finiteNumberList(value: Any?, expectedSize: Int, field: String): List<Double> {
+            val list = value as? List<*> ?: throw IllegalArgumentException("$field must be a list of $expectedSize numbers")
+            require(list.size == expectedSize) { "$field must have $expectedSize items" }
+            return list.map { elem ->
+                val num = (elem as? Number)?.toDouble() ?: throw IllegalArgumentException("$field contains non-number")
+                require(num.isFinite() && num >= -MATRIX_BOUND && num <= MATRIX_BOUND) { "$field value out of range" }
+                num
+            }
+        }
         val JSON_TOPICS = listOf(
             CaptureProtocol.PROFILE_TOPIC to "Profile", CaptureProtocol.CLOCKS to "Clocks",
             CaptureProtocol.INVENTORY to "Inventory", CaptureProtocol.FRAMES to "FrameEvent",

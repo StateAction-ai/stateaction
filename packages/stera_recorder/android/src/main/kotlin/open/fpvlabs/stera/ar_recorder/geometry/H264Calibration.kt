@@ -1,5 +1,7 @@
 package open.fpvlabs.stera.ar_recorder.geometry
 
+import open.fpvlabs.stera.ar_recorder.data.h264.H264Evidence
+
 /**
  * Saved-pixel calibration of one H.264 take. The hardware/simulation H.264 path feeds ARCore's CPU image to the
  * codec without crop, resize, rotation or mirroring, so the saved raster is the identity of the *actual* source
@@ -10,14 +12,16 @@ package open.fpvlabs.stera.ar_recorder.geometry
  * Single producer-thread use; [report] is called after the producer has stopped.
  */
 class H264Calibration(private val encoderWidth: Int, private val encoderHeight: Int) {
-    private class Revision(
+    data class StoredRevision(
+        val revisionIndex: Int,
+        val calibrationId: String,
         val firstFrameIndex: Long,
         val raster: SavedRaster,
         val sourceIntrinsics: Map<String, Any>,
         val intrinsics: Map<String, Any>,
     )
 
-    private val revisions = ArrayList<Revision>()
+    private val revisions = ArrayList<StoredRevision>()
     private var acceptedFrames = 0L
     private var rejectedFrames = 0L
     private var changes = 0L
@@ -25,6 +29,11 @@ class H264Calibration(private val encoderWidth: Int, private val encoderHeight: 
     /** Previous accepted observation, independent of what was stored, so counters count changes not frames. */
     private var lastObserved: Map<String, Any>? = null
     var firstRejection: String? = null; private set
+
+    val revisionCount: Int get() = revisions.size
+    val latestRevision: StoredRevision? get() = revisions.lastOrNull()
+    val currentCalibrationId: String get() = revisions.lastOrNull()?.calibrationId ?: H264Evidence.RGB_CALIBRATION
+    fun calibrationIds(): List<String> = revisions.map { it.calibrationId }.ifEmpty { listOf(H264Evidence.RGB_CALIBRATION) }
 
     /**
      * Validates one frame's source image against the encoder raster and ARCore's intrinsics for it.
@@ -44,7 +53,9 @@ class H264Calibration(private val encoderWidth: Int, private val encoderHeight: 
         if (previous == null || !sameIntrinsics(previous, saved)) {
             if (previous != null) changes++
             if (revisions.size < MAX_REVISIONS) {
-                revisions.add(Revision(frameIndex, raster, source.toMap(), saved))
+                val index = revisions.size
+                val calId = calibrationIdForRevision(index)
+                revisions.add(StoredRevision(index, calId, frameIndex, raster, source.toMap(), saved))
             } else {
                 overflow++
             }
@@ -100,5 +111,9 @@ class H264Calibration(private val encoderWidth: Int, private val encoderHeight: 
             Math.abs((a.getValue(it) as Number).toDouble() - (b.getValue(it) as Number).toDouble()) <= 1e-6
         }
 
-    companion object { const val MAX_REVISIONS = 8 }
+    companion object {
+        const val MAX_REVISIONS = 8
+        fun calibrationIdForRevision(index: Int): String =
+            if (index == 0) H264Evidence.RGB_CALIBRATION else "${H264Evidence.RGB_CALIBRATION}_r$index"
+    }
 }

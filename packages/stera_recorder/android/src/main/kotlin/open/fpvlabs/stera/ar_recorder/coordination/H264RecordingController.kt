@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
 import com.google.ar.core.Frame
@@ -61,6 +62,7 @@ class H264RecordingController(
     private val anchor: H264Evidence.Anchor
     private val realtimeCameraClock: Boolean
     private val rgbClock: String
+    private val camera2CalibrationMetadata: H264Evidence.Camera2CalibrationMetadata
     private val encoder: H264RgbEncoder
     private var originNs: Long? = null
     private var nextSourceId = 0L
@@ -77,11 +79,19 @@ class H264RecordingController(
 
     init {
         val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val source = cameraManager.getCameraCharacteristics(cameraId).get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)
+        val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+        val source = characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)
         realtimeCameraClock = source == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
         if (!realtimeCameraClock && !encoderProfile.simulation) {
             throw H264PreflightException("Camera $cameraId timestamp source is not REALTIME; capture time cannot be mapped")
         }
+        val intrinsicCal = characteristics.get(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)
+        val lensDist = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            characteristics.get(CameraCharacteristics.LENS_DISTORTION)
+        } else {
+            null
+        }
+        camera2CalibrationMetadata = H264Evidence.camera2CalibrationMetadata(intrinsicCal, lensDist)
         rgbClock = if (realtimeCameraClock) H264Evidence.CAMERA_CLOCK else H264Evidence.SIMULATION_RECEIPT_CLOCK
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val plan = H264Evidence.SensorPlan(rgbClock, imuRequested,
@@ -102,7 +112,7 @@ class H264RecordingController(
         )
         if (encoderProfile.simulation) profile["mapped_timeline_semantics"] = "simulation_transport_only"
         setup = H264CaptureSetup(profile, H264Evidence.clocks(recordingId, anchor, rgbClock, realtimeCameraClock)) { acquired, accel, gyro ->
-            H264Evidence.inventory(plan, acquired, accel, gyro, calibration.inventoryState)
+            H264Evidence.inventory(plan, acquired, accel, gyro, calibration.inventoryState, calibration.calibrationIds())
         }
     }
 
@@ -147,17 +157,55 @@ class H264RecordingController(
                 }
                 // The calibration must describe the pixels about to be encoded; an impossible mapping is rejected here,
                 // before any frame identity exists, and counted.
+                val prevRevisionCount = calibration.revisionCount
                 calibration.observe(nextSourceId, image.width, image.height, sourceIntrinsics)?.let { reason ->
                     calibrationRejected++
                     if (metrics.firstRgbCaptureError == null) metrics.firstRgbCaptureError = "Calibration rejected: $reason"
                     return false
                 }
+                val newRevision = if (calibration.revisionCount > prevRevisionCount) calibration.latestRevision else null
                 val id = nextSourceId++
                 val mappedNs = anchor.map(accepted.cameraNs)
                 val ptsUs = pts.allocate(accepted.cameraNs, originNs ?: accepted.cameraNs.also { originNs = it })
+                val calibrationId = calibration.currentCalibrationId
                 val event = H264Evidence.acquired(recordingId, id, accepted.cameraNs, rgbClock, mappedNs, ptsUs,
-                    frameNs, image.timestamp, accepted.metadataSensorNs)
-                queue { evidence -> evidence.frameEvent(event); evidence.pose(event, trackingState, pose) }
+                    frameNs, image.timestamp, accepted.metadataSensorNs, calibrationId = calibrationId)
+                val calibrationMessage = newRevision?.let { rev ->
+                    H264Evidence.calibrationV2(
+                        recordingId = recordingId,
+                        calibrationId = rev.calibrationId,
+                        raster = H264Evidence.RasterGeometry(
+                            sourceWidth = rev.raster.sourceWidth,
+                            sourceHeight = rev.raster.sourceHeight,
+                            cropLeft = rev.raster.cropLeft,
+                            cropTop = rev.raster.cropTop,
+                            cropWidth = rev.raster.cropWidth,
+                            cropHeight = rev.raster.cropHeight,
+                            scaledWidth = rev.raster.scaledWidth,
+                            scaledHeight = rev.raster.scaledHeight,
+                            rotationCwDegrees = rev.raster.rotationCwDegrees,
+                            mirrorHorizontal = rev.raster.mirrorHorizontal,
+                            savedWidth = rev.raster.savedWidth,
+                            savedHeight = rev.raster.savedHeight,
+                            sourceToSavedMatrix = rev.raster.sourceToSaved().toList(),
+                        ),
+                        sourceIntrinsics = rev.sourceIntrinsics,
+                        savedIntrinsics = rev.intrinsics,
+                        firstSourceFrameId = rev.firstFrameIndex,
+                        firstNativeTimestampNs = accepted.cameraNs,
+                        nativeClockId = rgbClock,
+                        calibrationTier = camera2CalibrationMetadata.calibrationTier,
+                        intrinsicsSource = "arcore_image_intrinsics",
+                        valueType = "float32",
+                        pixelCenterConvention = "integer_centers",
+                        distortion = camera2CalibrationMetadata.distortion,
+                    )
+                }
+                queue { evidence ->
+                    if (calibrationMessage != null) evidence.calibration(calibrationMessage)
+                    evidence.frameEvent(event)
+                    evidence.pose(event, trackingState, pose)
+                }
                 pending[ptsUs] = Pending(id, mappedNs)
                 val queued = encoder.submit(image, ptsUs) {
                     queue { evidence -> evidence.frameEvent(event + ("state" to "submitted")) }

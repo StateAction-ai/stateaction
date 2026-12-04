@@ -13,8 +13,12 @@ object CaptureProtocol {
     const val GYRO = "/stateaction/imu/gyro"
     const val SENSORS = "/stateaction/sensor_events"
     const val INVENTORY = "/stateaction/inventory"
+    const val CALIBRATIONS = "/stateaction/calibrations"
+    const val CALIBRATION_SCHEMA = "stateaction.capture.Calibration.v2"
+    const val CALIBRATION_SCHEMA_FILE = "Calibration.v2.schema.json"
     const val CLOSE = "/stateaction/close"
     const val MAX_PENDING = 4
+    const val MAX_CALIBRATIONS = 64
     const val MAX_ACCESS_UNIT = 16 * 1024 * 1024 - 4096
     val TIME_BASE: Map<String, Int> = mapOf("numerator" to 1, "denominator" to 1_000_000)
 

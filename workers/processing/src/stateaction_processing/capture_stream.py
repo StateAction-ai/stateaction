@@ -472,7 +472,11 @@ class CaptureStream:
                     if early is not None:
                         try_join(j, early[0], early[1])
                     yield from release_ready(False)
-                elif topics[topic][2] == "json":
+                elif (
+                    topic == T_CALIBRATIONS
+                    and schemas[channels[item.channel_id].schema_id].name
+                    == CALIBRATION_V2
+                ) or (topic in topics and topics[topic][2] == "json"):
                     is_cal_v2 = (
                         topic == T_CALIBRATIONS
                         and schemas[channels[item.channel_id].schema_id].name
@@ -558,6 +562,24 @@ class CaptureStream:
                                 {"encoder_pts_us": e["encoder_pts_us"]},
                             )
                             cid = e["calibration_id"]
+                            calibration = calibration_revisions.get(cid)
+                            if calibration is not None and cid not in last_id_by_cal:
+                                _req(
+                                    (
+                                        sid,
+                                        e["native_timestamp_ns"],
+                                        e["native_clock_id"],
+                                        e["stream_id"],
+                                    )
+                                    == (
+                                        calibration["first_source_frame_id"],
+                                        calibration["first_native_timestamp_ns"],
+                                        calibration["native_clock_id"],
+                                        calibration["stream_id"],
+                                    ),
+                                    "E_CALIBRATION_ASSOCIATION",
+                                    cid,
+                                )
                             if optional is not None:
                                 _req(
                                     e["clock_mapping_revision"]
@@ -565,27 +587,6 @@ class CaptureStream:
                                     "E_CLOCK_MISMATCH",
                                     sid,
                                 )
-                                calibration = calibration_revisions.get(cid)
-                                if (
-                                    calibration is not None
-                                    and cid not in last_id_by_cal
-                                ):
-                                    _req(
-                                        (
-                                            sid,
-                                            e["native_timestamp_ns"],
-                                            e["native_clock_id"],
-                                            e["stream_id"],
-                                        )
-                                        == (
-                                            calibration["first_source_frame_id"],
-                                            calibration["first_native_timestamp_ns"],
-                                            calibration["native_clock_id"],
-                                            calibration["stream_id"],
-                                        ),
-                                        "E_CALIBRATION_ASSOCIATION",
-                                        cid,
-                                    )
                                 optional.acquired(e)
                             _req(
                                 cid in last_id_by_cal
@@ -828,6 +829,16 @@ class CaptureStream:
                 "calibrations": len(present),
                 **optional.finish(inventory, close),
             }
+        elif calibration_revisions:
+            unknown = calibration_revisions.keys() - calibrations.keys()
+            _req(not unknown, "E_CALIBRATION_UNKNOWN", sorted(unknown))
+            for cid in calibration_revisions:
+                _req(
+                    calibrations[cid]["stream_id"] == "rgb",
+                    "E_CALIBRATION_VALUES",
+                    cid,
+                )
+                _req(cid in last_id_by_cal, "E_CALIBRATION_ASSOCIATION", cid)
         rep.calibrations = list(calibration_revisions.values())
         rep.accepted = True
 
@@ -926,15 +937,23 @@ class CaptureStream:
     ) -> None:
         want = topics.get(c.topic)
         s = schemas.get(c.schema_id)
-        allowed = (
-            (want, (CALIBRATION_V2, "jsonschema", "json"))
-            if c.topic == T_CALIBRATIONS and want is not None
-            else (want,)
-        )
+        if c.topic == T_CALIBRATIONS:
+            # Additive Calibration.v2 is allowed on both v1.1 and v1.2 captures (SA-168 / SA-182).
+            allowed = (
+                (want, (CALIBRATION_V2, "jsonschema", "json"))
+                if want is not None
+                else ((CALIBRATION_V2, "jsonschema", "json"),)
+            )
+            _req(
+                s is not None and (s.name, s.encoding, c.message_encoding) in allowed,
+                "E_CHANNEL_ENCODING",
+                c.topic,
+            )
+            return
         _req(
             s is not None
             and want is not None
-            and (s.name, s.encoding, c.message_encoding) in allowed,
+            and (s.name, s.encoding, c.message_encoding) == want,
             "E_CHANNEL_ENCODING",
             c.topic,
         )
