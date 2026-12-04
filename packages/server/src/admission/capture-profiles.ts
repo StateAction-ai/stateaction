@@ -26,6 +26,10 @@ export const STATEACTION_MOBILE_CHANNELS = [
   ["/stateaction/close", "stateaction.capture.Close.v1", "json"],
 ] as const;
 
+export const STATEACTION_MOBILE_OPTIONAL_CHANNELS = [
+  ["/stateaction/calibrations", "stateaction.capture.Calibration.v2", "json"],
+] as const;
+
 export const CAPTURE_SOURCES = [
   {
     id: "stateaction_mobile@1",
@@ -47,14 +51,29 @@ export function matchCaptureSource(declaration: {
   channels: readonly CaptureChannel[];
 }) {
   const { channels } = declaration;
+  const allowedChannels = [
+    ...STATEACTION_MOBILE_CHANNELS,
+    ...STATEACTION_MOBILE_OPTIONAL_CHANNELS,
+  ];
   return CAPTURE_SOURCES.find(
     (source) =>
       declaration.captureFormat === source.captureFormat &&
       declaration.rgbProfile === source.rgbProfile &&
-      channels.length === STATEACTION_MOBILE_CHANNELS.length &&
+      channels.length >= STATEACTION_MOBILE_CHANNELS.length &&
+      channels.length <= allowedChannels.length &&
+      new Set(channels.map((c) => c.topic)).size === channels.length &&
       STATEACTION_MOBILE_CHANNELS.every(([topic, schema, encoding]) =>
         channels.some(
           (channel) =>
+            channel.topic === topic &&
+            channel.schema_name === schema &&
+            channel.message_encoding === encoding &&
+            channel.clock_domain === "unix",
+        ),
+      ) &&
+      channels.every((channel) =>
+        allowedChannels.some(
+          ([topic, schema, encoding]) =>
             channel.topic === topic &&
             channel.schema_name === schema &&
             channel.message_encoding === encoding &&

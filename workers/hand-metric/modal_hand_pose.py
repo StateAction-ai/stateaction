@@ -33,6 +33,9 @@ models = modal.Volume.from_name(settings.MODELS_VOLUME, version=2)
 VIDIHAND2_REPO = "https://github.com/NTUYWANG103/ViDiHand"
 VIDIHAND2_REV = "23cf80c"
 VIDIHAND2_SRC = "/opt/vidihand2-src"
+DA3_REPO = "https://github.com/ByteDance-Seed/Depth-Anything-3"
+DA3_REV = "3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
+DA3_SRC = "/opt/da3-src"
 HAND_METRIC_VENV = "/opt/hand-metric-venv"
 APP_ROOT = "/app"
 _ignore = ["**/__pycache__", "**/tests/**", "**/.venv*/**"]
@@ -80,10 +83,12 @@ image = (
         (
             f"/root/.local/bin/uv pip install --python {HAND_METRIC_VENV}/bin/python "
             "--extra-index-url https://download.pytorch.org/whl/cu128 "
-            "torch==2.7.0+cu128 numpy==1.26.4 opencv-python-headless==4.10.0.84 "
-            "scipy==1.12.0 smplx==0.1.28 safetensors==0.8.0 'PyYAML>=6,<7' "
-            "Pillow==10.2.0 imageio-ffmpeg==0.6.0 'huggingface-hub[cli]==0.36.2' "
-            "'tqdm>=4.66,<5' einops==0.8.2 'setuptools<81' wheel pip"
+            "torch==2.7.0+cu128 torchvision==0.22.0+cu128 numpy==1.26.4 "
+            "opencv-python-headless==4.10.0.84 scipy==1.12.0 smplx==0.1.28 "
+            "safetensors==0.8.0 'PyYAML>=6,<7' Pillow==10.2.0 imageio==2.37.0 "
+            "imageio-ffmpeg==0.6.0 'huggingface-hub[cli]==0.36.2' 'tqdm>=4.66,<5' "
+            "einops==0.8.2 omegaconf==2.3.0 addict==2.4.0 trimesh==4.6.4 "
+            "plyfile==1.1 pillow-heif==0.22.0 e3nn==0.5.6 'setuptools<81' wheel pip"
         ),
         (
             f"/root/.local/bin/uv pip install --python {HAND_METRIC_VENV}/bin/python "
@@ -92,6 +97,17 @@ image = (
         f"git clone --quiet {VIDIHAND2_REPO} {VIDIHAND2_SRC}",
         f"git -C {VIDIHAND2_SRC} checkout --quiet {VIDIHAND2_REV}",
         f"rm -rf {VIDIHAND2_SRC}/.git",
+        f"git clone --quiet {DA3_REPO} {DA3_SRC}",
+        f"git -C {DA3_SRC} checkout --quiet {DA3_REV}",
+        (
+            f"/root/.local/bin/uv pip install --python {HAND_METRIC_VENV}/bin/python "
+            f"--no-deps {DA3_SRC}"
+        ),
+        f"rm -rf {DA3_SRC}",
+        (
+            f"{HAND_METRIC_VENV}/bin/python -c "
+            "'from depth_anything_3.api import DepthAnything3; assert DepthAnything3 is not None'"
+        ),
     )
     .env(ENV)
     .add_local_python_source("modal_hand_pose_settings", copy=True)
