@@ -146,6 +146,7 @@ const VERSIONS = [
   18,
   ...SA150,
   25,
+  26,
 ];
 
 test("published migrations preserve pinned bytes and SA-150 is additive", async () => {
@@ -190,6 +191,7 @@ test("published migrations preserve pinned bytes and SA-150 is additive", async 
     ],
   );
   assert.equal(files[24]?.name, "025_recipe_graph.sql");
+  assert.equal(files[25]?.name, "026_graph_terminal_slot_recovery.sql");
 });
 
 test("migrations apply to an empty database with an unprivileged owner", async () => {

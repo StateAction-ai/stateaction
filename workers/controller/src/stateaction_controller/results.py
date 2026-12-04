@@ -2,6 +2,7 @@
 
 import json
 import re
+import zlib
 
 from stateaction_contracts import validate_value
 
@@ -68,6 +69,26 @@ def parse_graph_result(value, call_id):
     receipt = value["receipt"]
     if value["exitCode"] != 0:
         return value if receipt is None else None
+    if (
+        isinstance(receipt, dict)
+        and receipt.keys() == {"zlib"}
+        and isinstance(receipt["zlib"], bytes)
+        and 0 < len(receipt["zlib"]) <= 1000000
+    ):
+        try:
+            decomp = zlib.decompressobj()
+            raw = decomp.decompress(receipt["zlib"], 1000001)
+            if (
+                not decomp.eof
+                or decomp.unconsumed_tail
+                or decomp.unused_data
+                or len(raw) > 1000000
+            ):
+                return None
+            receipt = json.loads(raw)
+        except (zlib.error, ValueError, TypeError, RecursionError):
+            return None
+        value = {**value, "receipt": receipt}
     if (
         not isinstance(receipt, dict)
         or receipt.keys() != {"receipt", "files"}
