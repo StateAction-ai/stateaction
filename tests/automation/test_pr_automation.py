@@ -201,6 +201,11 @@ class IdentityTests(unittest.TestCase):
         pr = pull()
         self.assertEqual(pr["head"]["ref"], LINEAR_BRANCH)
         self.assertEqual(validate_pr(pr, REPO, []), "SA-11")
+        pr_underscore = pull()
+        pr_underscore["head"]["ref"] = (
+            "wanghujie/sa-11-fix-modal-blobcreate-401-on-graph_worker"
+        )
+        self.assertEqual(validate_pr(pr_underscore, REPO, []), "SA-11")
 
     def test_missing_malformed_or_wrong_issue_linear_prefix_is_rejected(self):
         for branch in (
@@ -210,6 +215,9 @@ class IdentityTests(unittest.TestCase):
             "wanghujie/sa-12-wrong-issue",
             "wanghujie/SA-11-wrong-case",
             "wanghujie/sa-11-",
+            "wanghujie/sa-11-_leading",
+            "wanghujie/sa-11-trailing_",
+            "wanghujie/sa-11-double__underscore",
         ):
             with self.subTest(branch=branch):
                 pr = pull()

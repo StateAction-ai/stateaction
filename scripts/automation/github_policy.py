@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 TITLE = re.compile(r"^(SA-[1-9][0-9]*): (\S(?:[^\r\n]*\S)?)$")
 BRANCH = re.compile(
-    r"^[A-Za-z0-9][A-Za-z0-9._-]*/(sa-[1-9][0-9]*)-[a-z0-9]+(?:-[a-z0-9]+)*$"
+    r"^[A-Za-z0-9][A-Za-z0-9._-]*/(sa-[1-9][0-9]*)-[a-z0-9]+(?:[-_][a-z0-9]+)*$"
 )
 DECLARATION = re.compile(r"^\s*(Refs|Fixes)\s+(.*?)\s*$", re.MULTILINE | re.IGNORECASE)
 # GitHub task items: -, *, + or `1.` bullets, optionally nested in a quote, `[ ]`/`[]` open.
