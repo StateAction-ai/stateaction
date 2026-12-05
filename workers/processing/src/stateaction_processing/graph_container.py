@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+import zlib
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -225,5 +226,11 @@ def run_graph_bootstrap(raw, call_id, *, module, budget_seconds, env=os.environ)
                 payload = file.read(1000001)
             if len(payload) > 1000000:
                 raise ValueError("Graph receipt exceeds its bound")
-            result["receipt"] = json.loads(payload)
+            # Modal async invocations offload return values > 8 KiB via BlobCreate,
+            # which restrict_modal_access=True blocks with 401. Compress larger
+            # receipts inline so they stay under Modal's 8 KiB inline threshold.
+            if len(payload) > 4096:
+                result["receipt"] = {"zlib": zlib.compress(payload, level=9)}
+            else:
+                result["receipt"] = json.loads(payload)
     return result

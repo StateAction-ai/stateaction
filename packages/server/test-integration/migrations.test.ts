@@ -146,6 +146,7 @@ const VERSIONS = [
   18,
   ...SA150,
   25,
+  26,
 ];
 
 test("published migrations preserve pinned bytes and SA-150 is additive", async () => {
@@ -190,6 +191,7 @@ test("published migrations preserve pinned bytes and SA-150 is additive", async 
     ],
   );
   assert.equal(files[24]?.name, "025_recipe_graph.sql");
+  assert.equal(files[25]?.name, "026_graph_terminal_slot_recovery.sql");
 });
 
 test("migrations apply to an empty database with an unprivileged owner", async () => {
@@ -441,9 +443,10 @@ test("025 maps a v024 failed run only after its exact stage evidence is recorded
     );
   const before = (await source()).rows;
   assert.equal(before[0].receipt_sha256, requestSha256(receipt));
-  assert.deepEqual((await migrateDatabase({ ownerUrl: db.ownerUrl })).applied, [
-    25,
-  ]);
+  assert.deepEqual(
+    (await migrateDatabase({ ownerUrl: db.ownerUrl })).applied,
+    [25, 26],
+  );
   assert.deepEqual((await source()).rows, before);
   assert.deepEqual(
     (
@@ -606,7 +609,10 @@ test("015–025 preserve populated legacy records, review selection and exact fi
       ).rows;
     const savedFiles = await inventory();
     assert.ok(savedFiles.length > 0);
-    assert.deepEqual((await applyMigrations(client, migrations)).applied, [25]);
+    assert.deepEqual(
+      (await applyMigrations(client, migrations)).applied,
+      [25, 26],
+    );
     assert.deepEqual(await rows(), before);
     assert.deepEqual(await inventory(), savedFiles);
     assert.deepEqual(
