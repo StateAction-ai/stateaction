@@ -11,7 +11,7 @@ import "package:stera/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:provider/provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 class ArStatusBar extends StatelessWidget {
   const ArStatusBar({super.key});

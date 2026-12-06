@@ -2,8 +2,7 @@
 """Decode every MCAP message and export a local, explicitly retimed preview.
 
 Run with the lightweight requirements-inspection.txt environment. Raw inputs
-are read only; all outputs go into the session's inspection directory. The SDK
-compatibility patch is loaded directly, avoiding its heavy model imports.
+are read only; all outputs go into the session's inspection directory. Legacy ROS 2 message names are normalized before decoding.
 """
 
 from __future__ import annotations
@@ -14,9 +13,10 @@ import hashlib
 import io
 import json
 import math
-import runpy
+import re
 import subprocess
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import datetime, timezone
 from fractions import Fraction
 from importlib.metadata import version
@@ -147,8 +147,6 @@ def main():
         for path in raw_paths
         if path.exists()
     }
-    compat = root / "stera-sdk/src/stera/data/mcap/_compat.py"
-    runpy.run_path(str(compat))["patch_mcap_ros2"]()
     factory = DecoderFactory()
     with source.open("rb") as stream:
         summary = make_reader(stream).get_summary()
@@ -211,6 +209,12 @@ def main():
             try:
                 key = (channel.message_encoding, schema.id)
                 if key not in decoders:
+                    # mcap-ros2-support expects pkg/Type in schema references.
+                    if schema.encoding == "ros2msg":
+                        schema = replace(
+                            schema,
+                            data=re.sub(rb"(\b\w+)/msg/(\w+)", rb"\1/\2", schema.data),
+                        )
                     decoders[key] = factory.decoder_for(
                         channel.message_encoding, schema
                     )
@@ -517,7 +521,8 @@ def main():
         ],
         pose_rows,
     )
-    write_csv(output / "imu.csv", list(imu_rows[0]), imu_rows)
+    if imu_rows:
+        write_csv(output / "imu.csv", list(imu_rows[0]), imu_rows)
     depth = np.stack(depth_arrays)
     np.savez_compressed(
         output / "depth.npz",
@@ -650,20 +655,26 @@ def main():
     }
     imu_array = np.asarray(
         [[row[k] for k in ("ax", "ay", "az", "gx", "gy", "gz")] for row in imu_rows]
-    )
+    ).reshape(-1, 6)
     unchanged_acc = np.all(imu_array[1:, :3] == imu_array[:-1, :3], axis=1)
     unchanged_gyro = np.all(imu_array[1:, 3:] == imu_array[:-1, 3:], axis=1)
     held = {
         "comparison_order": "MCAP file order",
-        "adjacent_pairs": len(imu_rows) - 1,
+        "adjacent_pairs": len(unchanged_acc),
         "acceleration_unchanged_pairs": int(unchanged_acc.sum()),
-        "acceleration_unchanged_fraction": float(unchanged_acc.mean()),
+        "acceleration_unchanged_fraction": float(unchanged_acc.mean())
+        if len(unchanged_acc)
+        else None,
         "angular_velocity_unchanged_pairs": int(unchanged_gyro.sum()),
-        "angular_velocity_unchanged_fraction": float(unchanged_gyro.mean()),
+        "angular_velocity_unchanged_fraction": float(unchanged_gyro.mean())
+        if len(unchanged_gyro)
+        else None,
         "both_unchanged_pairs": int((unchanged_acc & unchanged_gyro).sum()),
         "at_least_one_unchanged_fraction": float(
             (unchanged_acc | unchanged_gyro).mean()
-        ),
+        )
+        if len(unchanged_acc)
+        else None,
     }
     metadata_fields = {
         "total_rgb_frames": RGB,
@@ -767,11 +778,10 @@ def main():
     provenance_paths = [
         Path(__file__).resolve(),
         root / "requirements-inspection.txt",
-        compat,
     ]
     source_dir = (
         root
-        / "packages/stera_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder"
+        / "packages/stateaction_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder"
     )
     provenance_paths += [
         source_dir / relative
@@ -794,9 +804,6 @@ def main():
         "provenance": {str(p.relative_to(root)): sha256(p) for p in provenance_paths},
         "repository_commits": {
             "monorepo": run(["git", "-C", str(root), "rev-parse", "HEAD"]).strip(),
-            "stera-sdk": run(
-                ["git", "-C", str(root / "stera-sdk"), "rev-parse", "HEAD"]
-            ).strip(),
         },
         "dependencies": {
             name: version(name)
@@ -980,10 +987,15 @@ def main():
         f"- Camera poses: {len(pose_rows)} finite poses; all camera, TF and trajectory quaternion norms "
         "within 1e-4 of one. Original values exported without normalization.",
         f"- IMU: {len(imu_rows):,} finite samples; orientation unavailable in "
-        f"{qa['imu']['orientation_unavailable_count']:,}. Of {held['adjacent_pairs']:,} adjacent file-order pairs, "
-        f"acceleration is unchanged in {held['acceleration_unchanged_fraction']:.3%}, "
-        f"gyro in {held['angular_velocity_unchanged_fraction']:.3%}, "
-        f"and at least one is unchanged in {held['at_least_one_unchanged_fraction']:.3%}.",
+        f"{qa['imu']['orientation_unavailable_count']:,}. "
+        + (
+            f"Of {held['adjacent_pairs']:,} adjacent file-order pairs, "
+            f"acceleration is unchanged in {held['acceleration_unchanged_fraction']:.3%}, "
+            f"gyro in {held['angular_velocity_unchanged_fraction']:.3%}, "
+            f"and at least one is unchanged in {held['at_least_one_unchanged_fraction']:.3%}."
+            if held["adjacent_pairs"]
+            else "There are no adjacent IMU samples to compare."
+        ),
         f"- Sparse point clouds: {len(topics['/map/point_cloud'])} messages / {cloud_points:,} point records; "
         f"buffer bounds and fields checked; **{cloud_nonfinite_points:,} point records have nonfinite "
         f"XYZ/confidence values in {cloud_nonfinite_messages} messages**. "

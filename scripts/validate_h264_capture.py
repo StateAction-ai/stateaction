@@ -4,17 +4,18 @@
 For each file this script, without using any recorder code:
 
 1. reads it with the official ``mcap`` reader (``validate_crcs=True``), requires the generic (empty) header profile,
-   a summary with chunk indexes and the exact v1.1 topic set;
+   a summary with chunk indexes and the expected H.264 topics;
 2. flattens the chunked/indexed production layout into the portable layout (same Schema/Channel/Message records in
    file order, no chunks/indexes/metadata) and runs the SA-50 Python reference checker ``capture_conformance.check``,
-   which applies the strict schemas, frame lifecycle, sequence, timestamp, calibration and Close-count rules;
+   which applies the strict schemas, frame lifecycle, sequence, timestamp, calibration and Close-count rules.
+   Captures with Calibration.v2 use the current processing worker's strict stream checker;
 3. writes the access units to an Annex B elementary stream and decodes it with ffprobe/ffmpeg, checking decoded frame
    count, picture types (no B), IDR spacing on the capture timeline, raster and AVC profile/level;
 4. prints a JSON receipt with hashes and counts. Captures stay where they are; nothing is copied into Git.
 
 Run with the contract's pinned readers::
 
-    uv run --no-project --with mcap==1.6.0 --with jsonschema==4.25.1 --with protobuf==6.33.0 \\
+    uv run --project workers/processing --locked --with mcap==1.6.0 \\
         python -I scripts/validate_h264_capture.py --profile h264_mcap_simulation_v1 CAPTURE.mcap ...
 """
 
@@ -39,6 +40,7 @@ import capture_conformance as cc  # noqa: E402
 OP_CHUNK = 6
 CONTRACT_TOPICS = {
     "/stateaction/capture_profile",
+    "/stateaction/calibrations",
     "/stateaction/clocks",
     "/stateaction/inventory",
     "/stateaction/frame_events",
@@ -145,6 +147,10 @@ def official(path: Path) -> dict:
         "chunk_indexes": len(summary.chunk_indexes),
         "topics": dict(sorted(topics.items())),
         "video": video,
+        "calibration_v2": any(
+            schema.name == "stateaction.capture.Calibration.v2"
+            for schema in summary.schemas.values()
+        ),
     }
 
 
@@ -228,11 +234,30 @@ def validate(path: Path, profile: str, synthetic: bool = False) -> dict:
     data = path.read_bytes()
     off = official(path)
     flat = flatten(data)
-    result = cc.check(flat)
-    require(
-        result["outcome"] == "accept", f"SA-50 checker rejected: {result['errors']}"
-    )
-    facts = result["facts"]
+    if off["calibration_v2"]:
+        from stateaction_processing.capture_stream import CaptureStream
+
+        with path.open("rb") as source:
+            capture = CaptureStream(source, expected_profile=profile)
+            for _ in capture:
+                pass
+        require(capture.accepted, "capture stream did not accept the recording")
+        frame_counts = capture.report.frame_counts
+        video_messages = capture.report.video_messages
+        sensor_events = list(
+            map(json.loads, _json_topic(flat, "/stateaction/sensor_events"))
+        )
+        checker = {"capture_stream_checker": "accept"}
+    else:
+        result = cc.check(flat)
+        require(
+            result["outcome"] == "accept", f"SA-50 checker rejected: {result['errors']}"
+        )
+        facts = result["facts"]
+        frame_counts = facts["frame_event_counts"]
+        video_messages = len(facts["video"])
+        sensor_events = facts["sensor_events"]
+        checker = {"sa50_checker": "accept"}
     decoded = [cc.decode_video(v) for v in off["video"]]
     profile_msgs = [
         json.loads(m) for m in _json_topic(flat, "/stateaction/capture_profile")
@@ -277,10 +302,10 @@ def validate(path: Path, profile: str, synthetic: bool = False) -> dict:
         "bytes": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
         "official_reader": {k: v for k, v in off.items() if k != "video"},
-        "sa50_checker": "accept",
+        **checker,
         "close": close,
-        "frame_event_counts": facts["frame_event_counts"],
-        "video_messages": len(facts["video"]),
+        "frame_event_counts": frame_counts,
+        "video_messages": video_messages,
         "idr_written": len(idr_times),
         "max_idr_gap_ms": round(max(gaps) / 1e6, 1) if gaps else None,
         "capture_span_ms": round(
@@ -306,11 +331,7 @@ def validate(path: Path, profile: str, synthetic: bool = False) -> dict:
             ),
         },
         "tracking_states": sorted(
-            {
-                e["tracking_state"]
-                for e in facts["sensor_events"]
-                if e.get("tracking_state")
-            }
+            {e["tracking_state"] for e in sensor_events if e.get("tracking_state")}
         ),
         "encoder": profile_msgs[0].get("encoder"),
         "qualification": profile_msgs[0]["qualification"],

@@ -18,9 +18,9 @@ mkdir -p "$CAPTURE_TEST_RESULTS"
 # Incremental Gradle tasks; no production app install and no connectedAndroidTest.
 (
   cd "$CAPTURE_APP_ROOT/android"
-  ./gradlew :stera_recorder:testDebugUnitTest :stera_recorder:assembleDebugAndroidTest --console=plain
+  ./gradlew :stateaction_recorder:testDebugUnitTest :stateaction_recorder:assembleDebugAndroidTest --console=plain
 ) | tee "$CAPTURE_TEST_RESULTS/build.log"
-CAPTURE_TEST_APK="$CAPTURE_APP_ROOT/build/stera_recorder/outputs/apk/androidTest/debug/stera_recorder-debug-androidTest.apk"
+CAPTURE_TEST_APK="$CAPTURE_APP_ROOT/build/stateaction_recorder/outputs/apk/androidTest/debug/stateaction_recorder-debug-androidTest.apk"
 # Verify the personal full user and exact package scope before any mutation.
 python3 "$SCRIPT_DIR/android_personal_device.py" --serial "$CAPTURE_EMULATOR_SERIAL" --user 0 install \
   --package open.fpvlabs.stera.ar_recorder.test --apk "$CAPTURE_TEST_APK" --test-apk

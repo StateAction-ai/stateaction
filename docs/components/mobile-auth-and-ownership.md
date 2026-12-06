@@ -138,7 +138,7 @@ journals, receipts and recorder settings are preserved.
 rewrites an owner; conflicting writes raise `OwnerConflict`.
 
 1. On the intentional Start, the recorder calls its host `RecordingStartGate`
-   (`packages/stera_recorder`) **before** the native call. `CaptureOwnerGate`
+   (`packages/stateaction_recorder`) **before** the native call. `CaptureOwnerGate`
    persists an owner intent for the verified capture owner, or denies Start
    ("Sign in as an active collector to record.") so native is never invoked.
 2. After native Start returns the output directory, the gate binds the
@@ -194,7 +194,7 @@ when the same owner is verified again.
   the real form through `AuthProvider` to the fixture.
 - `apps/mobile/test/src/modules/capture_ownership/`: ledger durability,
   immutability, path resolution, corrupt-ledger fail-closed and gate cases.
-- `packages/stera_recorder/test/recording_start_gate_test.dart`: gate runs
+- `packages/stateaction_recorder/test/recording_start_gate_test.dart`: gate runs
   before native Start; denial never reaches native; native failure aborts.
 - Emulator simulation: see `docs/validation/sa-17-mobile-auth.json`.
 - **Real backend** (`apps/mobile/test_backend/`, Nx project

@@ -70,8 +70,8 @@ Historical replay (local, private user capture, never committed):
 
 - **Published golden fixture**: codec/timeline/reader correctness only (64×48 baseline, 5 frames, one dropped acquisition). No hand utility.
 - **Historical replay**: real hands from the user's own 2026-10-22 Android capture, software H.264, synthetic contract timing. Detection counts and visual alignment only; not accuracy.
-- **Android emulator, SA-60 prototype** (`receipts/sa60-prototype-diagnosis.json`): **rejected**. Container: valid indexed structure but zero chunk and data-section CRCs (`E_CONTAINER_CHUNK_CRC_ABSENT`). Payloads (diagnostic only): pre-contract "experimental" JSON schemas (`E_SCHEMA_MISMATCH`), FrameEvent/MotionEvent schema violations (`E_SCHEMA_MALFORMED`), no Profile/Clocks/Inventory/Close messages, and extra non-contract topics (`E_CHANNEL_ENCODING`).
-- **Android emulator, SA-51 native recorder** (`receipts/native51-emulator-simulation.json`): the actual ArRecorderImpl/ARCore/MediaCodec output from a virtual scene, explicitly `h264_mcap_simulation_v1` / `simulation_only`. It qualifies the indexed-container → strict contract → decode → CPU → real viewer path only. It does not qualify the hardware encoder, camera clock or hand utility (the scene has no hands).
+- **Android emulator, SA-60 prototype**: **rejected**. Container: valid indexed structure but zero chunk and data-section CRCs (`E_CONTAINER_CHUNK_CRC_ABSENT`). Payloads (diagnostic only): pre-contract "experimental" JSON schemas (`E_SCHEMA_MISMATCH`), FrameEvent/MotionEvent schema violations (`E_SCHEMA_MALFORMED`), no Profile/Clocks/Inventory/Close messages, and extra non-contract topics (`E_CHANNEL_ENCODING`).
+- **Android emulator, SA-51 native recorder**: the actual ArRecorderImpl/ARCore/MediaCodec output from a virtual scene, explicitly `h264_mcap_simulation_v1` / `simulation_only`. It qualifies the indexed-container → strict contract → decode → CPU → real viewer path only. It does not qualify the hardware encoder, camera clock or hand utility (the scene has no hands).
 - **Physical Android capture** (pending user recording): the only class that can inform real hand usefulness, codec and clock behaviour.
 
 ## Pilot hand-usefulness rubric (proposed thresholds; staff calibration pending)
@@ -96,4 +96,4 @@ A failed rubric or viewer qualification is a blocking finding. It is not resolve
 - Whole-file reads bounded by `--max-source-bytes` (chunks individually bounded at 64 MiB); this is not a two-hour/1080p streaming or thermal qualification. Compressed chunks, attachments, metadata and top-level messages outside chunks are rejected rather than supported. Forward-compatible extra record fields are rejected as `E_CONTAINER_RECORD_LENGTH`.
 - Chunked positive tests use `tests/indexed_fixture.py`: legal re-framings of the published golden corpus whose projection is byte-identical to the flat golden. They are container fixtures, not recordings.
 - Headless Linux Chrome with software WebGL only; no signed URL/R2/auth/Next.js/React lifecycle test.
-- Generated MCAP/MP4/RRD/NPZ/screenshots stay under ignored `artifacts/`. Only scripts, locks and non-sensitive receipts in `receipts/` are tracked.
+- Generated MCAP/MP4/RRD/NPZ/screenshots stay under ignored `artifacts/`. The prior receipts remain in repository history.

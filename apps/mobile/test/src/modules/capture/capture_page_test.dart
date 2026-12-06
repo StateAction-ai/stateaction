@@ -5,7 +5,7 @@ import "package:provider/provider.dart";
 import "package:stera/src/core/config/app_config.dart";
 import "package:stera/src/modules/capture/ui/capture_page.dart";
 import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// The regression test that matters most for `NO_AUTH_MODE`: the capture shell
 /// is pumped with **only** the providers `main.dart` registers in that build, so

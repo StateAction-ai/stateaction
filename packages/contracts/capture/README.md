@@ -12,7 +12,7 @@
 | `golden/`                                                                                            | Deterministic MCAP corpus (`cases.json`, `expected/*.json`, `source/*.h264`). Regenerate with `conformance/python/gen_golden.py`.                                                                                                                                                                                                                          |
 | `conformance/`                                                                                       | Reference and per-language checkers (Python, TypeScript, Dart, Kotlin, Swift) and `run_all.py`.                                                                                                                                                                                                                                                            |
 
-Native Android copies of the contract files live in `packages/stera_recorder/android/src/main/assets/stateaction/capture` and must stay byte-identical (verified).
+Native Android copies of the contract files live in `packages/stateaction_recorder/android/src/main/assets/stateaction/capture` and must stay byte-identical (verified).
 
 ## Encoding rules
 

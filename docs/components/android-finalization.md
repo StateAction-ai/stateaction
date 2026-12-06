@@ -1,6 +1,6 @@
 # Android bounded finalization and recovery (SA-56)
 
-Scope: the Android recorder (`packages/stera_recorder`). iOS (SA-65), inventory hashing and the frozen manifest
+Scope: the Android recorder (`packages/stateaction_recorder`). iOS (SA-65), inventory hashing and the frozen manifest
 (SA-18), upload admission and owner binding are outside this increment, and nothing here qualifies physical hardware.
 
 ## Stop sequence

@@ -73,7 +73,7 @@
     ".nvmrc",
     "pnpm-workspace.yaml",
     "requirements-inspection.txt",
-    "requirements-stera.txt"
+    "requirements-diagnostics.txt"
   ],
   "stages": [
     {
@@ -91,7 +91,6 @@
       "id": "build",
       "title": "Affected non-mobile builds, every build before any test or e2e (Nx-cached barrier)",
       "timeoutSec": 3600,
-      "requiresPaths": ["stera-sdk/README.md"],
       "cache": "nx",
       "affected": {
         "targets": ["build"],
@@ -103,7 +102,6 @@
       "id": "static",
       "title": "Affected typecheck, syntax, test, format and runner self-test (non-mobile, Nx-cached; builds are done by the build stage)",
       "timeoutSec": 3600,
-      "requiresPaths": ["stera-sdk/README.md"],
       "cache": "nx",
       "affected": {
         "targets": ["typecheck", "syntax", "test", "format", "test-local-ci"],

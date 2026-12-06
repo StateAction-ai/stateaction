@@ -28,7 +28,7 @@ import "package:drift/drift.dart" hide Column;
 import "package:path_provider/path_provider.dart";
 import "package:flutter/material.dart" hide Column;
 import "package:provider/provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 class VideoSourceManager extends ChangeNotifier {
   bool _loading = false;

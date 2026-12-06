@@ -18,7 +18,7 @@ import "package:flutter/widgets.dart";
 import "package:flutter_dotenv/flutter_dotenv.dart";
 import "package:provider/provider.dart";
 import "package:provider/single_child_widget.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();

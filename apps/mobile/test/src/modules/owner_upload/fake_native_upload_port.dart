@@ -2,7 +2,7 @@ import "dart:async";
 import "dart:convert";
 
 import "package:stera/src/modules/owner_upload/native_upload_port.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// In-memory stand-in for the SA-57 bridge. Records every call and plays back
 /// scripted answers; it never transfers a byte.

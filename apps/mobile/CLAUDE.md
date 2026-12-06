@@ -10,8 +10,8 @@
 - `ios/Runner/<module>/` — Swift native modules
 - `android/app/src/main/kotlin/open/fpvlabs/stera/<module>/` — Kotlin native modules
 
-The AR recorder is **not** in this app: it lives in the `stera_recorder` plugin
-(`packages/stera_recorder`), which owns its Dart API, its Swift/Kotlin code, its
+The AR recorder is **not** in this app: it lives in the `stateaction_recorder` plugin
+(`packages/stateaction_recorder`), which owns its Dart API, its Swift/Kotlin code, its
 channel constants and its persisted setting keys. Only its UI
 (`lib/src/modules/ar_recorder/ui/`) stays here, built on the app's design system.
 
@@ -63,7 +63,7 @@ New native features ship the same three files on BOTH platforms (parity rule), a
 
 **Dart side:** each native module has one service under `lib/src/services/` owning a channel-name constant that must exactly match the native constant. Methods return `(value, Failure?)`; `PlatformException.code` maps to `ErrorType`. Error codes are SCREAMING_SNAKE and part of the contract.
 
-Channel and method names are centralised in `lib/src/core/enums/platform_channels.dart` and `lib/src/core/enums/platform_channel_methods.dart` — add them there, don't inline raw strings. Plugin-owned channels are the exception: `stera_recorder` keeps its own in `lib/src/channels/ar_recorder_channels.dart`.
+Channel and method names are centralised in `lib/src/core/enums/platform_channels.dart` and `lib/src/core/enums/platform_channel_methods.dart` — add them there, don't inline raw strings. Plugin-owned channels are the exception: `stateaction_recorder` keeps its own in `lib/src/channels/ar_recorder_channels.dart`.
 
 **Registration in plugins:** a plugin registers through `GeneratedPluginRegistrant` — `FlutterPlugin.register(with:)` on iOS, `FlutterPlugin` + `ActivityAware` on Android — instead of `SceneDelegate` / `MainActivity`.
 

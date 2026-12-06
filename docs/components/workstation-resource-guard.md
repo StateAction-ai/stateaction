@@ -216,7 +216,7 @@ do not start local Docker fixtures through this wrapper and assume they are
 covered. Use hosted fixture checks until a separately verified fixture runner
 places the actual service processes in this budget.
 
-Start the dedicated emulator with `bash scripts/supervise_capture_emulator.sh --ar -no-window`
+Start the dedicated emulator with `bash scripts/supervise_capture_emulator.sh --ar`
 in a persistent terminal. The helper enters the bounded `emulator-control` service;
 the SDK shim still enforces the global singleton and the VM's separate 6 GiB scope.
 It keeps the SDK supervisor alive for warm reuse across transient `run` jobs.
@@ -245,6 +245,20 @@ The two `serve` commands run in separate terminals. PostgreSQL listens only on
 127.0.0.1:54340 and S3 on 127.0.0.1:19000. The fresh throwaway database uses local
 trust authentication and S3 uses the documented local-only fixture identity;
 never use these settings on a hosted service or with real contributor data.
+On the first start after initializing PostgreSQL, load the local fixture
+environment and create the test roles before running the gate. Set
+`CATALOG_TEST_ADMIN_URL` to the local `bootstrap` connection and
+`CATALOG_TEST_OWNER_URL` to the local `migration_owner` connection. Create
+`stateaction_app` while connected as `migration_owner` so the test owner can
+manage the app role.
+
+```sh
+agent-resource run -- node scripts/platform/local-fixtures.mjs sql --url-env CATALOG_TEST_ADMIN_URL \
+  -c 'CREATE ROLE migration_owner LOGIN CREATEROLE NOSUPERUSER NOCREATEDB NOBYPASSRLS'
+agent-resource run -- node scripts/platform/local-fixtures.mjs sql --url-env CATALOG_TEST_OWNER_URL \
+  -c 'CREATE ROLE stateaction_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE'
+```
+
 Tests must use their direct Node integration entrypoint with the fixture URLs,
 not a script that creates Docker services. A 2026-11-02 kernel readback verified
 both actual service scopes at 1 GiB each, zero swap and the shared parent (then 12 GiB);

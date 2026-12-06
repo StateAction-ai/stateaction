@@ -28,19 +28,17 @@ PACKAGE = "open.fpvlabs.stera.ar_recorder.test"
 TEST = "open.fpvlabs.stera.ar_recorder.H264RecorderLifecycleInstrumentedTest"
 APK = (
     ROOT
-    / "apps/mobile/build/stera_recorder/outputs/apk/androidTest/debug/stera_recorder-debug-androidTest.apk"
+    / "apps/mobile/build/stateaction_recorder/outputs/apk/androidTest/debug/stateaction_recorder-debug-androidTest.apk"
 )
 VALIDATOR = [
     "uv",
     "run",
     "-q",
-    "--no-project",
+    "--project",
+    str(ROOT / "workers/processing"),
+    "--locked",
     "--with",
     "mcap==1.6.0",
-    "--with",
-    "jsonschema==4.25.1",
-    "--with",
-    "protobuf==6.33.0",
     "python",
     "-I",
     str(ROOT / "scripts/validate_h264_capture.py"),
@@ -184,7 +182,7 @@ def main() -> None:
             subprocess.run(
                 [
                     "./gradlew",
-                    ":stera_recorder:assembleDebugAndroidTest",
+                    ":stateaction_recorder:assembleDebugAndroidTest",
                     "--no-daemon",
                     "--max-workers=2",
                     "--console=plain",

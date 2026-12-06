@@ -8,7 +8,7 @@ import "package:stera/src/modules/auth/session/offline_eligibility.dart";
 import "package:stera/src/modules/auth/session/secret_store.dart";
 import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
 import "package:stera/src/modules/owner_upload/native_session_binder.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 import "../auth/session/fake_better_auth_server.dart";
 import "fake_native_upload_port.dart";

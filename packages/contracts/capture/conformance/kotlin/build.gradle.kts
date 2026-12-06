@@ -10,7 +10,7 @@ kotlin { jvmToolchain(21) }
 
 sourceSets {
     main {
-        kotlin.srcDir("../../../../stera_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/data/h264")
+        kotlin.srcDir("../../../../stateaction_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/data/h264")
     }
 }
 

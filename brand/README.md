@@ -18,5 +18,5 @@ them differs, or when an icon directory holds a file the generator does not
 produce. `python3 scripts/brand/generate.py --check` shows the differences.
 
 The full list of outputs is in `generated.json`. Test-only icons in
-`apps/mobile/tool/source_hash_probe` and `packages/stera_recorder/example` are
+`apps/mobile/tool/source_hash_probe` and `packages/stateaction_recorder/example` are
 not generated.

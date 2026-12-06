@@ -35,14 +35,14 @@ The project is under active development. See the [delivery scope](docs/delivery-
 
 ## Repository map
 
-| Path                                                                                  | What lives there                                                      |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [`apps/mobile`](apps/mobile) and [`packages/stera_recorder`](packages/stera_recorder) | Flutter collector and native recorder plugin                          |
-| [`apps/web`](apps/web)                                                                | Landing page, review console and API                                  |
-| [`workers`](workers), [`recipes`](recipes) and [`modules`](modules)                   | Job orchestration, processing workers and replaceable pipeline stages |
-| [`packages/contracts`](packages/contracts) and [`packages/server`](packages/server)   | Versioned contracts and server helpers                                |
-| [`infra`](infra) and [`scripts`](scripts)                                             | Local infrastructure, deployment and development tooling              |
-| [`docs`](docs)                                                                        | Architecture, operations and validation                               |
+| Path                                                                                              | What lives there                                                      |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [`apps/mobile`](apps/mobile) and [`packages/stateaction_recorder`](packages/stateaction_recorder) | Flutter collector and native recorder plugin                          |
+| [`apps/web`](apps/web)                                                                            | Landing page, review console and API                                  |
+| [`workers`](workers), [`recipes`](recipes) and [`modules`](modules)                               | Job orchestration, processing workers and replaceable pipeline stages |
+| [`packages/contracts`](packages/contracts) and [`packages/server`](packages/server)               | Versioned contracts and server helpers                                |
+| [`infra`](infra) and [`scripts`](scripts)                                                         | Local infrastructure, deployment and development tooling              |
+| [`docs`](docs)                                                                                    | Architecture, operations and validation                               |
 
 ## Contributing and licensing
 

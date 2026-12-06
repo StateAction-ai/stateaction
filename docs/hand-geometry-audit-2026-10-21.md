@@ -13,7 +13,7 @@ Audited capture: `session_20261021_210417`, using `stera_processed_y_up`. This w
 
 ## 1. The 2D overlay does not validate the 3D hand
 
-The SDK keeps MediaPipe's image landmarks and its separate 3D hand-shape prediction. It subtracts the 3D wrist, estimates an absolute wrist position from depth, then translates the entire predicted hand shape to that wrist. The green image overlay displays the original 2D landmarks, not a reprojection of the exported 3D hand. See [tracker.py](../stera-sdk/src/stera/models/mediapipe/tracker.py#L155).
+The SDK keeps MediaPipe's image landmarks and its separate 3D hand-shape prediction. It subtracts the 3D wrist, estimates an absolute wrist position from depth, then translates the entire predicted hand shape to that wrist. The green image overlay displays the original 2D landmarks, not a reprojection of the exported 3D hand. See [tracker.py](https://github.com/fpv-labs/stera-sdk/blob/df6a5ec8919053c5cd448db83d4816e1faaaec62/src/stera/models/mediapipe/tracker.py#L155).
 
 Across 135 detected hands, projecting the exported 3D finger joints through the exported RGB intrinsics disagrees with the saved 2D predictions by **93.17 px median**, **154.36 px p90**. For the 131 right hands, the corresponding median is **93.85 px**. The wrist agrees almost exactly because it was constructed from its image pixel. Excluding image-outside landmarks leaves a median of 93.07 px, so the failure is not driven only by clipped hands.
 
@@ -29,10 +29,10 @@ The Android recorder saves display-transformed GPU RGB, but logs unrotated CPU-i
 
 Relevant source:
 
-- [ArRecorderImpl.kt](../packages/stera_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/ArRecorderImpl.kt#L380): sets display geometry and computes transformed texture UVs.
-- [RecordingFrameOrchestrator.kt](../packages/stera_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/coordination/RecordingFrameOrchestrator.kt#L145): uses those UVs to render saved JPEGs.
-- [ArFrameProcessorImpl.kt](../packages/stera_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/session/ArFrameProcessorImpl.kt#L312): uses `camera.imageIntrinsics` for calibration.
-- [SessionLifecycleManager.kt](../packages/stera_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/session/SessionLifecycleManager.kt#L28): preview and configured recording dimensions are equal. A differing preview aspect ratio is not the explanation for this capture.
+- [ArRecorderImpl.kt](../packages/stateaction_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/ArRecorderImpl.kt#L380): sets display geometry and computes transformed texture UVs.
+- [RecordingFrameOrchestrator.kt](../packages/stateaction_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/coordination/RecordingFrameOrchestrator.kt#L145): uses those UVs to render saved JPEGs.
+- [ArFrameProcessorImpl.kt](../packages/stateaction_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/session/ArFrameProcessorImpl.kt#L312): uses `camera.imageIntrinsics` for calibration.
+- [SessionLifecycleManager.kt](../packages/stateaction_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/session/SessionLifecycleManager.kt#L28): preview and configured recording dimensions are equal. A differing preview aspect ratio is not the explanation for this capture.
 
 The saved capture does not retain the display rotation, per-frame UV mapping or GPU texture intrinsics needed to fully reconstruct and validate that chain.
 
@@ -46,11 +46,11 @@ Across all 135 hands, changing only that lookup orientation reduces median disag
 
 ## 3. The world transform and body assumptions are separate failures
 
-The recorder's fixed [optical transform](../packages/stera_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/data/MCAPDatasetWriter.kt#L39) swaps optical X and Z. It maps optical forward onto physical-camera X, inconsistent with the ARCore physical-camera pose it records. An unrotated optical camera would instead use `diag(1,-1,-1)` to convert into ARCore's physical camera coordinates. The displayed JPEG's additional rotation must also be included; replacing the fixed matrix alone is insufficient.
+The recorder's fixed [optical transform](../packages/stateaction_recorder/android/src/main/kotlin/open/fpvlabs/stera/ar_recorder/data/MCAPDatasetWriter.kt#L39) swaps optical X and Z. It maps optical forward onto physical-camera X, inconsistent with the ARCore physical-camera pose it records. An unrotated optical camera would instead use `diag(1,-1,-1)` to convert into ARCore's physical camera coordinates. The displayed JPEG's additional rotation must also be included; replacing the fixed matrix alone is insufficient.
 
-The body is inferred from a camera assumed to sit near the head, fixed torso dimensions and detected wrists. It is not measured full-body motion. A handheld phone provides no trustworthy torso location. Every detected arm in this capture exceeds the estimator's configured 0.60 m total reach. The [IK fallback](../stera-sdk/src/stera/models/skeleton/estimator.py#L92) leaves an unreachable wrist in place, yielding right forearms of **0.670 m median** against a configured 0.27 m. Those frames should be marked unreachable, not accepted as plausible body geometry.
+The body is inferred from a camera assumed to sit near the head, fixed torso dimensions and detected wrists. It is not measured full-body motion. A handheld phone provides no trustworthy torso location. Every detected arm in this capture exceeds the estimator's configured 0.60 m total reach. The [IK fallback](https://github.com/fpv-labs/stera-sdk/blob/df6a5ec8919053c5cd448db83d4816e1faaaec62/src/stera/models/skeleton/estimator.py#L92) leaves an unreachable wrist in place, yielding right forearms of **0.670 m median** against a configured 0.27 m. Those frames should be marked unreachable, not accepted as plausible body geometry.
 
-Finally, the SDK's exported hand confidence is the **MediaPipe handedness classification score**, assigned at [tracker.py](../stera-sdk/src/stera/models/mediapipe/tracker.py#L151). It does not certify finger accuracy, wrist depth, grasp correctness or contact. The observed median score of about 0.965 cannot override these failures.
+Finally, the SDK's exported hand confidence is the **MediaPipe handedness classification score**, assigned at [tracker.py](https://github.com/fpv-labs/stera-sdk/blob/df6a5ec8919053c5cd448db83d4816e1faaaec62/src/stera/models/mediapipe/tracker.py#L151). It does not certify finger accuracy, wrist depth, grasp correctness or contact. The observed median score of about 0.965 cannot override these failures.
 
 ## Concrete engineering sequence
 

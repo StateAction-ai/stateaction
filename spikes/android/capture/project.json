@@ -9,7 +9,8 @@
         "{projectRoot}/harness/**/*",
         "{workspaceRoot}/scripts/android_personal_device.py",
         "{workspaceRoot}/.python-version",
-        "externalDeps"
+        "externalDeps",
+        "{workspaceRoot}/tests/fixtures/android_spike_h264/**/*"
       ],
       "options": {
         "command": "python3 -m unittest discover -s tests -v",
@@ -38,7 +39,7 @@
       "options": {
         "commands": [
           "uv run --project workers/processing --locked ruff format --check --config workers/processing/pyproject.toml spikes/android/capture/harness",
-          "pnpm exec prettier --check spikes/android/capture/project.json spikes/android/capture/README.md spikes/android/capture/QUALIFICATION.md docs/validation/sa-60-emulator-qualification.json"
+          "pnpm exec prettier --check spikes/android/capture/project.json spikes/android/capture/README.md spikes/android/capture/QUALIFICATION.md"
         ],
         "parallel": false
       }
@@ -67,7 +68,8 @@
         "pythonToolchain",
         "sharedGlobals",
         "androidToolchain",
-        "externalDeps"
+        "externalDeps",
+        "{workspaceRoot}/tests/fixtures/android_spike_h264/**/*"
       ],
       "outputs": [
         "{projectRoot}/app/build/spike-fixtures",

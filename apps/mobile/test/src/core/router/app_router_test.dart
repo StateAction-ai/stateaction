@@ -7,7 +7,7 @@ import "package:stera/src/modules/auth/ui/login_page.dart";
 import "package:stera/src/modules/capture/ui/capture_page.dart";
 import "package:stera/src/modules/home/ui/navigation_page.dart";
 import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 void main() {
   setUp(() {

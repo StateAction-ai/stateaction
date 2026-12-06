@@ -23,7 +23,7 @@ import "package:stera/src/modules/owner_upload/take_upload_view.dart";
 import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
 import "package:stera/src/modules/recordings/ui/widgets/recording_session_tile.dart";
 import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// Upload / Resume controls for the signed-in user's own recorded takes.
 /// Renders nothing unless the owner-bound native uploader is enabled, so the

@@ -13,7 +13,7 @@ class ProbeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (engine == null) {
             // Constructing the engine registers all pubspec plugins, including
-            // stera_recorder's SteraRecorderPlugin (source_hash channel handler).
+            // stateaction_recorder's SteraRecorderPlugin (source_hash channel handler).
             val e = FlutterEngine(applicationContext)
             e.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
             engine = e

@@ -17,36 +17,55 @@ import json
 import os
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("recording", nargs="?", type=Path, help="Defaults to the newest processed session")
-    parser.add_argument("--check", action="store_true", help="Verify viewer ingestion and exit without opening a window")
+    parser.add_argument(
+        "recording",
+        nargs="?",
+        type=Path,
+        help="Defaults to the newest processed session",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify viewer ingestion and exit without opening a window",
+    )
     args = parser.parse_args()
 
     if args.recording is None:
         recordings = []
-        for receipt in (ROOT / "captures").glob("session_*/stera_processed*/receipt.json"):
+        for receipt in (ROOT / "captures").glob(
+            "session_*/stera_processed*/receipt.json"
+        ):
             try:
                 run = json.loads(receipt.read_text())
             except (OSError, ValueError):
                 continue
             recording = receipt.parent / "episode" / "visualization.rrd"
-            if run.get("status") == "complete" and run.get("default_viewer_eligible", True) and recording.is_file():
-                recordings.append((receipt.parent.parent.name,
-                                   run.get("finished_utc", ""), recording))
+            if (
+                run.get("status") == "complete"
+                and run.get("default_viewer_eligible", True)
+                and recording.is_file()
+            ):
+                recordings.append(
+                    (receipt.parent.parent.name, run.get("finished_utc", ""), recording)
+                )
         if not recordings:
-            parser.error("No completed processed recording found; run scripts/process_capture.py first")
+            parser.error(
+                "No completed processed recording found; run scripts/process_capture.py first"
+            )
         recording = max(recordings)[2]
     else:
         recording = args.recording.expanduser().resolve()
 
     viewer = ROOT / ".venv-stera" / "bin" / "rerun"
     if not viewer.is_file():
-        parser.error(f"Rerun is not installed at {viewer}; install requirements-stera.txt in .venv-stera")
+        parser.error(
+            f"Rerun is not installed at {viewer}; see docs/legacy-capture-diagnostics.md for the historical environment"
+        )
     try:
         stream = recording.open("rb")
     except OSError as error:

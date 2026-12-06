@@ -70,6 +70,6 @@ contradictions and independently establish accuracy before training claims.
 The [printed reference protocol](physical-calibration-validation.md) measures
 depth/camera-motion agreement; [training qualification requirements](training-qualification-requirements.md)
 describe the missing joint reference, temporal and downstream evidence. The
-overall goal remains incomplete. The follow-up [external hand reference check](hanco-hand-benchmark.md)
+overall goal remains incomplete. The follow-up [external hand reference check](https://github.com/StateAction-ai/stateaction/blob/1aac189dc34fa31272c1494054632af4321cbb59/docs/hanco-hand-benchmark.md)
 tests camera recovery against independently supplied reference annotations and
 shows why a lower fitted overlay residual alone cannot resolve training quality.

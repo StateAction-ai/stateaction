@@ -8,7 +8,7 @@ from pathlib import Path
 
 import capture_verify as v
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[5] / "tests/fixtures/android_spike_h264"
 EPOCH = 1_800_000_000_123_456_789
 
 

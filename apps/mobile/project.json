@@ -2,7 +2,11 @@
   "name": "mobile",
   "root": "apps/mobile",
   "projectType": "application",
-  "implicitDependencies": ["stera-recorder", "contracts-dart", "contracts"],
+  "implicitDependencies": [
+    "stateaction-recorder",
+    "contracts-dart",
+    "contracts"
+  ],
   "targets": {
     "typecheck": {
       "executor": "nx:run-commands",

@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PROJECTS = {
     "mobile": ROOT / "apps/mobile",
-    "stera-recorder": ROOT / "packages/stera_recorder",
+    "stateaction-recorder": ROOT / "packages/stateaction_recorder",
 }
 
 
@@ -190,8 +190,8 @@ def main() -> None:
         prepare("mobile")
         run(
             "./gradlew",
-            ":stera_recorder:testDebugUnitTest",
-            ":stera_recorder:assembleDebugAndroidTest",
+            ":stateaction_recorder:testDebugUnitTest",
+            ":stateaction_recorder:assembleDebugAndroidTest",
             "--no-daemon",
             "--max-workers=2",
             "--console=plain",

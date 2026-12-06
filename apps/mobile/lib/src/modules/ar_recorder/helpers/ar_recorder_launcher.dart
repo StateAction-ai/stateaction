@@ -8,7 +8,7 @@ import "package:stera/src/modules/ar_recorder/ui/widgets/ar_unsupported_device_b
 import "package:stera/src/services/api/enums/error_type.dart";
 import "package:stera/src/services/api/models/api_failure.dart";
 import "package:stera/src/services/permission_service/permission_service.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// The one way to open the AR recorder.
 ///

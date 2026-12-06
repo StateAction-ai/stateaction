@@ -4,7 +4,7 @@ import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart"
 import "package:stera/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 class ArErrorOverlay extends StatelessWidget {
   const ArErrorOverlay({super.key});

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the official Stera Process/Evaluate example locally and retain evidence.
 
-Use .venv-stera/bin/python, with dependencies in requirements-stera.txt.
+Set up the optional SDK as documented in docs/legacy-capture-diagnostics.md.
 Raw MCAP data is opened read-only. Existing completed output is never replaced.
 """
 
@@ -16,16 +16,15 @@ import json
 import logging
 import math
 import os
-from pathlib import Path
 import platform
 import subprocess
 import sys
 import time
 import traceback
+from pathlib import Path
 
 from report_clock import apply_report_clock
 from skeleton_world_up import adapt_skeleton_world_up
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SDK_COMMIT = "df6a5ec8919053c5cd448db83d4816e1faaaec62"
@@ -54,7 +53,9 @@ def clean_json(value, path="$", nonfinite=None):
     if isinstance(value, np.generic):
         value = value.item()
     if isinstance(value, dict):
-        return {str(k): clean_json(v, f"{path}.{k}", nonfinite) for k, v in value.items()}
+        return {
+            str(k): clean_json(v, f"{path}.{k}", nonfinite) for k, v in value.items()
+        }
     if isinstance(value, (list, tuple)):
         return [clean_json(v, f"{path}[{i}]", nonfinite) for i, v in enumerate(value)]
     if isinstance(value, float) and not math.isfinite(value):
@@ -79,34 +80,52 @@ def adapt_rerun_022(rr) -> list[str]:
     """
     adaptations = []
     if not hasattr(rr, "set_time"):
+
         def set_time(timeline, *, timestamp):
             return rr.set_time_seconds(timeline, timestamp)
+
         rr.set_time = set_time
-        adaptations.append("rr.set_time(timeline, timestamp=s) -> rr.set_time_seconds(timeline, s)")
+        adaptations.append(
+            "rr.set_time(timeline, timestamp=s) -> rr.set_time_seconds(timeline, s)"
+        )
     if not hasattr(rr, "TimeColumn"):
+
         def time_column(timeline, *, timestamp):
             return rr.TimeSecondsColumn(timeline, timestamp)
+
         rr.TimeColumn = time_column
-        adaptations.append("rr.TimeColumn(timeline, timestamp=values) -> rr.TimeSecondsColumn(timeline, values)")
+        adaptations.append(
+            "rr.TimeColumn(timeline, timestamp=values) -> rr.TimeSecondsColumn(timeline, values)"
+        )
     if not hasattr(rr, "Scalars"):
+
         class Scalars:
             def __new__(cls, scalars):
                 if len(scalars) != 1:
-                    raise ValueError("Rerun 0.22 scalar adapter accepts one scalar per log call")
+                    raise ValueError(
+                        "Rerun 0.22 scalar adapter accepts one scalar per log call"
+                    )
                 return rr.Scalar(scalars[0])
 
             @staticmethod
             def columns(*, scalars):
                 return rr.Scalar.columns(scalar=scalars)
+
         rr.Scalars = Scalars
-        adaptations.append("rr.Scalars([v]) -> rr.Scalar(v); Scalars.columns(scalars=x) -> Scalar.columns(scalar=x)")
+        adaptations.append(
+            "rr.Scalars([v]) -> rr.Scalar(v); Scalars.columns(scalars=x) -> Scalar.columns(scalar=x)"
+        )
     if not hasattr(rr, "flush_blocking"):
+
         def flush_blocking():
             recording = rr.get_data_recording()
             if recording is not None:
                 recording.flush(blocking=True)
+
         rr.flush_blocking = flush_blocking
-        adaptations.append("rr.flush_blocking() -> active RecordingStream.flush(blocking=True)")
+        adaptations.append(
+            "rr.flush_blocking() -> active RecordingStream.flush(blocking=True)"
+        )
     return adaptations
 
 
@@ -117,11 +136,35 @@ def seal_rerun_recording(rr) -> None:
     rr.rerun_shutdown()
 
 
+def verify_legacy_sdk() -> str:
+    sdk = Path(
+        os.environ.get(
+            "STATEACTION_LEGACY_SDK", ROOT / "artifacts/legacy-diagnostics/sdk"
+        )
+    )
+    if not sdk.is_dir():
+        raise RuntimeError(
+            "Set up the optional SDK as documented in docs/legacy-capture-diagnostics.md"
+        )
+    commit = command(["git", "rev-parse", "HEAD"], cwd=sdk)
+    if commit != SDK_COMMIT:
+        raise RuntimeError(f"Expected SDK {SDK_COMMIT}, found {commit}")
+    if command(["git", "diff", "HEAD", "--", "src", "pyproject.toml"], cwd=sdk):
+        raise RuntimeError(
+            "SDK source has changes; reproducible execution requires pinned source"
+        )
+    return commit
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mcap", type=Path)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--no-rerun-compat", action="store_true", help="Reproduce the unadapted upstream Rerun compatibility failure")
+    parser.add_argument(
+        "--no-rerun-compat",
+        action="store_true",
+        help="Reproduce the unadapted upstream Rerun compatibility failure",
+    )
     args = parser.parse_args()
     raw = args.mcap.resolve(strict=True)
     output = (args.output or raw.parent / "stera_processed").resolve()
@@ -151,15 +194,12 @@ def main() -> int:
     stera.setup_logging()
     sdk_logger = logging.getLogger("stera")
     file_handler = logging.FileHandler(output / "sdk.log")
-    file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    file_handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    )
     sdk_logger.addHandler(file_handler)
 
-    sdk = ROOT / "stera-sdk"
-    commit = command(["git", "rev-parse", "HEAD"], cwd=sdk)
-    if commit != SDK_COMMIT:
-        raise RuntimeError(f"Expected SDK {SDK_COMMIT}, found {commit}")
-    if command(["git", "diff", "HEAD", "--", "src", "pyproject.toml"], cwd=sdk):
-        raise RuntimeError("SDK source has changes; reproducible execution requires pinned source")
+    commit = verify_legacy_sdk()
 
     # Cache-location override only; the SDK downloads its unmodified official model.
     # Keep downloaded assets in this derived-data tree instead of ~/.cache.
@@ -169,12 +209,25 @@ def main() -> int:
         "status": "running",
         "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started)),
         "command": [sys.executable, *sys.argv],
-        "raw_mcap": {"path": str(raw), "size_bytes": raw.stat().st_size, "sha256_before": sha256(raw)},
-        "sdk": {"version": stera.__version__, "commit": commit, "tracked_source_modified": False},
+        "raw_mcap": {
+            "path": str(raw),
+            "size_bytes": raw.stat().st_size,
+            "sha256_before": sha256(raw),
+        },
+        "sdk": {
+            "version": stera.__version__,
+            "commit": commit,
+            "tracked_source_modified": False,
+        },
         "environment": {
             "python": sys.version,
             "platform": platform.platform(),
-            "packages": dict(sorted((d.metadata["Name"], d.version) for d in importlib.metadata.distributions())),
+            "packages": dict(
+                sorted(
+                    (d.metadata["Name"], d.version)
+                    for d in importlib.metadata.distributions()
+                )
+            ),
             "ffmpeg": command(["ffmpeg", "-version"]).splitlines()[0],
             "compute": "MediaPipe CPU; CUDA_VISIBLE_DEVICES is empty; no cloud compute",
         },
@@ -211,11 +264,16 @@ def main() -> int:
     try:
         session = MCAPReader(str(raw))
         expected = session.num_rgb_frames
-        receipt["input"] = {"rgb_frames": expected, "depth_frames": session.num_depth_frames, "sdk_duration_s": session.duration}
+        receipt["input"] = {
+            "rgb_frames": expected,
+            "depth_frames": session.num_depth_frames,
+            "sdk_duration_s": session.duration,
+        }
         cloud, colors = session.point_cloud()
         finite_cloud = np.isfinite(cloud).all(axis=1)
         receipt["selected_point_cloud"] = {
-            "points": len(cloud), "finite_points": int(finite_cloud.sum()),
+            "points": len(cloud),
+            "finite_points": int(finite_cloud.sum()),
             "nonfinite_points": int((~finite_cloud).sum()),
             "retained_unchanged_in_visualizer": True,
         }
@@ -225,14 +283,29 @@ def main() -> int:
         episode = output / "episode"
         episode.mkdir()
         hands = HandTracker(model="mediapipe")
-        receipt["model"].update({"path": mp_tracker._MODEL_CACHE, "sha256": sha256(Path(mp_tracker._MODEL_CACHE)), "size_bytes": Path(mp_tracker._MODEL_CACHE).stat().st_size})
+        receipt["model"].update(
+            {
+                "path": mp_tracker._MODEL_CACHE,
+                "sha256": sha256(Path(mp_tracker._MODEL_CACHE)),
+                "size_bytes": Path(mp_tracker._MODEL_CACHE).stat().st_size,
+            }
+        )
         receipt["pipeline"]["hand_config"] = dataclasses.asdict(hands._backend.config)
         estimator = UpperBodyEstimator(session=session)
         receipt["pipeline"]["skeleton_world_up_adapter"] = adapt_skeleton_world_up(
-            estimator, session, raw, raw.parent / "metadata.json", commit,
+            estimator,
+            session,
+            raw,
+            raw.parent / "metadata.json",
+            commit,
         )
         receipt["pipeline"]["skeleton_config"] = dataclasses.asdict(estimator.config)
-        viz = Visualizer(session, output=str(episode / "visualization.rrd"), map_3d="both", mesh_refine={"color_speed": 0.5})
+        viz = Visualizer(
+            session,
+            output=str(episode / "visualization.rrd"),
+            map_3d="both",
+            mesh_refine={"color_speed": 0.5},
+        )
 
         rows, skeleton_indices, skeleton_joints, skeleton_visible = [], [], [], []
         for frame in session.frames():
@@ -240,15 +313,25 @@ def main() -> int:
             skeleton = estimator.estimate(frame, hands=hand_poses)
             session.add_hand_pose(frame.index, hand_poses)
             viz.log_frame(frame, hands=hand_poses, skeleton=skeleton)
-            row = {"frame_index": frame.index, "timestamp": frame.timestamp,
-                   "num_hands": len(hand_poses), "left": False, "right": False,
-                   "left_3d": False, "right_3d": False,
-                   "left_confidence": "", "right_confidence": "",
-                   "skeleton": skeleton is not None}
+            row = {
+                "frame_index": frame.index,
+                "timestamp": frame.timestamp,
+                "num_hands": len(hand_poses),
+                "left": False,
+                "right": False,
+                "left_3d": False,
+                "right_3d": False,
+                "left_confidence": "",
+                "right_confidence": "",
+                "skeleton": skeleton is not None,
+            }
             for hand in hand_poses:
                 side = hand.hand_side
                 row[side] = True
-                row[f"{side}_3d"] = bool(hand.wrist.z != 0 and np.isfinite([hand.wrist.x, hand.wrist.y, hand.wrist.z]).all())
+                row[f"{side}_3d"] = bool(
+                    hand.wrist.z != 0
+                    and np.isfinite([hand.wrist.x, hand.wrist.y, hand.wrist.z]).all()
+                )
                 row[f"{side}_confidence"] = hand.confidence
             rows.append(row)
             if skeleton is not None:
@@ -256,20 +339,37 @@ def main() -> int:
                 skeleton_joints.append(skeleton.joints)
                 skeleton_visible.append(skeleton.visible)
             if len(rows) % 25 == 0 or len(rows) == expected:
-                print(f"Processed {len(rows)}/{expected} frames; any hand in {sum(r['num_hands'] > 0 for r in rows)}", flush=True)
-        if len(rows) != expected or [r["frame_index"] for r in rows] != list(range(expected)):
+                print(
+                    f"Processed {len(rows)}/{expected} frames; any hand in {sum(r['num_hands'] > 0 for r in rows)}",
+                    flush=True,
+                )
+        if len(rows) != expected or [r["frame_index"] for r in rows] != list(
+            range(expected)
+        ):
             raise RuntimeError("Frame count or indices do not match input")
         with (output / "hand_coverage.csv").open("w", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
-        np.savez_compressed(output / "skeleton_estimates.npz", frame_indices=np.asarray(skeleton_indices), joints=np.asarray(skeleton_joints), visible=np.asarray(skeleton_visible), joint_names=np.asarray(JOINT_NAMES))
+        np.savez_compressed(
+            output / "skeleton_estimates.npz",
+            frame_indices=np.asarray(skeleton_indices),
+            joints=np.asarray(skeleton_joints),
+            visible=np.asarray(skeleton_visible),
+            joint_names=np.asarray(JOINT_NAMES),
+        )
         receipt["processing"] = {
-            "frames": len(rows), "frames_with_any_hand": sum(r["num_hands"] > 0 for r in rows),
+            "frames": len(rows),
+            "frames_with_any_hand": sum(r["num_hands"] > 0 for r in rows),
             "frames_with_two_hands": sum(r["num_hands"] == 2 for r in rows),
-            "left_hand_frames": sum(r["left"] for r in rows), "right_hand_frames": sum(r["right"] for r in rows),
-            "left_hand_3d_frames": sum(r["left_3d"] for r in rows), "right_hand_3d_frames": sum(r["right_3d"] for r in rows),
-            "skeleton_frames": len(skeleton_indices), "skeleton_missing_indices": [r["frame_index"] for r in rows if not r["skeleton"]],
+            "left_hand_frames": sum(r["left"] for r in rows),
+            "right_hand_frames": sum(r["right"] for r in rows),
+            "left_hand_3d_frames": sum(r["left_3d"] for r in rows),
+            "right_hand_3d_frames": sum(r["right_3d"] for r in rows),
+            "skeleton_frames": len(skeleton_indices),
+            "skeleton_missing_indices": [
+                r["frame_index"] for r in rows if not r["skeleton"]
+            ],
         }
         print("Exporting standard episode", flush=True)
         manifest = session.export(str(episode), visualizer=viz)
@@ -283,12 +383,21 @@ def main() -> int:
         write_json(output / "evaluation_metrics.upstream.json", normalized)
         write_json(output / "evaluation_nonfinite_values.json", nonfinite)
         evaluation.export(output / "evaluation.upstream.html")
-        receipt["evaluation_clock"] = apply_report_clock(output, raw.parent / "metadata.json")
+        receipt["evaluation_clock"] = apply_report_clock(
+            output, raw.parent / "metadata.json"
+        )
         receipt["evaluation_nonfinite_values"] = nonfinite
 
         validation = {}
         with h5py.File(episode / "annotation.hdf5", "r") as h5:
-            for key in ("depth/frames", "depth/timestamps", "depth/valid", "hand-pose/left_valid", "hand-pose/right_valid", "hand-pose/timestamps"):
+            for key in (
+                "depth/frames",
+                "depth/timestamps",
+                "depth/valid",
+                "hand-pose/left_valid",
+                "hand-pose/right_valid",
+                "hand-pose/timestamps",
+            ):
                 shape = list(h5[key].shape)
                 if shape[0] != expected:
                     raise RuntimeError(f"Wrong exported count for {key}: {shape}")
@@ -299,15 +408,33 @@ def main() -> int:
             for side in ("left", "right"):
                 count = int(h5[f"hand-pose/{side}_valid"][:].sum())
                 if count != receipt["processing"][f"{side}_hand_frames"]:
-                    raise RuntimeError("Exported hand validity differs from actual detections")
+                    raise RuntimeError(
+                        "Exported hand validity differs from actual detections"
+                    )
             for key in h5:
                 if isinstance(h5[key], h5py.Group):
                     for name, dataset in h5[key].items():
                         if isinstance(dataset, h5py.Dataset):
                             # Read back every dataset, including compressed depth, to detect corruption.
                             for start in range(0, len(dataset), 32):
-                                dataset[start:start + 32]
-        probe = json.loads(command(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=width,height,nb_read_frames,avg_frame_rate,duration", "-of", "json", str(episode / "rgb.mp4")]))
+                                dataset[start : start + 32]
+        probe = json.loads(
+            command(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-count_frames",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=width,height,nb_read_frames,avg_frame_rate,duration",
+                    "-of",
+                    "json",
+                    str(episode / "rgb.mp4"),
+                ]
+            )
+        )
         if int(probe["streams"][0]["nb_read_frames"]) != expected:
             raise RuntimeError("Exported RGB frame count differs from input")
         write_json(output / "video_probe.json", probe)
@@ -316,20 +443,34 @@ def main() -> int:
                 raise RuntimeError(f"Missing or empty artifact: {path}")
         html = (output / "evaluation.html").read_text()
         if "<html" not in html.lower() or "plotly" not in html.lower():
-            raise RuntimeError("Evaluation report is not the expected HTML/Plotly artifact")
+            raise RuntimeError(
+                "Evaluation report is not the expected HTML/Plotly artifact"
+            )
         for path in (episode / "calibrations").glob("*.npy"):
             np.load(path, allow_pickle=False)
         json.loads((episode / "calibrations" / "meta.json").read_text())
-        with np.load(output / "skeleton_estimates.npz", allow_pickle=False) as skeleton_archive:
+        with np.load(
+            output / "skeleton_estimates.npz", allow_pickle=False
+        ) as skeleton_archive:
             if len(skeleton_archive["frame_indices"]) != len(skeleton_indices):
                 raise RuntimeError("Skeleton archive frame count differs")
-        receipt["validation"] = {"passed": True, "hdf5": validation, "video": probe, "report_html_nonempty": True, "rerun_nonempty": True}
+        receipt["validation"] = {
+            "passed": True,
+            "hdf5": validation,
+            "video": probe,
+            "report_html_nonempty": True,
+            "rerun_nonempty": True,
+        }
         receipt["status"] = "complete"
         print(json.dumps(receipt["processing"], indent=2), flush=True)
         return 0
     except BaseException as error:
         receipt["status"] = "failed"
-        receipt["error"] = {"type": type(error).__name__, "message": str(error), "traceback": traceback.format_exc()}
+        receipt["error"] = {
+            "type": type(error).__name__,
+            "message": str(error),
+            "traceback": traceback.format_exc(),
+        }
         raise
     finally:
         if hands is not None:
@@ -349,20 +490,32 @@ def main() -> int:
         receipt["elapsed_s"] = time.time() - started
         receipt["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         receipt["raw_mcap"]["sha256_after"] = sha256(raw)
-        receipt["raw_mcap"]["unchanged"] = receipt["raw_mcap"]["sha256_before"] == receipt["raw_mcap"]["sha256_after"]
+        receipt["raw_mcap"]["unchanged"] = (
+            receipt["raw_mcap"]["sha256_before"] == receipt["raw_mcap"]["sha256_after"]
+        )
         receipt["script_sha256"] = sha256(Path(__file__))
         lock = ROOT / "requirements-stera.txt"
         if lock.exists():
             receipt["requirements_sha256"] = sha256(lock)
         receipt["artifacts"] = {
-            str(path.relative_to(output)): {"bytes": path.stat().st_size, "sha256": sha256(path)}
-            for path in sorted(output.rglob("*")) if path.is_file()
-            and path.name not in ("receipt.json", "sdk.log", "run.log") and "cache" not in path.parts
-            and not (sealing_error is not None and path == output / "episode" / "visualization.rrd")
+            str(path.relative_to(output)): {
+                "bytes": path.stat().st_size,
+                "sha256": sha256(path),
+            }
+            for path in sorted(output.rglob("*"))
+            if path.is_file()
+            and path.name not in ("receipt.json", "sdk.log", "run.log")
+            and "cache" not in path.parts
+            and not (
+                sealing_error is not None
+                and path == output / "episode" / "visualization.rrd"
+            )
         }
         write_json(output / "receipt.json", receipt)
         if sealing_error is not None:
-            raise RuntimeError("Rerun recording could not be closed; no final RRD checksum was recorded") from sealing_error
+            raise RuntimeError(
+                "Rerun recording could not be closed; no final RRD checksum was recorded"
+            ) from sealing_error
         if not receipt["raw_mcap"]["unchanged"]:
             raise RuntimeError("Raw MCAP hash changed during processing")
 
