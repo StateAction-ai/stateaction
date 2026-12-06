@@ -14,7 +14,7 @@ import "package:stera/src/core/common/utils/extensions.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:provider/provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 class ArRecorderPage extends StatefulWidget {
   static const String routeName = "/ar-recorder";

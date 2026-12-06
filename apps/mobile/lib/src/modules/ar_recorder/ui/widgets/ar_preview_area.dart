@@ -2,7 +2,7 @@ import "package:stera/src/core/common/utils/extensions.dart";
 import "package:stera/src/modules/ar_recorder/ui/widgets/ar_coaching_overlay.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 class ArPreviewArea extends StatelessWidget {
   const ArPreviewArea({super.key});

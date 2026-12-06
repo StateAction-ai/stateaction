@@ -3864,7 +3864,7 @@ class AffectedTests(RepoCase):
         ".nvmrc",
         "pnpm-workspace.yaml",
         "requirements-inspection.txt",
-        "requirements-stera.txt",
+        "requirements-diagnostics.txt",
     ]
 
     def fixture_projects(self):
@@ -4121,7 +4121,7 @@ class AffectedTests(RepoCase):
             ".gitattributes",
             ".gitmodules",
             "pnpm-workspace.yaml",
-            "requirements-stera.txt",
+            "requirements-diagnostics.txt",
         ]
         for path in paths:
             with self.subTest(path=path):

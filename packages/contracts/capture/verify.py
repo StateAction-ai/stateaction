@@ -301,7 +301,8 @@ def main() -> None:
     parser.add_argument("--mcap", nargs="*", type=Path, default=[])
     args = parser.parse_args()
     native = (
-        ROOT.parents[1] / "stera_recorder/android/src/main/assets/stateaction/capture"
+        ROOT.parents[1]
+        / "stateaction_recorder/android/src/main/assets/stateaction/capture"
     )
     manifest = json.loads((ROOT / "manifest.json").read_text())
     for name, expected in manifest["files"].items():

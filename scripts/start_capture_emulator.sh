@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Dedicated synthetic-camera device; never selects the connected physical phone.
 #
-# Default: KVM (-accel on), x86_64 guest, host GPU rendering (-gpu host), cold boot.
+# Default: KVM (-accel on), x86_64 guest, host GPU rendering (-gpu host), headless cold boot.
 # A warm emulator is reused only after it is verified; a software-rendered one is
 # never silently accepted. Usage:
 #   start_capture_emulator.sh [--ar] [--quick-boot] [--software] [--replace]
-#                             [--force-cold-start] [--verify-only] [emulator args...]
+#                             [--force-cold-start] [--verify-only] [--window] [emulator args...]
 #   --ar          pinned ARCore target: API33 AVD, emulator 36.4.10, port 5582
 #   --quick-boot  opt in to snapshots for ordinary app tests (camera/lifecycle/recovery
 #                 tests keep the default cold boot)
@@ -13,6 +13,7 @@
 #   --replace     stop a running dedicated emulator that fails verification, then relaunch
 #   --force-cold-start  stop the running dedicated emulator even if healthy and cold boot
 #                 (overrides --quick-boot; for camera/lifecycle/recovery checks)
+#   --window      show the emulator window for interactive debugging
 #   --verify-only verify the running emulator and exit
 set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,6 +26,8 @@ emulator="$ANDROID_HOME/emulator/emulator"
 capture_avd=stera_ar_api35
 capture_port=5580
 capture_extra=()
+window_mode=headless
+window_args=(-no-window)
 profile=accelerated-kvm-host-gpu
 quick_boot=0 replace=0 verify_only=0 force_cold=0
 boot_timeout="${CAPTURE_EMULATOR_BOOT_TIMEOUT:-240}"
@@ -45,6 +48,7 @@ while [[ $# -gt 0 ]]; do
     --software) profile=software-rendering-not-accelerated ;;
     --replace) replace=1 ;;
     --force-cold-start) force_cold=1; replace=1 ;;
+    --window) window_mode=windowed; window_args=() ;;
     --verify-only) verify_only=1 ;;
     *) break ;;
   esac
@@ -54,7 +58,7 @@ serial="emulator-$capture_port"
 state_dir="$ROBOTICS_CAPTURE_ROOT/artifacts/emulator-verification"
 helper=("python3" "$script_dir/mobile/emulator_acceleration.py")
 verify_args=(verify --serial "$serial" --avd "$capture_avd" --port "$capture_port"
-  --profile "$profile" --expect-gpu "${CAPTURE_EMULATOR_EXPECT_GPU:-NVIDIA}" --out "$state_dir/$serial.json")
+  --profile "$profile" --window-mode "$window_mode" --expect-gpu "${CAPTURE_EMULATOR_EXPECT_GPU:-NVIDIA}" --out "$state_dir/$serial.json")
 ((quick_boot)) && verify_args+=(--requested-quick-boot)
 
 require_launch_supervisor() {
@@ -84,12 +88,12 @@ fi
 if timeout 20 adb -s "$serial" get-state >/dev/null 2>&1; then
   if ((!force_cold)) && "${helper[@]}" "${verify_args[@]}" >/dev/null; then
     mode="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["boot_mode"])' "$state_dir/$serial.json")"
-    echo "Reusing warm $serial (verified: $profile; actual boot mode: $mode; evidence $state_dir/$serial.json)."
+    echo "Reusing warm $serial (verified: $profile, $window_mode; actual boot mode: $mode; evidence $state_dir/$serial.json)."
     ((quick_boot)) && [[ "$mode" == cold ]] && echo "Note: --quick-boot was requested but the running instance is cold-booted." >&2
     exit 0
   fi
   if ((verify_only || !replace)); then
-    echo "Running $serial failed verification for $profile; rerun with --replace to restart it." >&2
+    echo "Running $serial failed verification for $profile in $window_mode mode; rerun with --replace to restart it." >&2
     exit 1
   fi
   require_launch_supervisor
@@ -123,7 +127,7 @@ log="$state_dir/$serial.log"
 python3 "$script_dir/mobile/resource_guard.py" verify-binary --binary "$emulator"
 nohup setsid "$emulator" -avd "$capture_avd" -port "$capture_port" \
   -cores 2 -memory 2048 \
-  -camera-back virtualscene -camera-front none -no-audio "${snapshot_args[@]}" \
+  -camera-back virtualscene -camera-front none -no-audio "${window_args[@]}" "${snapshot_args[@]}" \
   -accel "$accel" -gpu "$gpu" "${capture_extra[@]}" "$@" >"$log" 2>&1 &
 launcher_pid=$!
 echo "Launched $serial ($profile, requested $( ((${#snapshot_args[@]})) && echo cold-boot || echo quick-boot)); log $log"

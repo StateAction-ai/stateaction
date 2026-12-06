@@ -8,7 +8,7 @@ Android only, behind two independent gates. iOS stays on its existing path
 | Layer                                             | Owns                                                                                                                      |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Dart (`apps/mobile/lib/src/modules/owner_upload`) | Visible Upload/Resume/Start-over, create.v2 registration, seal, per-file allocation, enqueue, status. Control plane only. |
-| Native (SA-57, `packages/stera_recorder`)         | Bytes, part URL renewal, receipts, reconcile, completion, backoff, OS job. Runs while Dart is suspended.                  |
+| Native (SA-57, `packages/stateaction_recorder`)   | Bytes, part URL renewal, receipts, reconcile, completion, backoff, OS job. Runs while Dart is suspended.                  |
 | Server                                            | Part plan, epochs, MPU state, verification worker.                                                                        |
 
 No storage credential, mobile bearer token, proxy upload or second session

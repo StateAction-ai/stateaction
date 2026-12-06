@@ -5,7 +5,7 @@ import "package:stera/src/modules/auth/session/auth_http_client.dart";
 import "package:stera/src/modules/auth/session/auth_session_controller.dart";
 import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
 import "package:stera/src/modules/owner_upload/native_upload_port.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// Keeps the native uploader on the same Better Auth session as Dart.
 ///

@@ -2,7 +2,7 @@
 
 The Flutter collector and its existing Pixel recording/playback fixes live here as
 ordinary monorepo source. The Dart/Kotlin/Swift recorder lives in
-[`packages/stera_recorder`](../../packages/stera_recorder/README.md). The relative
+[`packages/stateaction_recorder`](../../packages/stateaction_recorder/README.md). The relative
 path dependency remains unchanged; no old app submodule or Bun backend is needed.
 [Upstream history, license and import evidence](../../third_party/stera-app/IMPORT.md)
 are preserved.

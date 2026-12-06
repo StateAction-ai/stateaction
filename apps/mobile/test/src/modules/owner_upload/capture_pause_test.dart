@@ -6,7 +6,7 @@ import "package:stera/src/modules/auth/session/server_identity.dart";
 import "package:stera/src/modules/capture_ownership/capture_owner_gate.dart";
 import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
 import "package:stera/src/modules/owner_upload/capture_pause_coordinator.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 import "fake_native_upload_port.dart";
 

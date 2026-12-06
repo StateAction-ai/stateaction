@@ -10,7 +10,7 @@ import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
 import "package:stera/src/modules/capture_ownership/capture_access_policy.dart";
 import "package:stera/src/modules/capture_ownership/capture_owner_gate.dart";
 import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 import "fake_better_auth_server.dart";
 

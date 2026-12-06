@@ -33,19 +33,19 @@ The latest recording is the development capture. The earlier recording was
 held out from the initial diagnosis. No new physical recording was required.
 All scores below use native input orientation and unchanged raw MCAP files.
 
-| Diagnostic | Latest: 186 frames | Held out: 245 frames |
-|---|---:|---:|
-| Frames with a detected hand | 68 | 100 |
-| Historical translation-only median projection mismatch | 97.45 px | 90.03 px |
-| Calibrated camera median **fitted** projection mismatch | 21.79 px | 16.57 px |
-| Palm-fit mismatch on other predicted finger joints | 58.49 px | 34.58 px |
-| Median depth-anchored wrist Z | 0.549 m | 0.652 m |
-| Median fitted wrist Z | 0.344 m | 0.428 m |
-| Median absolute fitted wrist/native surface-depth disagreement | 0.155 m | 0.178 m |
-| Median adjacent-frame fitted wrist step | 0.0238 m | 0.0189 m |
-| Median adjacent-frame historical wrist step | 0.0123 m | 0.0175 m |
-| P90 adjacent-frame fitted wrist step | 0.0780 m | 0.0546 m |
-| P90 adjacent-frame historical wrist step | 0.0428 m | 0.0372 m |
+| Diagnostic                                                     | Latest: 186 frames | Held out: 245 frames |
+| -------------------------------------------------------------- | -----------------: | -------------------: |
+| Frames with a detected hand                                    |                 68 |                  100 |
+| Historical translation-only median projection mismatch         |           97.45 px |             90.03 px |
+| Calibrated camera median **fitted** projection mismatch        |           21.79 px |             16.57 px |
+| Palm-fit mismatch on other predicted finger joints             |           58.49 px |             34.58 px |
+| Median depth-anchored wrist Z                                  |            0.549 m |              0.652 m |
+| Median fitted wrist Z                                          |            0.344 m |              0.428 m |
+| Median absolute fitted wrist/native surface-depth disagreement |            0.155 m |              0.178 m |
+| Median adjacent-frame fitted wrist step                        |           0.0238 m |             0.0189 m |
+| Median adjacent-frame historical wrist step                    |           0.0123 m |             0.0175 m |
+| P90 adjacent-frame fitted wrist step                           |           0.0780 m |             0.0546 m |
+| P90 adjacent-frame historical wrist step                       |           0.0428 m |             0.0372 m |
 
 Projection values aggregate the median residual of each detected observation.
 They measure agreement between predictions of the **same** model; the lower
@@ -61,7 +61,7 @@ not have reliable surface depth, and learned hand scale may be wrong. The
 camera-correction rotation also changes substantially between some adjacent
 frames (maximum 44 degrees / 72 degrees); this is not a measurement of true
 hand rotation. The full diagnostics are in
-[validation/hand-camera-recovery.json](validation/hand-camera-recovery.json).
+[validation/hand-camera-recovery.json](https://github.com/StateAction-ai/stateaction/blob/1aac189dc34fa31272c1494054632af4321cbb59/docs/validation/hand-camera-recovery.json).
 
 ### Alternative hypotheses tested
 
@@ -99,17 +99,6 @@ was relaxed to make these results pass.
   --output captures/session_20261022_152005/stera_processed_perspective_v1 \
   --hand-reconstruction calibrated-pnp
 
-.venv-stera/bin/python scripts/benchmark_hand_reconstruction.py \
-  captures/session_20261022_152005/session_data_20261022_152005.mcap \
-  --output artifacts/hand-ablation-latest.json
-
-.venv-stera/bin/python scripts/benchmark_hand_reconstruction.py \
-  captures/session_20261022_151917/session_data_20261022_151917.mcap \
-  --output artifacts/hand-ablation-heldout.json
-
-.venv-stera/bin/python scripts/summarize_hand_ablation.py \
-  artifacts/hand-ablation-latest.json artifacts/hand-ablation-heldout.json \
-  --output docs/validation/hand-camera-recovery.json
 ```
 
 The comparison image is available locally at
@@ -130,12 +119,12 @@ method is deliberately privileged with the reference wrist Z. This privilege
 is unavailable for the Pixel recordings and must not be silently replaced by
 unverified moving-hand ARCore depth.
 
-| Method | Mean absolute MPJPE | Mean wrist-relative MPJPE |
-|---|---:|---:|
-| Raw model shape + oracle wrist-depth translation | 35.83 mm | 36.26 mm |
-| Calibrated rigid PnP | 86.22 mm | 33.62 mm |
-| PnP rotation + oracle wrist-depth translation | 32.22 mm | 33.62 mm |
-| PnP XYZ uniformly scaled to oracle wrist Z | 27.03 mm | 28.26 mm |
+| Method                                           | Mean absolute MPJPE | Mean wrist-relative MPJPE |
+| ------------------------------------------------ | ------------------: | ------------------------: |
+| Raw model shape + oracle wrist-depth translation |            35.83 mm |                  36.26 mm |
+| Calibrated rigid PnP                             |            86.22 mm |                  33.62 mm |
+| PnP rotation + oracle wrist-depth translation    |            32.22 mm |                  33.62 mm |
+| PnP XYZ uniformly scaled to oracle wrist Z       |            27.03 mm |                  28.26 mm |
 
 The scaled candidate keeps its fitted projection unchanged but receives a
 median scale factor of 0.880 from the privileged independent depth reference.
@@ -145,9 +134,7 @@ reliable or that any of these candidates meets a buyer's training requirement.
 Unconstrained PnP has lower fitted image residual while being much worse in
 absolute 3D, which is why it remains experimental.
 
-The canonical reproducible benchmark is
-`scripts/benchmark_hanco_hands.py`; its protocol and committed aggregate
-results are documented in [hanco-hand-benchmark.md](hanco-hand-benchmark.md).
+The archived benchmark protocol and aggregate results are documented in [hanco-hand-benchmark.md](https://github.com/StateAction-ai/stateaction/blob/1aac189dc34fa31272c1494054632af4321cbb59/docs/hanco-hand-benchmark.md).
 No dataset images, annotations, or local model-output caches are committed.
 
 ## Verification and outstanding work

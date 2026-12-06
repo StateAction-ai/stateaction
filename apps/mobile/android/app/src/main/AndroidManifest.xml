@@ -2,7 +2,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Permissions. CAMERA, HIGH_SAMPLING_RATE_SENSORS, the ARCore feature and
-         its meta-data are contributed by the stera_recorder plugin manifest. -->
+         its meta-data are contributed by the stateaction_recorder plugin manifest. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />

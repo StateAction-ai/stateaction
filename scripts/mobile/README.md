@@ -9,7 +9,7 @@ memory reserve prevent unbounded Gradle/emulator work. Install and verify the
 refusal never permits an unbounded retry. Local `run.py` enters it automatically.
 
 The existing collector is `apps/mobile`; its reusable recorder is
-`packages/stera_recorder`. Both are real Nx projects using Flutter/pub and Gradle,
+`packages/stateaction_recorder`. Both are real Nx projects using Flutter/pub and Gradle,
 not Node packages. Imported upstream ancestry and source evidence are retained in
 [the import record](../../third_party/stera-app/IMPORT.md) and
 [historical receipt](../../docs/validation/mobile-source-import.json). Current

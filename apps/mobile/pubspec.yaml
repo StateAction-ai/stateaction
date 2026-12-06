@@ -42,8 +42,8 @@ dependencies:
   uuid: ^4.4.0
   video_player: ^2.8.2
   wakelock_plus: ^1.4.0
-  stera_recorder:
-    path: ../../packages/stera_recorder
+  stateaction_recorder:
+    path: ../../packages/stateaction_recorder
   stateaction_contracts:
     path: ../../packages/contracts/dart
 

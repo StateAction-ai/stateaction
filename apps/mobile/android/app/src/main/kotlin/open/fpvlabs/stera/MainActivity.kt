@@ -29,7 +29,7 @@ class MainActivity : FlutterActivity() {
         // Gallery Manager Channel
         GalleryManagerMethodChannelHandler(applicationContext, binaryMessenger)
 
-        // AR Recorder lives in the stera_recorder plugin and registers itself
+        // AR Recorder lives in the stateaction_recorder plugin and registers itself
         // through GeneratedPluginRegistrant.
     }
 

@@ -1,6 +1,6 @@
 # SA-60 qualification matrix
 
-Evidence types stay separate: **JVM** (host unit tests), **emulator** (software AVC on the API33 virtual-scene AVD) and **physical** (a user-started recording on the Android phone). Emulator or synthetic results never count as physical proof. Machine-readable emulator receipt: [`docs/validation/sa-60-emulator-qualification.json`](../../../docs/validation/sa-60-emulator-qualification.json).
+Evidence types stay separate: **JVM** (host unit tests), **emulator** (software AVC on the API33 virtual-scene AVD) and **physical** (a user-started recording on the Android phone). Emulator or synthetic results never count as physical proof. Machine-readable emulator receipt: [`docs/validation/sa-60-emulator-qualification.json`](https://github.com/StateAction-ai/stateaction/blob/1aac189dc34fa31272c1494054632af4321cbb59/docs/validation/sa-60-emulator-qualification.json).
 
 ## Reproduce
 

@@ -1,6 +1,6 @@
 import "package:stera/src/services/kv_store/kv_store.dart";
 import "package:stera/src/services/permission_service/permission_service.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// Backs the recorder's settings persistence with the app's [KvStore] so the
 /// recorder shares the single `SharedPreferences` instance (and the keys it

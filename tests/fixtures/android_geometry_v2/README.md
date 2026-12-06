@@ -40,7 +40,7 @@ Its APK is
 Run the regression test from the project root:
 
 ```sh
-.venv-stera/bin/python -m unittest discover -s tests -p test_android_writer_fixture.py -v
+.venv-stera/bin/python -m unittest discover -s tests/legacy_diagnostics -p test_android_writer_fixture.py -v
 ```
 
 ## Regeneration
@@ -73,3 +73,5 @@ metadata. The session name and file hashes may change on regeneration. Review
 the decoded synthetic values and rerun the regression test before accepting the
 replacement. No Android SDK or emulator is needed to run the Python regression
 against the archived bytes.
+
+See [historical diagnostic setup](../../../docs/legacy-capture-diagnostics.md) to prepare the optional test environment.

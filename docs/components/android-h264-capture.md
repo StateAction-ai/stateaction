@@ -1,6 +1,6 @@
 # Android H.264 capture (SA-51)
 
-The existing Stera recorder (`packages/stera_recorder`) can record RGB as hardware H.264 access units inside the
+The existing Stera recorder (`packages/stateaction_recorder`) can record RGB as hardware H.264 access units inside the
 published `stateaction.capture.v1.1` MCAP contract ([wire contract](../../packages/contracts/capture/README.md)).
 JPEG is the default. Android preflights the exact H.264 profile when selected with `STATEACTION_RGB_CODEC=h264`. Nothing here claims physical-device, clock
 synchronization, thermal or model-accuracy qualification.

@@ -1,6 +1,6 @@
 import "package:stera/src/core/common/widgets/choice_chip_row.dart";
 import "package:flutter/material.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 class RgbVideoResolutionRow extends StatelessWidget {
   const RgbVideoResolutionRow({

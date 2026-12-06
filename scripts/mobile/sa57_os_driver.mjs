@@ -313,7 +313,7 @@ function productionManifestIsOff() {
   const m = readFileSync(
     join(
       repoRoot,
-      "packages/stera_recorder/android/src/main/AndroidManifest.xml",
+      "packages/stateaction_recorder/android/src/main/AndroidManifest.xml",
     ),
     "utf8",
   );

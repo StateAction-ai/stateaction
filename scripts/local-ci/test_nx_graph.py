@@ -23,7 +23,7 @@ NX = ROOT / "node_modules" / ".bin" / "nx"
 
 MOBILE_PROJECTS = {
     "mobile",
-    "stera-recorder",
+    "stateaction-recorder",
     "contracts-dart",
     "capture-conformance-mobile",
     "android-capture-spike",
@@ -234,7 +234,7 @@ class NxGraphTests(unittest.TestCase):
         )
         roots = [
             ROOT / "apps/mobile/android",
-            ROOT / "packages/stera_recorder/android",
+            ROOT / "packages/stateaction_recorder/android",
             ROOT / "spikes/android/capture",
             ROOT / "spikes/android/upload",
         ]
@@ -414,7 +414,7 @@ class NxGraphTests(unittest.TestCase):
     def test_web_only_change_does_not_reach_mobile_or_contracts_dart(self):
         reached = self.affected("apps/web/app/page.tsx")
         self.assertIn("web", reached)
-        self.assertFalse({"mobile", "contracts-dart", "stera-recorder"} & reached)
+        self.assertFalse({"mobile", "contracts-dart", "stateaction-recorder"} & reached)
 
     def test_runner_script_change_reaches_tooling_and_no_application_project(self):
         self.assertEqual(self.affected("scripts/local-ci/local_ci.py"), {"tooling"})
@@ -590,19 +590,12 @@ class NxGraphTests(unittest.TestCase):
             checked += 1
         self.assertGreaterEqual(checked, 5)
 
-    def test_a_stera_sdk_pointer_bump_reaches_the_root_python_tests(self):
-        """The submodule path (a gitlink, absent from worktrees) is a changed file.
-
-        Nx's file map holds no file below a populated submodule, so the glob alone
-        selects nothing; the bare path selects the project when the pointer moves, and
-        the `git ls-files -s` runtime input changes the hash with it.
-        """
-        self.assertIn("root-python", self.affected("stera-sdk"))
+    def test_diagnostics_requirements_reach_the_root_python_tests(self):
+        requirements = "requirements-diagnostics.txt"
+        self.assertIn("root-python", self.affected(requirements))
         target = self.graph["nodes"]["root-python"]["data"]["targets"]["test"]
-        self.assertIn(
-            {"runtime": "git ls-files -s stera-sdk | sha256sum"}, target["inputs"]
-        )
-        self.assertIn("{workspaceRoot}/stera-sdk", target["inputs"])
+        self.assertIn(f"{{workspaceRoot}}/{requirements}", target["inputs"])
+        self.assertIn(requirements, target["options"]["command"])
 
     def test_every_affected_stage_is_reachable_and_selects_tasks(self):
         spec = json.loads((Path(__file__).parent / "stages.json").read_text())

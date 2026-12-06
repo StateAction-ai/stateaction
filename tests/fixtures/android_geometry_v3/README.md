@@ -18,8 +18,10 @@ sharing one native depth timestamp.
 The historical v2 fixture is preserved unchanged. Run:
 
 ```sh
-.venv-stera/bin/python -m unittest discover -s tests -p test_capture_geometry_v3.py -v
+.venv-stera/bin/python -m unittest discover -s tests/legacy_diagnostics -p test_capture_geometry_v3.py -v
 ```
 
 This covers encoder/serialization behavior, not physical acquisition or metric
 accuracy. The actual Pixel must be tested separately.
+
+See [historical diagnostic setup](../../../docs/legacy-capture-diagnostics.md) to prepare the optional test environment.

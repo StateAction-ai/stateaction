@@ -38,7 +38,7 @@ import UIKit
             binaryMessenger: messenger
         )
 
-        // The AR recorder lives in the stera_recorder plugin and registers
+        // The AR recorder lives in the stateaction_recorder plugin and registers
         // itself through GeneratedPluginRegistrant above.
 
         videoPickerHandler = VideoPickerMethodChannelHandler(

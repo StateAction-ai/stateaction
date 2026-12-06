@@ -13,7 +13,7 @@ import "package:stera/src/modules/auth/session/server_identity.dart";
 import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
 import "package:stera/src/modules/capture_ownership/capture_owner_gate.dart";
 import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 import "dart:io";
 
 /// Deterministic reorderings of HTTP responses and secure-store writes over

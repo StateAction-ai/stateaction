@@ -38,17 +38,16 @@ Use a fresh output directory. The local output shown above already exists.
 
 ## Results and decision
 
-| Input method | Latest, 186 frames | Earlier, 245 frames |
-|---|---:|---:|
-| Independent full-frame images | 68 detected frames | 100 detected frames |
-| Fixed crop fallback after an image miss | 100 | 127 |
-| Full-frame video mode | 135 | 167 |
+| Input method                            | Latest, 186 frames | Earlier, 245 frames |
+| --------------------------------------- | -----------------: | ------------------: |
+| Independent full-frame images           | 68 detected frames | 100 detected frames |
+| Fixed crop fallback after an image miss |                100 |                 127 |
+| Full-frame video mode                   |                135 |                 167 |
 
 These are detected-frame coverage counts, not recall or correct pose counts.
-Four visually inspected hand-absent frames in the latest recording (0, 5, 180,
-185) remain negative in video mode. The small negative sample cannot establish
+Four visually inspected hand-absent frames in the latest recording (0, 5, 180, 185) remain negative in video mode. The small negative sample cannot establish
 false-positive performance. A complete annotation of visibility and correctness
-is still needed. [Crop diagnostics](hand-crop-coverage.md) include two obvious
+is still needed. [Crop diagnostics](https://github.com/StateAction-ai/stateaction/blob/1aac189dc34fa31272c1494054632af4321cbb59/docs/hand-crop-coverage.md) include two obvious
 partial-hand failures despite the higher coverage.
 
 The complete video-mode pipeline on the latest capture exports 186 frames,
@@ -57,16 +56,16 @@ unchanged. **Zero hands pass the existing complete 3D qualification checks.**
 Of the 135, 134 fail projection consistency and one has insufficient projectable
 joints. More detections did not resolve metric quality.
 
-The external [HanCo reference check](hanco-hand-benchmark.md) was repeated by
+The external [HanCo reference check](https://github.com/StateAction-ai/stateaction/blob/1aac189dc34fa31272c1494054632af4321cbb59/docs/hanco-hand-benchmark.md) was repeated by
 replaying all 67 frames in order for each of eight cameras, scoring only the
 three manually reviewed timesteps. The video state is reset for every camera.
 All 24 reference views are detected in both modes:
 
-| Mean reference error | Image mode | Video mode |
-|---|---:|---:|
-| 2D landmarks | 8.37 px | 8.08 px |
-| Wrist-relative raw 3D joints | 36.26 mm | 39.03 mm |
-| Wrist-relative calibrated-PnP 3D joints | 33.62 mm | 35.31 mm |
+| Mean reference error                    | Image mode | Video mode |
+| --------------------------------------- | ---------: | ---------: |
+| 2D landmarks                            |    8.37 px |    8.08 px |
+| Wrist-relative raw 3D joints            |   36.26 mm |   39.03 mm |
+| Wrist-relative calibrated-PnP 3D joints |   33.62 mm |   35.31 mm |
 
 Video mode increases Pixel coverage, but this tiny reference sample shows
 worse 3D shape error. It is therefore exposed as an explicit experiment rather
@@ -81,7 +80,7 @@ not measure egocentric Pixel accuracy.
   --output artifacts/hanco-video-check.json
 ```
 
-[Video reference results](validation/hanco-video-tracking.json) and
+[Video reference results](https://github.com/StateAction-ai/stateaction/blob/1aac189dc34fa31272c1494054632af4321cbb59/docs/validation/hanco-video-tracking.json) and
 [Pixel mode receipt](validation/hand-video-tracking.json) record the evidence.
 The 92 Python regression checks include known camera truth, scale ambiguity,
 depth contradictions, preservation of unknown visibility and dispatch of the

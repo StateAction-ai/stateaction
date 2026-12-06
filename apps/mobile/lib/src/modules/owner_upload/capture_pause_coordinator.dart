@@ -1,6 +1,6 @@
 import "package:flutter/foundation.dart";
 import "package:stera/src/modules/owner_upload/native_upload_port.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// What the capture start gate needs from the uploader.
 abstract interface class CapturePauseHook {

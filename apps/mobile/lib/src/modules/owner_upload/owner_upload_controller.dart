@@ -19,7 +19,7 @@ import "package:stera/src/modules/source_integrity/source_journal.dart";
 import "package:stera/src/modules/source_integrity/source_sealer.dart";
 import "package:stera/src/modules/source_integrity/stable_hasher.dart";
 import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
-import "package:stera_recorder/stera_recorder.dart";
+import "package:stateaction_recorder/stateaction_recorder.dart";
 import "package:uuid/uuid.dart";
 
 class _Stop implements Exception {
