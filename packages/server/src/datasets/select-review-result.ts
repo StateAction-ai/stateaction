@@ -1,4 +1,7 @@
 import { executeSql } from "../database.js";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { desc, eq } from "drizzle-orm";
+import { clipResultSelections } from "../db/schema/review.js";
 import { inTransaction, type Queryable } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
 import { lockStaffReview } from "./review-result.js";
@@ -19,17 +22,20 @@ export async function selectReviewClipResult(
 
   return inTransaction(pool, async (tx) => {
     await lockStaffReview(tx, input.viewerUserId, input.clipId);
-    const {
-      rows: [current],
-    } = await executeSql<{ job_id: string; seq: number }>(
-      tx,
-      "SELECT job_id, seq FROM clip_result_selections WHERE clip_id = $1 ORDER BY seq DESC LIMIT 1",
-      [input.clipId],
-    );
+    const db = drizzle(tx);
+    const [current] = await db
+      .select({
+        jobId: clipResultSelections.jobId,
+        seq: clipResultSelections.seq,
+      })
+      .from(clipResultSelections)
+      .where(eq(clipResultSelections.clipId, input.clipId))
+      .orderBy(desc(clipResultSelections.seq))
+      .limit(1);
     const currentSeq = current?.seq ?? 0;
     if (currentSeq !== input.expectedSelectionSeq)
       throw new CatalogError("conflict", "The selected clip result changed");
-    if (current?.job_id === input.jobId)
+    if (current?.jobId === input.jobId)
       return { jobId: input.jobId, selectionRevision: currentSeq };
     const {
       rows: [target],
@@ -57,12 +63,14 @@ export async function selectReviewClipResult(
         [target.recording_id, input.jobId, input.viewerUserId, reason],
       );
     } else {
-      await executeSql(
-        tx,
-        `INSERT INTO clip_result_selections (clip_id, seq, job_id, selected_by, reason, kind)
-         VALUES ($1, $2, $3, $4, $5, 'manual')`,
-        [input.clipId, currentSeq + 1, input.jobId, input.viewerUserId, reason],
-      );
+      await db.insert(clipResultSelections).values({
+        clipId: input.clipId,
+        seq: currentSeq + 1,
+        jobId: input.jobId,
+        selectedBy: input.viewerUserId,
+        reason,
+        kind: "manual",
+      });
     }
     return { jobId: input.jobId, selectionRevision: currentSeq + 1 };
   });

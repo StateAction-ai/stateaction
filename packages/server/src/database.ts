@@ -3,6 +3,10 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { SQL } from "drizzle-orm";
 import type pg from "pg";
 
+export function rethrowQueryError(error: unknown): never {
+  throw error instanceof DrizzleQueryError ? (error.cause ?? error) : error;
+}
+
 export async function executeSql<
   Row extends pg.QueryResultRow = pg.QueryResultRow,
 >(
@@ -23,8 +27,7 @@ export async function executeSql<
     } as pg.Client;
     return (await drizzle(executor).execute(query)) as pg.QueryResult<Row>;
   } catch (error) {
-    if (error instanceof DrizzleQueryError) throw error.cause;
-    throw error;
+    rethrowQueryError(error);
   }
 }
 

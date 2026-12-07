@@ -1,11 +1,11 @@
+import { rethrowQueryError } from "../database.js";
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { boolean, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import type pg from "pg";
 import { inTransaction } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
+import { ingestPermissions } from "../db/schema/recordings.js";
 
 /**
  * Operator tooling for pilot ingest permission evidence. These writes need the
@@ -27,26 +27,6 @@ export type IngestPermission = {
 };
 
 const REF = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
-
-const ingestPermissions = pgTable("ingest_permissions", {
-  id: uuid().primaryKey(),
-  permissionRef: text("permission_ref").notNull(),
-  ownerUserId: text("owner_user_id").notNull(),
-  pilotScope: text("pilot_scope").notNull(),
-  coversCapture: boolean("covers_capture").notNull(),
-  coversProcessing: boolean("covers_processing").notNull(),
-  evidenceRef: text("evidence_ref").notNull(),
-  recordedBy: text("recorded_by").notNull(),
-  status: text({ enum: ["active", "revoked"] })
-    .notNull()
-    .default("active"),
-  revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  revokedBy: text("revoked_by"),
-  revocationReason: text("revocation_reason"),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
 
 const permissionColumns = {
   id: ingestPermissions.id,
@@ -146,9 +126,6 @@ export async function listIngestPermissions(
     .from(ingestPermissions)
     .where(eq(ingestPermissions.ownerUserId, ownerUserId))
     .orderBy(ingestPermissions.createdAt, ingestPermissions.id)
-    .catch((error: unknown) => {
-      if (error instanceof DrizzleQueryError) throw error.cause;
-      throw error;
-    });
+    .catch(rethrowQueryError);
   return rows.map(toPermission);
 }

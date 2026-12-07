@@ -13,7 +13,7 @@ import {
   type Queryable,
 } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
-import { datasetClips, datasets } from "./schema.js";
+import { datasetClips, datasets } from "../db/schema/datasets.js";
 
 /**
  * Staff dataset operations (SA-35). Every mutation runs in one READ COMMITTED

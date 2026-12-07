@@ -6,7 +6,13 @@ import {
   fixtureRunJob,
 } from "../jobs/fixtures.js";
 import { createHash } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import type pg from "pg";
+import { accessGrants } from "../db/schema/access.js";
+import { account, user } from "../db/schema/auth.js";
+import { datasetAccess } from "../db/schema/datasets.js";
 import {
   addClipsToDataset,
   appendReview,
@@ -92,16 +98,22 @@ export async function seedLocalCatalog(
   owner: pg.Pool,
   options: { password?: string } = {},
 ): Promise<SeedReport> {
-  const exists = await executeSql(owner, 'SELECT 1 FROM "user" WHERE id = $1', [
-    SEED.users.staff.id,
-  ]);
-  if (exists.rowCount) {
-    const complete = await executeSql(
-      owner,
-      "SELECT 1 FROM dataset_access WHERE dataset_id = $1 AND user_id = $2",
-      [SEED.datasets.shared.id, SEED.users.customer.id],
-    );
-    if (!complete.rowCount)
+  const db = drizzle(owner);
+  const [staffUser] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, SEED.users.staff.id));
+  if (staffUser) {
+    const [grant] = await db
+      .select({ datasetId: datasetAccess.datasetId })
+      .from(datasetAccess)
+      .where(
+        and(
+          eq(datasetAccess.datasetId, SEED.datasets.shared.id),
+          eq(datasetAccess.userId, SEED.users.customer.id),
+        ),
+      );
+    if (!grant)
       throw new Error(
         "Partial local seed found; recreate the local database volume",
       );
@@ -109,27 +121,34 @@ export async function seedLocalCatalog(
   }
   const users = Object.values(SEED.users);
   for (const u of users) {
-    await executeSql(
-      owner,
-      `INSERT INTO "user" (id, name, email, "emailVerified") VALUES ($1, $2, $3, true)`,
-      [u.id, u.name, u.email],
-    );
-    await executeSql(
-      owner,
-      "INSERT INTO access (user_id, role, enabled, granted_by) VALUES ($1, $2, true, 'local-seed')",
-      [u.id, u.role],
-    );
+    await db.insert(user).values({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      emailVerified: true,
+    });
+    await db.insert(accessGrants).values({
+      userId: u.id,
+      role: u.role,
+      enabled: true,
+      grantedBy: "local-seed",
+    });
     if (options.password)
-      await executeSql(
-        owner,
-        `INSERT INTO account (id, "accountId", "providerId", "userId", password, "updatedAt")
-         VALUES ($1, $2, 'credential', $2, $3, now())`,
-        [
-          `${u.id}-credential`,
-          u.id,
-          await hashCredentialPassword(options.password),
-        ],
-      );
+      await db
+        .insert(account)
+        .values({
+          id: `${u.id}-credential`,
+          accountId: u.id,
+          providerId: "credential",
+          userId: u.id,
+          password: await hashCredentialPassword(options.password),
+          updatedAt: sql`now()`,
+        })
+        .catch((error: unknown) => {
+          if (error instanceof DrizzleQueryError)
+            throw new Error("Could not insert a local seed credential account");
+          throw error;
+        });
   }
   const staff = SEED.users.staff.id;
   const collector = SEED.users.collector.id;

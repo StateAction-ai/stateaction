@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -8,10 +9,10 @@ export const user = pgTable("user", {
   image: text("image"),
   createdAt: timestamp("createdAt", { withTimezone: true })
     .notNull()
-    .defaultNow(),
+    .default(sql`CURRENT_TIMESTAMP`),
   updatedAt: timestamp("updatedAt", { withTimezone: true })
     .notNull()
-    .defaultNow(),
+    .default(sql`CURRENT_TIMESTAMP`),
 });
 
 export const session = pgTable("session", {
@@ -20,7 +21,7 @@ export const session = pgTable("session", {
   token: text("token").notNull().unique(),
   createdAt: timestamp("createdAt", { withTimezone: true })
     .notNull()
-    .defaultNow(),
+    .default(sql`CURRENT_TIMESTAMP`),
   updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull(),
   ipAddress: text("ipAddress"),
   userAgent: text("userAgent"),
@@ -49,7 +50,7 @@ export const account = pgTable("account", {
   password: text("password"),
   createdAt: timestamp("createdAt", { withTimezone: true })
     .notNull()
-    .defaultNow(),
+    .default(sql`CURRENT_TIMESTAMP`),
   updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull(),
 });
 
@@ -60,8 +61,8 @@ export const verification = pgTable("verification", {
   expiresAt: timestamp("expiresAt", { withTimezone: true }).notNull(),
   createdAt: timestamp("createdAt", { withTimezone: true })
     .notNull()
-    .defaultNow(),
+    .default(sql`CURRENT_TIMESTAMP`),
   updatedAt: timestamp("updatedAt", { withTimezone: true })
     .notNull()
-    .defaultNow(),
+    .default(sql`CURRENT_TIMESTAMP`),
 });

@@ -62,9 +62,13 @@ export const depsFor = (db: JobsTestDb): JobsDeps => ({
 export async function queuedJob(
   db: Pick<TestDb, "app"> & { actors: Actors },
   kind: "process_recording" | "clip_plan" = "process_recording",
+  register: (
+    app: pg.Pool,
+    input: Parameters<typeof registerRecording>[1],
+  ) => Promise<unknown> = registerRecording,
 ) {
   const recordingId = randomUUID();
-  await registerRecording(db.app, {
+  await register(db.app, {
     recordingId,
     ownerUserId: db.actors.collector,
     clientRecordingId: randomUUID(),

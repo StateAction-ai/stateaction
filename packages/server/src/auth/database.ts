@@ -3,7 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
-import * as schema from "./schema.js";
+import * as schema from "../db/schema/auth.js";
 
 function withoutQueryParameters<Args extends unknown[], Result>(
   operation: (...args: Args) => Promise<Result>,

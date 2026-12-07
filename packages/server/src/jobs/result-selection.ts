@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { executeSql } from "../database.js";
 import type pg from "pg";
 import { TransportError } from "../transport/errors.js";
-import { recordingResultSelections } from "./schema.js";
+import { recordingResultSelections } from "../db/schema/jobs.js";
 import { boundedRun } from "./service.js";
 
 export type RunHistoryRow = {

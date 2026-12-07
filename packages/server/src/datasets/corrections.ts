@@ -1,4 +1,7 @@
 import { executeSql } from "../database.js";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { and, desc, eq } from "drizzle-orm";
+import { captionCorrections, segmentMarks } from "../db/schema/review.js";
 import {
   inTransaction,
   requireRole,
@@ -124,12 +127,12 @@ type CorrectionRow = {
   reviewer_name: string;
   at: string;
 };
-type MarkRow = {
-  revision: number;
-  verdict: "good" | "issue";
-  issue_type: "boundary" | "caption" | "hand_pose" | null;
-  note: string | null;
+const markValues = {
+  verdict: segmentMarks.verdict,
+  issueType: segmentMarks.issueType,
+  note: segmentMarks.note,
 };
+const markFields = { revision: segmentMarks.revision, ...markValues };
 
 const COLUMNS =
   "c.*, m.revision AS mark_revision, u.name AS reviewer_name, " +
@@ -297,21 +300,28 @@ export async function commitCaptionCorrection(
       ).rows[0];
       if ((latest?.revision ?? 0) !== c.expectedRevision)
         throw conflict("Stale caption correction revision");
-      const mark = (
-        await executeSql<MarkRow>(
-          tx,
-          "SELECT revision, verdict, issue_type, note FROM segment_marks WHERE job_id = $1 AND segment_id = $2 ORDER BY revision DESC LIMIT 1",
-          [c.jobId, segmentId],
-        )
-      ).rows[0];
+      const db = drizzle(tx);
+      const markIdentity = and(
+        eq(segmentMarks.jobId, c.jobId),
+        eq(segmentMarks.segmentId, segmentId),
+      );
+      const [mark] = await db
+        .select(markFields)
+        .from(segmentMarks)
+        .where(markIdentity)
+        .orderBy(desc(segmentMarks.revision))
+        .limit(1);
       if ((mark?.revision ?? 0) !== c.expectedMarkRevision)
         throw conflict("Stale segment mark revision");
       let text = edit;
       let notNeeded = c.action === "omit";
       let undoRevision: number | null = null;
-      let newMark: Omit<MarkRow, "revision"> = {
+      let newMark: Pick<
+        typeof segmentMarks.$inferInsert,
+        "verdict" | "issueType" | "note"
+      > = {
         verdict: "issue",
-        issue_type: "caption",
+        issueType: "caption",
         note: null,
       };
 
@@ -331,13 +341,20 @@ export async function commitCaptionCorrection(
         undoRevision = prev?.undo_revision ?? prev?.revision ?? 0;
         text = prev?.text ?? null;
         notNeeded = prev?.not_needed ?? false;
-        newMark = (
-          await executeSql<MarkRow>(
-            tx,
-            "SELECT verdict, issue_type, note, revision FROM segment_marks WHERE job_id = $1 AND segment_id = $2 AND revision = $3",
-            [c.jobId, segmentId, active.mark_revision - 1],
-          )
-        ).rows[0] ?? { verdict: "good", issue_type: null, note: null };
+        const [previousMark] = await db
+          .select(markValues)
+          .from(segmentMarks)
+          .where(
+            and(
+              markIdentity,
+              eq(segmentMarks.revision, active.mark_revision - 1),
+            ),
+          );
+        newMark = previousMark ?? {
+          verdict: "good",
+          issueType: null,
+          note: null,
+        };
       } else if (
         notNeeded
           ? latest?.not_needed
@@ -347,38 +364,31 @@ export async function commitCaptionCorrection(
         throw new CatalogError("invalid_request", "Caption is unchanged");
       }
 
-      await executeSql(
-        tx,
-        "INSERT INTO segment_marks (id, job_id, segments_sha256, segments_file_id, segment_id, revision, reviewer_user_id, verdict, issue_type, note) " +
-          "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-        [
-          c.correctionId,
-          c.jobId,
-          c.segmentsSha256,
-          file_id,
-          segmentId,
-          c.expectedMarkRevision + 1,
-          reviewerUserId,
-          newMark.verdict,
-          newMark.issue_type,
-          newMark.note,
-        ],
-      );
-      await executeSql(
-        tx,
-        "INSERT INTO caption_corrections (clip_id, job_id, result_manifest_sha256, selection_revision, segment_id, id, segments_sha256, revision, text, not_needed, undo_revision, reviewer_user_id, mark_id) " +
-          "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$6)",
-        [
-          ...pin,
-          c.correctionId,
-          c.segmentsSha256,
-          c.expectedRevision + 1,
-          text,
-          notNeeded,
-          undoRevision,
-          reviewerUserId,
-        ],
-      );
+      await db.insert(segmentMarks).values({
+        id: c.correctionId,
+        jobId: c.jobId,
+        segmentsSha256: c.segmentsSha256,
+        segmentsFileId: file_id,
+        segmentId,
+        revision: c.expectedMarkRevision + 1,
+        reviewerUserId,
+        ...newMark,
+      });
+      await db.insert(captionCorrections).values({
+        clipId,
+        jobId: c.jobId,
+        resultManifestSha256: c.resultManifestSha256,
+        selectionRevision: c.selectionRevision,
+        segmentId,
+        id: c.correctionId,
+        segmentsSha256: c.segmentsSha256,
+        revision: c.expectedRevision + 1,
+        text,
+        notNeeded,
+        undoRevision,
+        reviewerUserId,
+        markId: c.correctionId,
+      });
       return { correction: record((await priorById(tx))!), replayed: false };
     });
   } catch (error) {

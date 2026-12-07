@@ -487,7 +487,26 @@ test("015–025 preserve populated legacy records, review selection and exact fi
     migrations: migrations.slice(0, 6),
   });
   const actors = await createActors(db.owner);
-  const pre007 = await queuedJob({ ...db, actors });
+  const pre007 = await queuedJob(
+    { ...db, actors },
+    "process_recording",
+    async (app, input) => {
+      await app.query(
+        `INSERT INTO recordings (
+          id, owner_user_id, client_recording_id, capture_format, rgb_profile, started_at, device
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          input.recordingId,
+          input.ownerUserId,
+          input.clientRecordingId,
+          input.captureFormat,
+          input.rgbProfile,
+          input.startedAt,
+          input.device,
+        ],
+      );
+    },
+  );
   await db.owner.query(
     `UPDATE jobs SET state = 'failed', finished_at = now(),
        invocation_nonce = $2, execution_call_id = 'local-pre-007' WHERE id = $1`,

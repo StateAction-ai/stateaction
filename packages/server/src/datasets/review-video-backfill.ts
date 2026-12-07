@@ -1,4 +1,7 @@
-import { executeSql } from "../database.js";
+import { executeSql, rethrowQueryError } from "../database.js";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { eq } from "drizzle-orm";
+import { reviewClipVideoBackfills } from "../db/schema/review.js";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -182,36 +185,32 @@ export async function materializeReviewClipVideo(
     if (stored.sha256 !== sha256)
       throw new Error("Stored clip video failed digest verification");
 
-    const { rowCount } = await executeSql(
-      deps.pool,
-      `INSERT INTO review_clip_video_backfills
-         (job_id, clip_id, result_manifest_sha256, clip_plan_sha256, source_sha256, sha256, size_bytes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
-       ON CONFLICT (job_id) DO NOTHING`,
-      [
+    const db = drizzle(deps.pool);
+    const { rowCount } = await db
+      .insert(reviewClipVideoBackfills)
+      .values({
         jobId,
-        source.clip_id,
-        source.manifest_sha256,
-        source.plan_sha256,
-        source.source_sha256,
+        clipId: source.clip_id,
+        resultManifestSha256: source.manifest_sha256,
+        clipPlanSha256: source.plan_sha256,
+        sourceSha256: source.source_sha256,
         sha256,
-        size,
-      ],
-    );
+        sizeBytes: size,
+      })
+      .onConflictDoNothing({ target: reviewClipVideoBackfills.jobId });
     if (!rowCount) {
-      const {
-        rows: [published],
-      } = await executeSql<{ sha256: string }>(
-        deps.pool,
-        "SELECT sha256 FROM review_clip_video_backfills WHERE job_id = $1",
-        [jobId],
-      );
+      const [published] = await db
+        .select({ sha256: reviewClipVideoBackfills.sha256 })
+        .from(reviewClipVideoBackfills)
+        .where(eq(reviewClipVideoBackfills.jobId, jobId));
       if (published?.sha256 !== sha256)
         throw new Error(
           "A different verified clip video was already published for this result",
         );
     }
     return { jobId, sha256, alreadyAvailable: !rowCount };
+  } catch (error) {
+    rethrowQueryError(error);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

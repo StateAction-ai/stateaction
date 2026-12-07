@@ -4,7 +4,7 @@ import { CLIENT_HEADER } from "./guard.js";
 import { parseDisplayName, DISPLAY_NAME_MESSAGES } from "./display-name.js";
 import { errorResponse, successResponse } from "./http.js";
 import { authRuntime, withHuman, type AuthRuntime } from "./runtime.js";
-import { user } from "./schema.js";
+import { user } from "../db/schema/auth.js";
 
 /** The only value the browser console sends in X-StateAction-Client. */
 export const WEB_CLIENT = "web";
