@@ -1,4 +1,4 @@
-# StateAction.ai
+<h1><img src="brand/logo.svg" alt="" width="44" height="44"> StateAction.ai</h1>
 
 **An open-source egocentric data pipeline for robot learning.**
 
@@ -6,9 +6,11 @@ Capture first-person video on Android, process it into timestamped action segmen
 
 [Explore the live clip](https://stateaction.ai/) · [Run the pipeline](#quickstart) · [Request a sample for your study](https://stateaction.ai/#collection)
 
-[![Illustration of the StateAction pipeline from Android capture through action segmentation, captions and hand pose to browser review](docs/assets/pipeline-preview.svg)](https://stateaction.ai/)
+[![Animated clip review showing egocentric video, action segments, captions and estimated 3D hand pose](docs/assets/clip-review.gif)](https://stateaction.ai/)
 
-The [live example](https://stateaction.ai/) shows an excerpt from [IndEgo](https://huggingface.co/datasets/FraunhoferIPK/IndEgo). Scrub the video, select an action segment, and inspect estimated hand pose alongside the recording.
+In the live demo, scrub the clip, select an action segment, and inspect its caption and estimated hand pose.
+
+The GIF is a cropped, sped-up screen recording of StateAction’s review of an [IndEgo clip](https://huggingface.co/datasets/FraunhoferIPK/IndEgo/blob/c822468b5e0c9c42ebbf2939d3be936c2b203704/2_Inspection_Repair/mp4_480/User_15_410_0511_1_480.mp4) by Vivek Chavan, Yasmina Imgrund, Tung Dao, Sanwantri Bai, Bosong Wang, Ze Lu, Oliver Heimann, and Jörg Krüger (2025), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). StateAction adds the captions, segments, and hand-pose overlay.
 
 ## What you can do
 
