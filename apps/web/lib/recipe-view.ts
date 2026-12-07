@@ -14,8 +14,7 @@ export function parseRecipeId(param: string): string | null {
 
 export function recipeLabel(id: string): string {
   if (id === "flora-spike-c") return "FLORA Spike C + CPU hand tracking";
-  if (id.startsWith("indego_hosted_canary@"))
-    return "IndEgo processing @" + id.split("@")[1];
+  if (id === "egocentric_default@2") return "egocentric_default";
   return id.replaceAll("_", " ");
 }
 

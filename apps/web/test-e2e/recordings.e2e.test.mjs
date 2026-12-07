@@ -893,7 +893,7 @@ test("SA-150 recording holds, recipe and clip planning retry at 1280 and 390 CSS
     await until(`!!(${button})`);
     await ev(`(${button}).click()`);
   };
-  const defaultRecipe = "indego_hosted_canary@2";
+  const defaultRecipe = "egocentric_default@2";
   try {
     const { success } = await chrome.send("Network.setCookie", {
       name: SESSION,
@@ -925,7 +925,7 @@ test("SA-150 recording holds, recipe and clip planning retry at 1280 and 390 CSS
       await until(`!!(${recipeLink})`);
       assert.equal(
         await ev(`(${recipeLink}).textContent.trim()`),
-        "IndEgo processing @2",
+        "egocentric_default",
       );
       const definitionPath = await ev(`(${recipeLink}).getAttribute("href")`);
       const definition = await call(definitionPath, {
@@ -937,7 +937,7 @@ test("SA-150 recording holds, recipe and clip planning retry at 1280 and 390 CSS
         200,
         "The default recipe definition must load",
       );
-      await open(definitionPath, "IndEgo processing · v2");
+      await open(definitionPath, "egocentric_default · v2");
       await until(
         `!!document.querySelector('main a[href="/recordings/${automatic.id}"]')`,
       );

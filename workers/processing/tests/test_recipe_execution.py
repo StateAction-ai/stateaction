@@ -316,15 +316,13 @@ class SubprocessTests(unittest.TestCase):
         return receipt, paths
 
     def test_plan_review_video_and_pinned_cpu_hand_pose(self):
-        self.graph = read(ROOT / "recipes/compiled/cpu_hand_canary.json")
-        write(self.graph_path, self.graph)
-        _, outputs = self.run_node(self.request("source_span"), "planner")
+        _, outputs = self.run_node(self.request("clips"), "planner")
         plan = read(outputs["plan"])
         self.assertEqual(plan["spans"][0]["last_source_frame_id"], "5")
-        _, review = self.run_node(self.request("original_video"), "player")
+        _, review = self.run_node(self.request("review_video"), "player")
         self.assertGreater(review["video"].stat().st_size, 0)
         receipt, hand = self.run_node(
-            self.request("track_hands", outputs["plan"]), "hands"
+            self.request("hand_pose", outputs["plan"]), "hands"
         )
         self.assertEqual(receipt["clipId"], CLIP)
         self.assertEqual(receipt["counts"]["frames"], 5)

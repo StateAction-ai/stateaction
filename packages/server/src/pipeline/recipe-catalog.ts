@@ -29,11 +29,7 @@ const DOCUMENTED_WORKFLOW = "flora-spike-c";
 const ACTIVE_CATALOG_IDS = [
   ...new Set(CAPTURE_SOURCES.flatMap((source) => source.allowedRecipeIds)),
 ];
-const CATALOG_IDS = [
-  ...ACTIVE_CATALOG_IDS,
-  DOCUMENTED_WORKFLOW,
-  ...compiled.map(({ recipe }) => recipe),
-];
+const CATALOG_IDS: string[] = [...ACTIVE_CATALOG_IDS];
 export type CaptureSourceDefinition = (typeof CAPTURE_SOURCES)[number];
 
 export type RecipeCatalogEntry = {
@@ -131,8 +127,8 @@ function catalogEntry(
     id,
     label: workflow
       ? "FLORA Spike C + CPU hand tracking"
-      : id.startsWith("indego_hosted_canary@")
-        ? "IndEgo processing"
+      : id === "egocentric_default@2"
+        ? "egocentric_default"
         : (definition?.meta.title ?? id.split("@")[0]!.replaceAll("_", " ")),
     kind: workflow ? "workflow" : "recipe",
     recipe,
@@ -206,7 +202,13 @@ export async function getRecipeDefinition(
     [staff, id],
   );
   const first = rows[0];
-  if (!first || (!first.recipe_id && !CATALOG_IDS.includes(id))) return null;
+  if (
+    !first ||
+    (!first.recipe_id &&
+      !CATALOG_IDS.includes(id) &&
+      !compiled.some(({ recipe }) => recipe === id))
+  )
+    return null;
   return {
     ...catalogEntry(
       id,

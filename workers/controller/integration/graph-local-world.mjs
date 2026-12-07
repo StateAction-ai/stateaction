@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
@@ -21,14 +21,15 @@ import {
   admitNextJob,
   requestJobCancel,
 } from "../../../packages/server/dist/jobs/service.js";
-import cpuGraph from "../../../recipes/compiled/cpu_hand_canary.json" with { type: "json" };
+import defaultGraph from "../../../recipes/compiled/egocentric_default@2.json" with { type: "json" };
 import hand from "../../processing/src/stateaction_processing/hand_model.json" with { type: "json" };
-
-import defaultGraph from "../../../recipes/compiled/indego_hosted_canary.json" with { type: "json" };
 import checkpoints from "../../../packages/contracts/api/flora-checkpoints.v1.json" with { type: "json" };
 
-const graph = process.argv[2] === "default" ? defaultGraph : cpuGraph;
+const graph = defaultGraph;
 const earlyRetry = process.argv[2] === "early-retry";
+const VIDIHAND2_WEIGHTS_REV = "5117c7a34939cd6a2af0da12859237a38ede4276";
+const VIDIHAND2_VDM_SHA256 =
+  "8767174a11122c669912c523bc2245d285065b83cc7cc7d88478515f7c788e3b";
 const nodes = (scope) =>
   Object.keys(graph.nodes)
     .filter((id) => graph.nodes[id].scope === scope)
@@ -48,7 +49,7 @@ const bindings = Object.fromEntries(
       paramsSha256: requestSha256(node.params),
       gpu: node.resources.gpu,
       maxContainers: 1,
-      maxBilledSeconds: 1800,
+      maxBilledSeconds: 6000,
       microUsdPerCpuSecond: 0,
       microUsdPerGpuSecond: node.resources.gpu ? 100 : 0,
       environment: "local",
@@ -60,6 +61,17 @@ const bindings = Object.fromEntries(
   ]),
 );
 function replayBinding(module) {
+  if (module === "hand_pose_vidihand2@1") {
+    return {
+      volumeName: checkpoints.volumeName,
+      volumeVersion: checkpoints.volumeVersion,
+      modelRevision: VIDIHAND2_WEIGHTS_REV,
+      definitionId: "def-local",
+      functionId: "fu-local",
+      imageId: "im-local",
+      modelSha256: VIDIHAND2_VDM_SHA256,
+    };
+  }
   const pin =
     checkpoints.checkpoints[
       module === "flora_tempseg_vllm_fp8@1" ? "tempseg" : "captioner"
@@ -107,6 +119,49 @@ function prepareReplay(mcap, root, failedWindows = 1) {
     join(destination, "env.json"),
     readFileSync(join(fixtures, "env.json")),
   );
+  const vidihandDir = join(root, sourceSha256, "vidihand2");
+  mkdirSync(vidihandDir, { recursive: true, mode: 0o700 });
+  const mcapTmp = join(vidihandDir, "_source.mcap");
+  writeFileSync(mcapTmp, mcap);
+  const py = spawnSync(
+    "workers/processing/.venv/bin/python",
+    [
+      "-c",
+      `import json, pathlib, tempfile, numpy as np
+from stateaction_processing.hand_metric_extract import extract
+out = pathlib.Path(${JSON.stringify(vidihandDir)})
+mcap_path = pathlib.Path(${JSON.stringify(mcapTmp)})
+with tempfile.TemporaryDirectory() as td:
+    with mcap_path.open("rb") as f:
+        extract(f, pathlib.Path(td))
+    meta = json.loads((pathlib.Path(td) / "frames.json").read_text())
+mcap_path.unlink()
+fids = np.asarray(meta["source_frame_ids"], dtype=np.int64)
+ts = np.asarray(meta["timestamps_ns"], dtype=np.int64)
+n = len(fids)
+np.savez_compressed(
+    out / "hand-metric.npz",
+    frame_ids=fids,
+    timestamps_ns=ts,
+    status=np.full((n, 2), "no_hand", dtype="U16"),
+    joints3d=np.full((n, 2, 21, 3), np.nan, dtype=np.float32),
+    presence=np.zeros((n, 2), dtype=np.float32),
+)
+(out / "hand-metric.json").write_text(json.dumps({
+    "calibration_tier": "estimated_da3",
+    "chunk_failure_count": 0,
+    "gpu_name": "NVIDIA H100 80GB HBM3",
+    "input_intrinsics": {
+        "source": "estimated_da3",
+        "model": "pinhole",
+        "revisions": [{"first_source_frame_id": int(fids[0]), "K_3x3": [[60.0, 0.0, 32.0], [0.0, 60.0, 24.0], [0.0, 0.0, 1.0]]}],
+    },
+}))`,
+    ],
+    { encoding: "utf8" },
+  );
+  if (py.status !== 0)
+    throw new Error("prepareReplay vidihand2 failed: " + py.stderr);
 }
 
 const runnerPort = await freePort();
@@ -221,16 +276,24 @@ async function retryBeforeAnyResult({
        WHERE r.job_id = $1`,
       [jobId],
     );
-    assert.deepEqual(rows, [
-      {
-        node_id: "track_hands",
-        state: "skipped",
-        error_code: "never_submitted",
-        proof: "pre_submission_rejected",
-        no_claim: true,
-      },
-    ]);
+    assert.equal(rows.length, 3);
+    assert.ok(
+      rows.every(
+        (row) =>
+          row.state === "skipped" &&
+          row.error_code === "never_submitted" &&
+          row.proof === "pre_submission_rejected" &&
+          row.no_claim === true,
+      ),
+    );
   }
+
+  await world.owner.query(
+    `INSERT INTO rerun_spend_authorizations
+       (id,environment,approval,recording_id,max_compute_cents,max_gpu_cents,expires_at)
+     VALUES ($1,'local','Synthetic bound in an isolated fixture',$2,1000,1000,now() + interval '10 minutes')`,
+    [randomUUID(), recordingId],
+  );
 
   await settle(clipJobId, true);
   const { navigate, evaluate, until, click } = await openStaffBrowser(browser);
@@ -270,7 +333,7 @@ async function retryBeforeAnyResult({
       const dialog = document.querySelector("dialog[open]");
       if (dialog?.querySelector("[role=alert]")) throw Error("Retry preview refused");
       const text = dialog?.textContent ?? "";
-      return text.includes("Runs track hands") && text.includes("Maximum cost") &&
+      return text.includes("hand pose") && text.includes("Maximum cost") &&
         (!${batch} || text.includes("Clip 1"));
     })()`),
       "The retry preview must list the hand node and cost",
@@ -293,7 +356,7 @@ async function retryBeforeAnyResult({
       {
         derived_from_job_id: parent,
         state: "queued",
-        nodes: ["track_hands"],
+        nodes: ["hand_pose", "segment", "caption"],
         kept: [],
       },
     ]);
@@ -314,7 +377,15 @@ async function retryBeforeAnyResult({
      JOIN job_recipe_node_claims n ON n.job_id = c.selected_job_id WHERE c.id = $1`,
     [clipId],
   );
-  assert.deepEqual(rows, [{ selected_job_id: batch, node_id: "track_hands" }]);
+  assert.deepEqual(
+    rows
+      .map((r) => ({ selected_job_id: r.selected_job_id, node_id: r.node_id }))
+      .sort((a, b) => a.node_id.localeCompare(b.node_id)),
+    ["caption", "hand_pose", "segment"].map((node_id) => ({
+      selected_job_id: batch,
+      node_id,
+    })),
+  );
   console.log(
     JSON.stringify({
       beforeAnyResult: true,
@@ -595,12 +666,10 @@ async function exerciseGraph() {
     }
   }
   const beforeRepair = world.dispatchDiagnostics().length;
-  assert.equal(await runJob(jobId, graph === cpuGraph), "succeeded");
-  if (graph === cpuGraph) {
-    assert.deepEqual(world.dispatchDiagnostics().slice(beforeRepair), [
-      { dispatchAvailable: true, started: 1, ambiguous: [] },
-    ]);
-  }
+  assert.equal(await runJob(jobId, true), "succeeded");
+  assert.deepEqual(world.dispatchDiagnostics().slice(beforeRepair), [
+    { dispatchAvailable: true, started: 1, ambiguous: [] },
+  ]);
   const { rows } = await world.owner.query(
     `SELECT n.node_id, r.state, r.error_code, e.kind AS evidence, e.observed,
             c.submission_started_at IS NOT NULL AS submitted
@@ -708,16 +777,13 @@ async function exerciseGraph() {
   assert.equal(
     (
       await browser(selectPath, {
-        recipeId: graph === cpuGraph ? defaultGraph.recipe : cpuGraph.recipe,
+        recipeId: "other_recipe@1",
         sourceManifestSha256,
       })
     ).status,
     409,
   );
-  const recipeLabel =
-    graph === defaultGraph
-      ? "IndEgo processing @2"
-      : graph.recipe.replaceAll("_", " ");
+  const recipeLabel = "egocentric_default";
   for (const [path, expected] of [
     [
       "/recordings/" + recordingId,
@@ -735,7 +801,7 @@ async function exerciseGraph() {
       assert.ok(html.includes(text), path + " does not show " + text);
   }
   const retryPath = "/api/v1/recordings/" + recordingId + "/graph-retries";
-  const handNode = graph === cpuGraph ? "track_hands" : "hand_pose";
+  const handNode = "hand_pose";
   const {
     rows: [selectedChunk],
   } = await world.owner.query(
@@ -795,16 +861,12 @@ async function exerciseGraph() {
   assert.equal(planned.status, 200);
   const { data: preview } = await planned.json();
   assert.deepEqual(preview.execute, [handNode]);
-  assert.equal(preview.maxComputeCostUsd, "0.00");
   let retryId = randomUUID();
   const confirm = {
     ...retryInput,
     requestId: retryId,
     expectedPlanSha256: preview.planSha256,
-    reason:
-      graph === cpuGraph
-        ? "Rerun this step"
-        : "Verify explicit leaf execution.",
+    reason: "Rerun this step",
   };
   assert.equal(
     (
@@ -815,7 +877,7 @@ async function exerciseGraph() {
     ).status,
     409,
   );
-  if (graph === cpuGraph) {
+  {
     const { navigate, evaluate, until, click } =
       await openStaffBrowser(browser);
     const processingUrl =
@@ -850,7 +912,7 @@ async function exerciseGraph() {
     await until(
       () =>
         evaluate(
-          '!!document.querySelector("dialog[open]")?.textContent.includes("Runs track hands")',
+          '!!document.querySelector("dialog[open]")?.textContent.includes("Runs hand pose")',
         ),
       "The preview did not show the exact hand leaf",
     );
@@ -868,13 +930,6 @@ async function exerciseGraph() {
       return clip.live_job_id !== clipJobId ? clip.live_job_id : null;
     }, "The browser did not confirm the retry");
     assert.equal((await world.row(retryId)).state, "queued");
-  } else {
-    const confirmed = await browser(retryPath + "/confirm", confirm);
-    assert.equal(
-      confirmed.status,
-      201,
-      JSON.stringify((await confirmed.clone().json()).error ?? {}),
-    );
   }
   const recovered = await browser(retryPath + "/confirm", {
     ...confirm,
@@ -1079,9 +1134,9 @@ async function exerciseGraph() {
       clipJobs: clips.length,
       clipResults,
       retryCalls: calls.length,
-      repairCli: graph === cpuGraph,
-      browserReview: graph === cpuGraph,
-      browserRetry: graph === cpuGraph,
+      repairCli: true,
+      browserReview: true,
+      browserRetry: true,
       noHandFrames: hands.frames.length,
       retainedNodes: reused.length,
       reusedProducer,

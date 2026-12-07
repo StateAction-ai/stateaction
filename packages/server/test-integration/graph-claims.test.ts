@@ -6,7 +6,7 @@ import { ObjectHashError } from "../src/acceptance/storage.js";
 import { hashServiceToken } from "../src/auth/service.js";
 import { inTransaction } from "../src/catalog/catalog.js";
 import {
-  CPU_CANARY_RECIPE_REF,
+  DEFAULT_RECIPE_REF,
   publishedRecipe,
 } from "../src/jobs/recipe-release.js";
 import type { GraphReleaseBinding } from "../src/jobs/graph-admission.js";
@@ -44,7 +44,7 @@ async function queueCpuPlan(db: JobsTestDb, graph: CompiledGraph) {
 test("the reconciler refuses an unbound graph before starting a workflow", async (t) => {
   const db = await jobsDatabase();
   t.after(() => db.close());
-  const jobId = await queueCpuPlan(db, publishedRecipe(CPU_CANARY_RECIPE_REF)!);
+  const jobId = await queueCpuPlan(db, publishedRecipe(DEFAULT_RECIPE_REF)!);
   let calls = 0;
   const handlers = jobHandlers(() => ({
     ...depsFor(db),
@@ -83,7 +83,7 @@ test("the reconciler refuses an unbound graph before starting a workflow", async
 });
 
 async function admitCpuPlan(db: JobsTestDb) {
-  const graph = publishedRecipe(CPU_CANARY_RECIPE_REF)!;
+  const graph = publishedRecipe(DEFAULT_RECIPE_REF)!;
   const jobId = await queueCpuPlan(db, graph);
   const codeRevision = "a".repeat(40);
   const bindings = new Map<string, GraphReleaseBinding>(
@@ -91,12 +91,12 @@ async function admitCpuPlan(db: JobsTestDb) {
       node.module,
       {
         definitionFormat: "local",
-        mode: "local_cpu",
-        gpu: null,
+        mode: node.resources.gpu ? "local_replay" : "local_cpu",
+        gpu: node.resources.gpu,
         maxContainers: 1,
-        maxBilledSeconds: 120,
+        maxBilledSeconds: 6000,
         microUsdPerCpuSecond: 0,
-        microUsdPerGpuSecond: 0,
+        microUsdPerGpuSecond: node.resources.gpu ? 100 : 0,
         codeRevision,
         paramsSha256: requestSha256(node.params),
         imageSha256: "8".repeat(64),
@@ -154,10 +154,10 @@ test("graph claims bind admitted nodes and preserve the exact submit and cancell
   const document = (await read.json()).data;
   assert.equal(document.task.recipeSha256, graph.recipeSha256);
   assert.deepEqual(Object.keys(document.nodes).sort(), [
-    "original_video",
-    "source_span",
+    "clips",
+    "review_video",
   ]);
-  assert.equal(document.nodes.source_span.state, "pending");
+  assert.equal(document.nodes.clips.state, "pending");
   const noLegacyIntent = () =>
     recordWorkerSubmissionIntent(deps, { jobId, owner: leaseOwner });
   await assert.rejects(noLegacyIntent(), { code: "conflict" });
@@ -182,13 +182,13 @@ test("graph claims bind admitted nodes and preserve the exact submit and cancell
     ]);
   const plan = bindings.get("clip_filter_passthrough@1")!;
   const video = bindings.get("recording_mp4_remux@1")!;
-  await assert.rejects(claim("track_hands", leaseOwner, plan, "1"), {
+  await assert.rejects(claim("hand_pose", leaseOwner, plan, "1"), {
     code: "SAC04",
   });
-  await assert.rejects(claim("source_span", "stale-owner", plan, "1"), {
+  await assert.rejects(claim("clips", "stale-owner", plan, "1"), {
     code: "SAC04",
   });
-  await assert.rejects(claim("source_span", leaseOwner, video, "1"), {
+  await assert.rejects(claim("clips", leaseOwner, video, "1"), {
     code: "SAC04",
   });
   const issued = await handler.graphControl(
@@ -197,7 +197,7 @@ test("graph claims bind admitted nodes and preserve the exact submit and cancell
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         action: "issue_node_claim",
-        nodeId: "source_span",
+        nodeId: "clips",
         owner: leaseOwner,
         bindingSha256: requestSha256(plan),
       }),
@@ -225,10 +225,10 @@ test("graph claims bind admitted nodes and preserve the exact submit and cancell
   );
   assert.deepEqual(db.signed, []);
   assert.equal(
-    (await claim("source_span", leaseOwner, plan, "2")).rows[0].issued,
+    (await claim("clips", leaseOwner, plan, "2")).rows[0].issued,
     false,
   );
-  await assert.rejects(claim("original_video", leaseOwner, video, "2"), {
+  await assert.rejects(claim("review_video", leaseOwner, video, "2"), {
     code: "SAC04",
   });
   await assert.rejects(
@@ -244,37 +244,37 @@ test("graph claims bind admitted nodes and preserve the exact submit and cancell
       .rows[0].settled,
     false,
   );
-  assert.deepEqual((await begin("source_span")).rows, [{ outcome: "started" }]);
-  assert.deepEqual((await begin("source_span")).rows, [
+  assert.deepEqual((await begin("clips")).rows, [{ outcome: "started" }]);
+  assert.deepEqual((await begin("clips")).rows, [
     { outcome: "already_started" },
   ]);
   await db.app.query(
-    "SELECT job_graph_bind_call($1,'source_span',$2,'local-example')",
+    "SELECT job_graph_bind_call($1,'clips',$2,'local-example')",
     [jobId, leaseOwner],
   );
   await assert.rejects(
-    db.app.query(
-      "SELECT job_graph_bind_call($1,'source_span',$2,'local-other')",
-      [jobId, leaseOwner],
-    ),
+    db.app.query("SELECT job_graph_bind_call($1,'clips',$2,'local-other')", [
+      jobId,
+      leaseOwner,
+    ]),
     { code: "SAC04" },
   );
   const terminal = (ref: string) =>
     db.app.query(
-      "SELECT job_graph_record_terminal($1,'source_span',$2,'local_child_reaped',$3,$4)",
+      "SELECT job_graph_record_terminal($1,'clips',$2,'local_child_reaped',$3,$4)",
       [jobId, leaseOwner, ref, { reason: "test_exit" }],
     );
   await assert.rejects(terminal("local-other"), { code: "SAC04" });
   await terminal("local-example");
   assert.equal(
-    (await claim("original_video", leaseOwner, video, "2")).rows[0].issued,
+    (await claim("review_video", leaseOwner, video, "2")).rows[0].issued,
     true,
   );
   await db.app.query(
     "UPDATE jobs SET state = 'cancel_requested' WHERE id = $1",
     [jobId],
   );
-  assert.deepEqual((await begin("original_video")).rows, [
+  assert.deepEqual((await begin("review_video")).rows, [
     { outcome: "never_submitted" },
   ]);
   const { rows } = await db.app.query(
@@ -282,12 +282,12 @@ test("graph claims bind admitted nodes and preserve the exact submit and cancell
     [jobId],
   );
   assert.deepEqual(rows, [
-    { node_id: "original_video", kind: "never_submitted", execution_ref: null },
     {
-      node_id: "source_span",
+      node_id: "clips",
       kind: "local_child_reaped",
       execution_ref: "local-example",
     },
+    { node_id: "review_video", kind: "never_submitted", execution_ref: null },
   ]);
   await assert.rejects(db.app.query("DELETE FROM job_recipe_node_evidence"), {
     code: "42501",
@@ -304,7 +304,7 @@ for (const [state, reason] of [
     t.after(() => db.close());
     const { jobId, deps, owner, bindings } = await admitCpuPlan(db);
     const { accept, transport } = await acceptanceDeps(db);
-    const nodeId = "source_span";
+    const nodeId = "clips";
     const control = (action: Parameters<typeof applyGraphAction>[2]) =>
       applyGraphAction(deps, jobId, action);
     await control({
@@ -325,7 +325,7 @@ for (const [state, reason] of [
       control({
         action: "record_node_result",
         owner,
-        nodeId: "original_video",
+        nodeId: "review_video",
         state: "skipped",
         errorCode: reason,
         receipt: null,
@@ -362,7 +362,7 @@ for (const [state, reason] of [
       await control({
         action: "issue_node_claim",
         owner,
-        nodeId: "original_video",
+        nodeId: "review_video",
         bindingSha256: requestSha256(bindings.get("recording_mp4_remux@1")!),
       });
       await assert.rejects(skipUnstarted(), {
@@ -378,7 +378,7 @@ for (const [state, reason] of [
       assert.deepEqual(
         (
           await db.app.query(
-            "SELECT kind,execution_ref FROM job_recipe_node_evidence WHERE job_id = $1 AND node_id = 'original_video'",
+            "SELECT kind,execution_ref FROM job_recipe_node_evidence WHERE job_id = $1 AND node_id = 'review_video'",
             [jobId],
           )
         ).rows,
@@ -416,7 +416,7 @@ async function proveGraphOutput(
   t.after(() => db.close());
   const { jobId, graph, deps, owner, bindings } = await admitCpuPlan(db);
   const { accept, transport } = await acceptanceDeps(db);
-  const nodeId = "original_video";
+  const nodeId = "review_video";
   const bindingSha256 = requestSha256(bindings.get("recording_mp4_remux@1")!);
   const issued = await applyGraphAction(deps, jobId, {
     action: "issue_node_claim",
@@ -462,7 +462,7 @@ async function proveGraphOutput(
       nonce: invocationNonce,
       authority: { kind: "job", jobId, nodeId },
     },
-    "nodes/original_video/video.mp4",
+    "nodes/review_video/video.mp4",
     "recording_mp4",
     Buffer.from("synthetic bytes for digest verification"),
   );
