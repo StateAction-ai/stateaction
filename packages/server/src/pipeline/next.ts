@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { executeSql } from "../database.js";
-import { jobStageRuns } from "./schema.js";
+import { jobStageRuns } from "../db/schema/jobs.js";
 import type { CachedImport } from "../cached-import.js";
 import { publicVideoCanaryFromEnv } from "../admission/public-video-canary.js";
 import { authRuntime, type AuthRuntime } from "../auth/runtime.js";

@@ -1,11 +1,17 @@
 import { executeSql } from "../database.js";
 import type pg from "pg";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import {
+  datasetSharingPermissions as permissions,
+  datasetSharingClearances,
+  datasetReviewClipClearances,
+} from "../db/schema/datasets.js";
 import { inTransaction, uuid } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
 import { randomUUID } from "node:crypto";
 import {
   requireSelectedResult,
-  resultParams,
   validateReviewResult,
   type ReviewResult,
 } from "./review-result.js";
@@ -65,21 +71,17 @@ export async function recordSharingPermission(
 ): Promise<{ permissionId: string }> {
   const permissionId = randomUUID();
   await inTransaction(owner, async (tx) => {
-    await executeSql(
-      tx,
-      `INSERT INTO dataset_sharing_permissions
-         (id, permission_ref, dataset_id, recipient_user_id, covers_external_inspection,
-          evidence_ref, recorded_by)
-       VALUES ($1, $2, $3, $4, true, $5, $6)`,
-      [
-        permissionId,
-        ref(input.permissionRef),
-        uuid(input.datasetId, "datasetId"),
-        input.recipientUserId,
-        text(input.evidenceRef, "evidenceRef", 500),
-        text(input.recordedBy, "recordedBy", 200),
-      ],
-    );
+    await drizzle(tx)
+      .insert(permissions)
+      .values({
+        id: permissionId,
+        permissionRef: ref(input.permissionRef),
+        datasetId: uuid(input.datasetId, "datasetId"),
+        recipientUserId: input.recipientUserId,
+        coversExternalInspection: true,
+        evidenceRef: text(input.evidenceRef, "evidenceRef", 500),
+        recordedBy: text(input.recordedBy, "recordedBy", 200),
+      });
   });
   return { permissionId };
 }
@@ -103,12 +105,11 @@ export async function clearClips(
   if (clipIds.length > 500)
     throw new CatalogError("invalid_request", "At most 500 clips per call");
   return inTransaction(owner, async (tx) => {
-    const { rows } = await executeSql<{ id: string; dataset_id: string }>(
-      tx,
-      "SELECT id, dataset_id FROM dataset_sharing_permissions WHERE permission_ref = $1",
-      [ref(input.permissionRef)],
-    );
-    const permission = rows[0];
+    const db = drizzle(tx);
+    const [permission] = await db
+      .select({ id: permissions.id, datasetId: permissions.datasetId })
+      .from(permissions)
+      .where(eq(permissions.permissionRef, ref(input.permissionRef)));
     if (!permission)
       throw new CatalogError("not_found", "Sharing permission not found");
     const target = await executeSql<{ id: string }>(
@@ -118,7 +119,7 @@ export async function clearClips(
            WHERE dc.dataset_id = $1 AND catalog_latest_decision(dc.clip_id) = 'approved'
            ORDER BY dc.clip_id LIMIT 501`
         : "SELECT u AS id FROM unnest($1::uuid[]) AS t(u) ORDER BY u",
-      input.allCurrentMembers ? [permission.dataset_id] : [clipIds],
+      input.allCurrentMembers ? [permission.datasetId] : [clipIds],
     );
     if (target.rows.length > 500)
       throw new CatalogError(
@@ -128,12 +129,14 @@ export async function clearClips(
     // The guard takes each clip lock and the evidence lock (lock order 1 -> 3).
     let cleared = 0;
     for (const { id } of target.rows) {
-      const result = await executeSql(
-        tx,
-        `INSERT INTO dataset_sharing_clearances (permission_id, clip_id, cleared_by)
-         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-        [permission.id, id, text(input.clearedBy, "clearedBy", 200)],
-      );
+      const result = await db
+        .insert(datasetSharingClearances)
+        .values({
+          permissionId: permission.id,
+          clipId: id,
+          clearedBy: text(input.clearedBy, "clearedBy", 200),
+        })
+        .onConflictDoNothing();
       cleared += result.rowCount ?? 0;
     }
     return { cleared };
@@ -170,13 +173,16 @@ export async function clearReviewClips(
   const clearedBy = text(input.clearedBy, "clearedBy", 200);
   return inTransaction(owner, async (tx) => {
     await tx.query("SET LOCAL lock_timeout = '5s'");
-    const {
-      rows: [permission],
-    } = await executeSql<{ id: string; dataset_id: string }>(
-      tx,
-      "SELECT id, dataset_id FROM dataset_sharing_permissions WHERE permission_ref = $1 AND status = 'active'",
-      [permissionRef],
-    );
+    const db = drizzle(tx);
+    const [permission] = await db
+      .select({ id: permissions.id, datasetId: permissions.datasetId })
+      .from(permissions)
+      .where(
+        and(
+          eq(permissions.permissionRef, permissionRef),
+          eq(permissions.status, "active"),
+        ),
+      );
     if (!permission)
       throw new CatalogError(
         "forbidden",
@@ -202,7 +208,7 @@ export async function clearReviewClips(
               SELECT max(seq) FROM clip_result_selections WHERE clip_id = m.clip_id
             )
             ORDER BY c.recording_id, m.clip_id LIMIT 501`,
-          [permission.dataset_id],
+          [permission.datasetId],
         );
     if (targets.length > 500)
       throw new CatalogError(
@@ -214,13 +220,14 @@ export async function clearReviewClips(
       await requireSelectedResult(tx, target.clipId, target);
     let cleared = 0;
     for (const target of targets) {
-      const result = await executeSql(
-        tx,
-        `INSERT INTO dataset_review_clip_clearances
-           (clip_id, job_id, result_manifest_sha256, selection_revision, permission_id, cleared_by)
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
-        [...resultParams(target.clipId, target), permission.id, clearedBy],
-      );
+      const result = await db
+        .insert(datasetReviewClipClearances)
+        .values({
+          ...target,
+          permissionId: permission.id,
+          clearedBy,
+        })
+        .onConflictDoNothing();
       cleared += result.rowCount ?? 0;
     }
     return { cleared };
@@ -236,31 +243,28 @@ export async function grantDatasetAccess(
   input: { permissionRef: string; actorUserId: string },
 ): Promise<{ datasetId: string; recipientUserId: string }> {
   return inTransaction(owner, async (tx) => {
-    const { rows } = await executeSql<{
-      dataset_id: string;
-      recipient_user_id: string;
-    }>(
-      tx,
-      `SELECT dataset_id, recipient_user_id FROM dataset_sharing_permissions
-       WHERE permission_ref = $1`,
-      [ref(input.permissionRef)],
-    );
-    const permission = rows[0];
+    const [permission] = await drizzle(tx)
+      .select({
+        datasetId: permissions.datasetId,
+        recipientUserId: permissions.recipientUserId,
+      })
+      .from(permissions)
+      .where(eq(permissions.permissionRef, ref(input.permissionRef)));
     if (!permission)
       throw new CatalogError("not_found", "Sharing permission not found");
     await executeSql(
       tx,
       "SELECT catalog_set_dataset_access($1, $2, true, $3, $4)",
       [
-        permission.dataset_id,
-        permission.recipient_user_id,
+        permission.datasetId,
+        permission.recipientUserId,
         input.actorUserId,
         input.permissionRef,
       ],
     );
     return {
-      datasetId: permission.dataset_id,
-      recipientUserId: permission.recipient_user_id,
+      datasetId: permission.datasetId,
+      recipientUserId: permission.recipientUserId,
     };
   });
 }
@@ -284,17 +288,21 @@ export async function revokeSharingPermission(
   input: { permissionRef: string; revokedBy: string; reason: string },
 ): Promise<{ revoked: boolean }> {
   return inTransaction(owner, async (tx) => {
-    const { rowCount } = await executeSql(
-      tx,
-      `UPDATE dataset_sharing_permissions
-       SET status = 'revoked', revoked_by = $2, revocation_reason = $3, revoked_at = now()
-       WHERE permission_ref = $1 AND status = 'active'`,
-      [
-        ref(input.permissionRef),
-        text(input.revokedBy, "revokedBy", 200),
-        text(input.reason, "reason", 1000),
-      ],
-    );
+    const permissionRef = ref(input.permissionRef);
+    const { rowCount } = await drizzle(tx)
+      .update(permissions)
+      .set({
+        status: "revoked",
+        revokedBy: text(input.revokedBy, "revokedBy", 200),
+        revocationReason: text(input.reason, "reason", 1000),
+        revokedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(permissions.permissionRef, permissionRef),
+          eq(permissions.status, "active"),
+        ),
+      );
     return { revoked: rowCount === 1 };
   });
 }

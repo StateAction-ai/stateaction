@@ -7,7 +7,7 @@ import type {
   RecipeV1,
 } from "@stateaction/contracts";
 import { CAPTURE_SOURCES } from "../admission/capture-profiles.js";
-import { inTransaction, type Queryable } from "../catalog/catalog.js";
+import { inTransaction, type Queryable, type Tx } from "../catalog/catalog.js";
 import { executeSql } from "../database.js";
 import { recordingMp4MaxBytes } from "../datasets/broker.js";
 import { retryStagesForOutputs } from "../jobs/stage-rerun-v2.js";
@@ -39,7 +39,8 @@ import {
   withStageStatus,
   type RecipeGraphNode,
 } from "./recipe-graph.js";
-import { clipResultSelections } from "./schema.js";
+import { jobRecipeNodeReadStatus } from "../db/schema/jobs.js";
+import { clipResultSelections } from "../db/schema/review.js";
 
 type ReadDb = Pick<Queryable, "query">;
 
@@ -538,17 +539,19 @@ function jobView(row: JobRow): OperationJob {
 }
 
 async function admittedGraph(
-  db: ReadDb,
+  db: Tx,
   job: JobRow | undefined,
   scope: "recording" | "clip",
 ) {
   if (!job?.compiled_graph) return null;
-  const { rows } = await executeSql<{ node_id: string; state: string }>(
-    db,
-    "SELECT node_id, state FROM job_recipe_node_read_status WHERE job_id = $1",
-    [job.id],
-  );
-  const states = new Map(rows.map((row) => [row.node_id, row.state]));
+  const rows = await drizzle(db)
+    .select({
+      nodeId: jobRecipeNodeReadStatus.nodeId,
+      state: jobRecipeNodeReadStatus.state,
+    })
+    .from(jobRecipeNodeReadStatus)
+    .where(eq(jobRecipeNodeReadStatus.jobId, job.id));
+  const states = new Map(rows.map((row) => [row.nodeId, row.state]));
   const nodes = compiledRecipeGraph(job.compiled_graph).filter(
     (node) => node.scope === scope,
   );

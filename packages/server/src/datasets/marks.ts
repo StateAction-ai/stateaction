@@ -1,4 +1,7 @@
 import { executeSql } from "../database.js";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { and, eq, max } from "drizzle-orm";
+import { segmentMarks } from "../db/schema/review.js";
 import { sha256Hex } from "@stateaction/contracts";
 import type {
   SegmentMark,
@@ -6,6 +9,7 @@ import type {
   SegmentMarks,
 } from "@stateaction/contracts";
 import {
+  catalogTimestamp,
   inTransaction,
   requireRole,
   TS,
@@ -273,34 +277,44 @@ export async function recordSegmentMark(
         current.accepted?.segmentsSha256 !== c.segmentsSha256
       )
         throw new CatalogError("conflict", "Segment result identity changed");
-      const latest = await executeSql<{ revision: number | null }>(
-        tx,
-        "SELECT max(revision) AS revision FROM segment_marks WHERE job_id = $1 AND segment_id = $2",
-        [c.jobId, segmentId],
-      );
-      if ((latest.rows[0]?.revision ?? 0) !== c.expectedRevision)
+      const db = drizzle(tx);
+      const [latest] = await db
+        .select({ revision: max(segmentMarks.revision) })
+        .from(segmentMarks)
+        .where(
+          and(
+            eq(segmentMarks.jobId, c.jobId),
+            eq(segmentMarks.segmentId, segmentId),
+          ),
+        );
+      if ((latest?.revision ?? 0) !== c.expectedRevision)
         throw new CatalogError("conflict", "Stale mark revision");
-      const inserted = await executeSql<MarkRow>(
-        tx,
-        `INSERT INTO segment_marks
-           (id, job_id, segments_sha256, segments_file_id, segment_id, revision,
-            reviewer_user_id, verdict, issue_type, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-         RETURNING ${COLUMNS}`,
-        [
-          c.markId,
-          c.jobId,
-          c.segmentsSha256,
-          accepted.segmentsFileId,
+      const [inserted] = await db
+        .insert(segmentMarks)
+        .values({
+          id: c.markId,
+          jobId: c.jobId,
+          segmentsSha256: c.segmentsSha256,
+          segmentsFileId: accepted.segmentsFileId,
           segmentId,
-          c.expectedRevision + 1,
-          input.reviewerUserId,
-          c.verdict,
+          revision: c.expectedRevision + 1,
+          reviewerUserId: input.reviewerUserId,
+          verdict: c.verdict,
           issueType,
           note,
-        ],
-      );
-      return record(inserted.rows[0]!, false);
+        })
+        .returning({
+          markId: segmentMarks.id,
+          jobId: segmentMarks.jobId,
+          segmentsSha256: segmentMarks.segmentsSha256,
+          segmentId: segmentMarks.segmentId,
+          revision: segmentMarks.revision,
+          verdict: segmentMarks.verdict,
+          issueType: segmentMarks.issueType,
+          note: segmentMarks.note,
+          createdAt: catalogTimestamp(segmentMarks.createdAt),
+        });
+      return { ...inserted!, replayed: false };
     });
     try {
       return await appended;

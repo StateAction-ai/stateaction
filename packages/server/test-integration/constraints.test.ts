@@ -56,6 +56,29 @@ const approve = (
   });
 
 describe("local seed", () => {
+  test("a failed credential insert omits query parameters and server details", async () => {
+    const seedDb = await freshDatabase();
+    try {
+      await seedDb.owner.query(
+        'ALTER TABLE "account" ADD CONSTRAINT reject_seed_password CHECK (password IS NULL)',
+      );
+      await assert.rejects(
+        seedLocalCatalog(seedDb.owner, { password: "local-seed-password" }),
+        (error: unknown) => {
+          assert.ok(error instanceof Error);
+          assert.equal(
+            error.message,
+            "Could not insert a local seed credential account",
+          );
+          assert.equal(error.cause, undefined);
+          return true;
+        },
+      );
+    } finally {
+      await seedDb.close();
+    }
+  });
+
   test("collector/staff/customer identities with pending, rejected, approved, shared and private clips", async () => {
     const seedDb = await freshDatabase();
     try {
@@ -176,7 +199,7 @@ describe("identity and logical uniqueness", () => {
       clientRecordingId: randomUUID(),
       captureFormat: "stateaction.capture.v1" as const,
       rgbProfile: "h264_mcap_v1" as const,
-      startedAt: "2026-11-01T10:00:00.000Z",
+      startedAt: "0099-01-01T00:00:00.000Z",
       device: { model: "m", osVersion: "1", appVersion: "a" },
     };
     const first = await registerRecording(db.app, input);
@@ -192,6 +215,13 @@ describe("identity and logical uniqueness", () => {
       registerRecording(db.app, {
         ...input,
         device: { ...input.device, model: "other" },
+      }),
+      "idempotency_conflict",
+    );
+    await expectCode(
+      registerRecording(db.app, {
+        ...input,
+        startedAt: "1999-01-01T00:00:00.000Z",
       }),
       "idempotency_conflict",
     );

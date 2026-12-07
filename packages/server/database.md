@@ -2,9 +2,25 @@
 
 Start in the feature directory. Find the function that serves the request or job, then follow it to the query and its integration test. For dataset changes, [dataset mutations](src/datasets/mutations.ts) and the [dataset integration tests](test-integration/datasets.test.ts) are an example.
 
+## Find the table model
+
+All Drizzle table declarations live under [`src/db/schema/`](src/db/schema/). Import the table from its domain module. The query still belongs in the feature that decides which rows to read or write.
+
+| Module                                         | Tables                                                                                 |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [`auth.ts`](src/db/schema/auth.ts)             | Better Auth users, accounts, sessions, and verification                                |
+| [`access.ts`](src/db/schema/access.ts)         | Application role grants                                                                |
+| [`recordings.ts`](src/db/schema/recordings.ts) | Recordings, registrations, ingest permissions, admission evidence, and clip plans      |
+| [`files.ts`](src/db/schema/files.ts)           | Files, transport claims, and part receipts                                             |
+| [`jobs.ts`](src/db/schema/jobs.ts)             | Jobs, stage runs, and recording result selection                                       |
+| [`review.ts`](src/db/schema/review.ts)         | Clips, review decisions, clip result selection, caption corrections, and segment marks |
+| [`datasets.ts`](src/db/schema/datasets.ts)     | Datasets, membership, and sharing                                                      |
+
 ## Change a routine query
 
-Use Drizzle's typed `select`, `insert`, `update`, or `delete` with the existing `pg` pool or transaction client. Project the fields the caller needs. The [dataset table declaration](src/datasets/schema.ts) describes the columns Drizzle uses. Ordered [SQL migrations](migrations/) define the database schema, grants, constraints, and triggers. For a schema change, add a migration and update the matching Drizzle declaration in the same change.
+Use Drizzle's typed `select`, `insert`, `update`, or `delete` with the existing `pg` pool or transaction client. Project the fields the caller needs. Let Drizzle infer the projection and keep any API formatting at the call site. Ordered [SQL migrations](migrations/) define the database schema, grants, constraints, and triggers.
+
+For example, to add a dataset column, add it in a new migration and declare it in `db/schema/datasets.ts` with the matching SQL type, nullability, and default. Select it where the feature needs it. The [schema integration test](test-integration/drizzle-schema.test.ts) compares modeled columns, default expressions, and primary keys with the migrated database.
 
 To trace a rename, open `renameDatasetRecord`. The transaction checks the staff role, locks the dataset, checks its expected revision, and uses Drizzle to write the new name and revision. The dataset integration test exercises a successful rename and rejects a stale revision.
 
@@ -24,7 +40,7 @@ Use the bounded PostgreSQL and storage fixtures described in [local CI](../../do
 
 ```sh
 agent-resource run -- pnpm --filter @stateaction/contracts build
-agent-resource run -- env STATEACTION_REQUIRE_EXTERNAL_FIXTURES=1 bash packages/server/scripts/catalog-integration.sh test-integration/datasets.test.ts test-integration/review-catalog.test.ts
+agent-resource run -- env STATEACTION_REQUIRE_EXTERNAL_FIXTURES=1 bash packages/server/scripts/catalog-integration.sh test-integration/drizzle-schema.test.ts test-integration/datasets.test.ts test-integration/review-catalog.test.ts
 ```
 
 For auth changes, use `agent-resource run -- env STATEACTION_REQUIRE_EXTERNAL_FIXTURES=1 pnpm --filter @stateaction/server test:auth` with the same fixture environment.

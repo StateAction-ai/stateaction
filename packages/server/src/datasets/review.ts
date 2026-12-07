@@ -1,4 +1,7 @@
 import { executeSql } from "../database.js";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { eq, max } from "drizzle-orm";
+import { reviewClipDecisions } from "../db/schema/review.js";
 import {
   appendReview,
   MAX_BATCH,
@@ -201,12 +204,11 @@ async function readClipReviewState(
       : [];
     const latestRevision = persisted
       ? ((
-          await executeSql<{ revision: number | null }>(
-            tx,
-            "SELECT max(revision) AS revision FROM review_clip_decisions WHERE clip_id = $1",
-            [clipId],
-          )
-        ).rows[0]?.revision ?? 0)
+          await drizzle(tx)
+            .select({ revision: max(reviewClipDecisions.revision) })
+            .from(reviewClipDecisions)
+            .where(eq(reviewClipDecisions.clipId, clipId))
+        )[0]?.revision ?? 0)
       : null;
     const history = (
       await executeSql<{

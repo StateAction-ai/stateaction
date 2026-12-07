@@ -14,6 +14,8 @@ import {
   type RecordingV2,
   type SimulationProvenance,
 } from "@stateaction/contracts";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
 import {
   inTransaction,
@@ -35,7 +37,14 @@ import {
   publicVideoCanaryFromEnv,
   type PublicVideoCanary,
 } from "./public-video-canary.js";
-import { executeSql } from "../database.js";
+import { executeSql, rethrowQueryError } from "../database.js";
+import { files } from "../db/schema/files.js";
+import {
+  recordingAdmissions,
+  recordingRegistrations,
+  recordings,
+  recordingSeals,
+} from "../db/schema/recordings.js";
 
 type Tx = pg.PoolClient;
 
@@ -208,20 +217,21 @@ async function recordingView(
   );
   const r = rows[0];
   if (!r) return undefined;
-  const files = await executeSql<{
-    id: string;
-    role: InventoryFile["role"];
-    size_bytes: string;
-    sha256: string;
-    required: boolean;
-    state: Recording["files"][number]["state"];
-  }>(
-    q,
-    `SELECT id, role, size_bytes::text, sha256, required, state FROM files
-     WHERE recording_id = $1 AND purpose = 'source' ORDER BY created_at, id LIMIT 2000`,
-    [recordingId],
-  );
-  const live = files.rows.filter(
+  const sourceFiles = await drizzle(q)
+    .select({
+      id: files.id,
+      role: files.role,
+      sizeBytes: files.sizeBytes,
+      sha256: files.sha256,
+      required: files.required,
+      state: files.state,
+    })
+    .from(files)
+    .where(and(eq(files.recordingId, recordingId), eq(files.purpose, "source")))
+    .orderBy(files.createdAt, files.id)
+    .limit(2000)
+    .catch(rethrowQueryError);
+  const live = sourceFiles.filter(
     (f) => !["cancelled", "failed", "expired"].includes(f.state),
   );
   const base: Recording = {
@@ -230,10 +240,10 @@ async function recordingView(
     ownerUserId: r.owner_user_id,
     status: r.status,
     createdAt: r.created,
-    files: files.rows.map((f) => ({
+    files: sourceFiles.map((f) => ({
       fileId: f.id,
-      role: f.role,
-      sizeBytes: f.size_bytes,
+      role: f.role as InventoryFile["role"],
+      sizeBytes: f.sizeBytes.toString(),
       sha256: f.sha256,
       required: f.required,
       state: f.state,
@@ -394,36 +404,36 @@ export async function registerRecording(
         "Collection permission has not been recorded for this collector",
       );
     const recordingId = newId();
-    const inserted = await executeSql<{ id: string }>(
-      tx,
-      `INSERT INTO recordings (id, owner_user_id, client_recording_id, capture_format, rgb_profile, started_at, device, simulation)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (owner_user_id, client_recording_id) DO NOTHING RETURNING id`,
-      [
-        recordingId,
-        owner,
-        request.clientRecordingId,
-        request.captureFormat,
-        request.rgbProfile,
-        request.startedAt,
-        {
+    const db = drizzle(tx);
+    const [inserted] = await db
+      .insert(recordings)
+      .values({
+        id: recordingId,
+        ownerUserId: owner,
+        clientRecordingId: request.clientRecordingId,
+        captureFormat: request.captureFormat,
+        rgbProfile: request.rgbProfile,
+        startedAt: request.startedAt,
+        device: {
           model: request.device.model,
           osVersion: request.device.osVersion,
           appVersion: request.device.appVersion,
         },
-        request.simulation === undefined
-          ? null
-          : JSON.stringify(request.simulation),
-      ],
-    );
+        simulation: request.simulation ?? null,
+      })
+      .onConflictDoNothing({
+        target: [recordings.ownerUserId, recordings.clientRecordingId],
+      })
+      .returning({ id: recordings.id });
     // A concurrent identical registration committed first: resolve by key.
-    if (!inserted.rows[0]) return (await replay())!;
-    await executeSql(
-      tx,
-      `INSERT INTO recording_registrations (recording_id, owner_user_id, request_sha256, ingest_permission_id, permission_ref)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [recordingId, owner, digest, approval.id, approval.ref],
-    );
+    if (!inserted) return (await replay())!;
+    await db.insert(recordingRegistrations).values({
+      recordingId,
+      ownerUserId: owner,
+      requestSha256: digest,
+      ingestPermissionId: approval.id,
+      permissionRef: approval.ref,
+    });
     return {
       created: true,
       recording: (await recordingView(tx, recordingId, owner))!,
@@ -641,12 +651,12 @@ export async function admitInTransaction(
   if (!check.ok && check.code === "profile_unsupported")
     return { state: "deferred", code: "profile_unsupported" };
   if (!check.ok) {
-    await executeSql(
-      tx,
-      `INSERT INTO recording_admissions (recording_id, source_manifest_sha256, outcome, rejection_code)
-       VALUES ($1, $2, 'rejected', $3)`,
-      [recordingId, r.manifest_sha, check.code],
-    );
+    await drizzle(tx).insert(recordingAdmissions).values({
+      recordingId,
+      sourceManifestSha256: r.manifest_sha,
+      outcome: "rejected",
+      rejectionCode: check.code,
+    });
     await executeSql(
       tx,
       "UPDATE recordings SET status = 'failed' WHERE id = $1",
@@ -862,13 +872,12 @@ export async function sealRecordingInventory(
     manifestFileId,
     async (tx) => {
       const recording = await lockOwnedRecording(tx, id, owner);
-      const prior = await executeSql<{ digest: string }>(
-        tx,
-        "SELECT request_sha256 AS digest FROM recording_seals WHERE recording_id = $1",
-        [id],
-      );
-      if (prior.rows[0]) {
-        if (prior.rows[0].digest !== digest)
+      const [prior] = await drizzle(tx)
+        .select({ digest: recordingSeals.requestSha256 })
+        .from(recordingSeals)
+        .where(eq(recordingSeals.recordingId, id));
+      if (prior) {
+        if (prior.digest !== digest)
           throw new CatalogError(
             "idempotency_conflict",
             "Recording is already sealed with a different inventory",

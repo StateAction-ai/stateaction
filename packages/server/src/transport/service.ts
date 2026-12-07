@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import {
   inTransaction,
   outputObjectKey,
@@ -33,7 +34,8 @@ import {
   type PartPlan,
 } from "./plan.js";
 import type { MultipartProvider } from "./provider.js";
-import { executeSql } from "../database.js";
+import { executeSql, rethrowQueryError } from "../database.js";
+import { files, filePartReceipts, jobOutputSlots } from "../db/schema/files.js";
 import { claimTransport, releaseTransportClaim } from "./claims.js";
 
 export type TransportDeps = {
@@ -331,28 +333,25 @@ export async function allocateJobOutput(
           "Job output inventory cap reached",
         );
       const id = randomUUID();
-      await executeSql(
-        tx,
-        `INSERT INTO files (id, recording_id, job_id, purpose, role, size_bytes, sha256,
-           object_key, part_size_bytes, part_count)
-         VALUES ($1, $2, $3, 'output', $4, $5, $6, $7, $8, $9)`,
-        [
-          id,
-          recordingId,
-          jobId,
-          request.role,
-          request.sizeBytes,
-          request.sha256,
-          outputObjectKey(jobId, id, 1, request.slot),
-          String(plan.partSizeBytes),
-          plan.partCount,
-        ],
-      );
-      await executeSql(
-        tx,
-        "INSERT INTO job_output_slots (job_id, slot, file_id, request_digest) VALUES ($1, $2, $3, $4)",
-        [jobId, request.slot, id, digest],
-      );
+      const db = drizzle(tx);
+      await db.insert(files).values({
+        id,
+        recordingId,
+        jobId,
+        purpose: "output",
+        role: request.role,
+        sizeBytes: plan.sizeBytes,
+        sha256: request.sha256,
+        objectKey: outputObjectKey(jobId, id, 1, request.slot),
+        partSizeBytes: plan.partSizeBytes,
+        partCount: plan.partCount,
+      });
+      await db.insert(jobOutputSlots).values({
+        jobId,
+        slot: request.slot,
+        fileId: id,
+        requestDigest: digest,
+      });
       return id;
     }),
   );
@@ -625,16 +624,23 @@ export async function journalReceipts(
     receipts.set(raw.partNumber, { etag: normalizeEtag(raw.etag), size });
   }
   const numbers = [...receipts.keys()].sort((a, b) => a - b);
-  const stored = await executeSql<{ part_number: number; etag: string }>(
-    deps.pool,
-    sql`SELECT part_number, etag FROM file_part_receipts
-        WHERE file_id = ${file.id}
-          AND transport_epoch = ${epoch}
-          AND part_number = ANY(${sql.param(numbers)}::integer[])`,
-  );
+  const stored = await drizzle(deps.pool)
+    .select({
+      partNumber: filePartReceipts.partNumber,
+      etag: filePartReceipts.etag,
+    })
+    .from(filePartReceipts)
+    .where(
+      and(
+        eq(filePartReceipts.fileId, file.id),
+        eq(filePartReceipts.transportEpoch, epoch),
+        inArray(filePartReceipts.partNumber, numbers),
+      ),
+    )
+    .catch(rethrowQueryError);
   if (file.transport_epoch !== epoch)
     throw new TransportError("conflict", "Stale transport epoch");
-  const have = new Map(stored.rows.map((r) => [r.part_number, r.etag]));
+  const have = new Map(stored.map((r) => [r.partNumber, r.etag]));
   const already = numbers.filter((n) => have.get(n) === receipts.get(n)!.etag);
   const todo = numbers.filter((n) => !already.includes(n));
   if (todo.length === 0)

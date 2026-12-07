@@ -1,11 +1,18 @@
 import { executeSql } from "../database.js";
+import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { datasetReviewClips } from "../db/schema/datasets.js";
+import {
+  reviewClipCommands,
+  reviewClipDecisions,
+} from "../db/schema/review.js";
 import {
   bumpDataset,
+  catalogTimestamp,
   inTransaction,
   lockDatasets,
   MAX_BATCH,
   sortedUnique,
-  TS,
   uuid,
   type Queryable,
 } from "../catalog/catalog.js";
@@ -53,32 +60,12 @@ export type ClipReviewReceipt = {
   replayed: boolean;
 };
 
-type DecisionRow = {
-  revision: number;
-  decision: ReviewDecisionV2;
-  task_label: string | null;
-  notes: string | null;
-  at: string;
-};
-
-const columns =
-  "revision, decision, task_label, notes, " +
-  TS.replace("%s", "created_at") +
-  " AS at";
-const decisionOf = (row: DecisionRow): Decision => ({
-  revision: row.revision,
-  decision: row.decision,
-  taskLabel: row.task_label,
-  notes: row.notes,
-  reviewedAt: row.at,
-});
-
-type Prior = {
-  actor_user_id: string;
-  clip_id: string;
-  matches: boolean;
-  response: ClipReviewReceipt;
-  request: ClipReviewCommandV2;
+const decisionFields = {
+  revision: reviewClipDecisions.revision,
+  decision: reviewClipDecisions.decision,
+  taskLabel: reviewClipDecisions.taskLabel,
+  notes: reviewClipDecisions.notes,
+  reviewedAt: catalogTimestamp(reviewClipDecisions.createdAt),
 };
 
 const invalid = (message: string) =>
@@ -141,20 +128,22 @@ export async function commitClipReviewV2(
 ): Promise<ClipReviewReceipt> {
   uuid(clipId, "clipId");
   validateCommand(c);
-  const request = JSON.stringify(c);
   return inTransaction(pool, async (tx) => {
     await lockStaffReview(tx, reviewerUserId, clipId);
-    const prior = (
-      await executeSql<Prior>(
-        tx,
-        "SELECT actor_user_id, clip_id, response, request, request = $2::jsonb AS matches FROM review_clip_commands WHERE id = $1",
-        [c.commandId, request],
-      )
-    ).rows[0];
+    const db = drizzle(tx);
+    const [prior] = await db
+      .select({
+        actorUserId: reviewClipCommands.actorUserId,
+        clipId: reviewClipCommands.clipId,
+        response: reviewClipCommands.response,
+        matches: eq(reviewClipCommands.request, c),
+      })
+      .from(reviewClipCommands)
+      .where(eq(reviewClipCommands.id, c.commandId));
     if (prior) {
       if (
-        prior.clip_id !== clipId ||
-        prior.actor_user_id !== reviewerUserId ||
+        prior.clipId !== clipId ||
+        prior.actorUserId !== reviewerUserId ||
         !prior.matches
       )
         throw new CatalogError(
@@ -165,39 +154,52 @@ export async function commitClipReviewV2(
     }
     await requireSelectedResult(tx, clipId, c);
     const pin = [...resultParams(clipId, c)];
-    const identity =
-      "clip_id = $1 AND job_id = $2 AND result_manifest_sha256 = $3 AND selection_revision = $4";
-    const latest = (
-      await executeSql<{ revision: number }>(
-        tx,
-        "SELECT coalesce(max(revision), 0) AS revision FROM review_clip_decisions WHERE clip_id = $1",
-        [clipId],
-      )
-    ).rows[0]!.revision;
+    const result = {
+      clipId,
+      jobId: c.jobId,
+      resultManifestSha256: c.resultManifestSha256,
+      selectionRevision: c.selectionRevision,
+    };
+    const decisionClip = eq(reviewClipDecisions.clipId, clipId);
+    const [latestRow] = await db
+      .select({ revision: max(reviewClipDecisions.revision) })
+      .from(reviewClipDecisions)
+      .where(decisionClip);
+    const latest = latestRow?.revision ?? 0;
     if (latest !== c.expectedReviewRevision)
       throw stale("Stale review revision");
-    const history = (
-      await executeSql<DecisionRow>(
-        tx,
-        "SELECT " +
-          columns +
-          " FROM review_clip_decisions WHERE " +
-          identity +
-          " ORDER BY revision DESC LIMIT 2",
-        pin,
+    const history = await db
+      .select(decisionFields)
+      .from(reviewClipDecisions)
+      .where(
+        and(
+          decisionClip,
+          eq(reviewClipDecisions.jobId, result.jobId),
+          eq(
+            reviewClipDecisions.resultManifestSha256,
+            result.resultManifestSha256,
+          ),
+          eq(reviewClipDecisions.selectionRevision, result.selectionRevision),
+        ),
       )
-    ).rows;
+      .orderBy(desc(reviewClipDecisions.revision))
+      .limit(2);
     const current = history[0];
+    const memberClip = eq(datasetReviewClips.clipId, clipId);
+    const memberResult = and(
+      memberClip,
+      eq(datasetReviewClips.jobId, result.jobId),
+      eq(datasetReviewClips.resultManifestSha256, result.resultManifestSha256),
+      eq(datasetReviewClips.selectionRevision, result.selectionRevision),
+    );
     const members = new Set(
       (
-        await executeSql<{ dataset_id: string }>(
-          tx,
-          "SELECT dataset_id FROM dataset_review_clips WHERE " +
-            identity +
-            " ORDER BY dataset_id",
-          pin,
-        )
-      ).rows.map((row) => row.dataset_id),
+        await db
+          .select({ datasetId: datasetReviewClips.datasetId })
+          .from(datasetReviewClips)
+          .where(memberResult)
+          .orderBy(asc(datasetReviewClips.datasetId))
+      ).map((row) => row.datasetId),
     );
 
     let next: Pick<Decision, "decision" | "taskLabel" | "notes"> | undefined;
@@ -219,20 +221,17 @@ export async function commitClipReviewV2(
           .filter((id) => !members.has(id))
           .sort();
         break;
-      case "remove":
-        if (
-          !(
-            await executeSql(
-              tx,
-              "SELECT 1 FROM dataset_review_clips WHERE clip_id = $1 AND dataset_id = $2 LIMIT 1",
-              [clipId, c.datasetId],
-            )
-          ).rowCount
-        )
-          throw stale("Clip is no longer a member of this dataset");
+      case "remove": {
+        const [member] = await db
+          .select({ datasetId: datasetReviewClips.datasetId })
+          .from(datasetReviewClips)
+          .where(and(memberClip, eq(datasetReviewClips.datasetId, c.datasetId)))
+          .limit(1);
+        if (!member) throw stale("Clip is no longer a member of this dataset");
         expected = { [c.datasetId]: c.expectedDatasetRevision };
         toRemove = [c.datasetId];
         break;
+      }
       case "reject":
         if (current?.decision === "rejected")
           throw stale("Clip is already rejected");
@@ -249,17 +248,19 @@ export async function commitClipReviewV2(
         next = { decision: "reopened", taskLabel: null, notes: null };
         break;
       case "undo": {
-        const target = (
-          await executeSql<
-            Pick<Prior, "request" | "response"> & {
-              replaced_assignments: string;
-            }
-          >(
-            tx,
-            "SELECT request, response, replaced_assignments::text FROM review_clip_commands WHERE id = $1 AND clip_id = $2",
-            [c.targetCommandId, clipId],
-          )
-        ).rows[0];
+        const [target] = await db
+          .select({
+            request: reviewClipCommands.request,
+            response: reviewClipCommands.response,
+            replacedAssignments: sql<string>`${reviewClipCommands.replacedAssignments}::text`,
+          })
+          .from(reviewClipCommands)
+          .where(
+            and(
+              eq(reviewClipCommands.id, c.targetCommandId),
+              eq(reviewClipCommands.clipId, clipId),
+            ),
+          );
         if (
           !target ||
           !current ||
@@ -271,12 +272,12 @@ export async function commitClipReviewV2(
           throw stale("This review action can no longer be undone");
         const previous = history[1];
         next = previous
-          ? decisionOf(previous)
+          ? previous
           : { decision: "reopened", taskLabel: null, notes: null };
         expected = target.response.datasetRevisions;
         toAdd = target.response.removed;
         toRemove = target.response.added;
-        restoreAssignments = target.replaced_assignments;
+        restoreAssignments = target.replacedAssignments;
         if (
           toAdd.some((id) => members.has(id)) ||
           toRemove.some((id) => !members.has(id))
@@ -287,10 +288,9 @@ export async function commitClipReviewV2(
     }
 
     const changed = [...toAdd, ...toRemove].sort();
-    // A label change also changes how existing memberships are displayed.
     if (
       next?.decision === "approved" &&
-      next.taskLabel !== current?.task_label
+      next.taskLabel !== current?.taskLabel
     ) {
       for (const id of members) {
         if (!toRemove.includes(id) && !changed.includes(id)) changed.push(id);
@@ -306,20 +306,15 @@ export async function commitClipReviewV2(
     )
       throw stale("Stale dataset revision");
     if (c.action === "remove")
-      await executeSql(
-        tx,
-        "DELETE FROM dataset_review_clips WHERE clip_id = $1 AND dataset_id = $2",
-        [clipId, c.datasetId],
-      );
+      await db
+        .delete(datasetReviewClips)
+        .where(and(memberClip, eq(datasetReviewClips.datasetId, c.datasetId)));
     else if (toRemove.length)
-      await executeSql(
-        tx,
-        "DELETE FROM dataset_review_clips WHERE " +
-          identity +
-          " AND dataset_id = ANY($5::uuid[])",
-        [...pin, toRemove],
-      );
-    // Keep the displaced rows in the command receipt for an exact undo.
+      await db
+        .delete(datasetReviewClips)
+        .where(
+          and(memberResult, inArray(datasetReviewClips.datasetId, toRemove)),
+        );
     const replacedAssignments =
       c.action === "add" && toAdd.length
         ? (
@@ -333,28 +328,21 @@ export async function commitClipReviewV2(
           ).rows[0]!.assignments
         : "[]";
     const review = next
-      ? decisionOf(
-          (
-            await executeSql<DecisionRow>(
-              tx,
-              "INSERT INTO review_clip_decisions (clip_id, job_id, result_manifest_sha256, selection_revision, id, reviewer_user_id, revision, decision, task_label, notes) " +
-                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING " +
-                columns,
-              [
-                ...pin,
-                c.commandId,
-                reviewerUserId,
-                revision(latest + 1, "review revision", 1),
-                next.decision,
-                next.taskLabel,
-                next.notes,
-              ],
-            )
-          ).rows[0]!,
-        )
-      : current
-        ? decisionOf(current)
-        : null;
+      ? (
+          await db
+            .insert(reviewClipDecisions)
+            .values({
+              ...result,
+              id: c.commandId,
+              reviewerUserId,
+              revision: revision(latest + 1, "review revision", 1),
+              decision: next.decision,
+              taskLabel: next.taskLabel,
+              notes: next.notes,
+            })
+            .returning(decisionFields)
+        )[0]!
+      : (current ?? null);
     if (toAdd.length)
       await executeSql(
         tx,
@@ -373,18 +361,17 @@ export async function commitClipReviewV2(
       ),
       replayed: false,
     };
-    const recorded = await executeSql(
-      tx,
-      "INSERT INTO review_clip_commands (id, clip_id, actor_user_id, request, response, replaced_assignments) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING",
-      [
-        c.commandId,
+    const recorded = await db
+      .insert(reviewClipCommands)
+      .values({
+        id: c.commandId,
         clipId,
-        reviewerUserId,
-        request,
-        JSON.stringify(response),
-        replacedAssignments,
-      ],
-    );
+        actorUserId: reviewerUserId,
+        request: c,
+        response,
+        replacedAssignments: sql`${replacedAssignments}::jsonb`,
+      })
+      .onConflictDoNothing({ target: reviewClipCommands.id });
     if (!recorded.rowCount)
       throw new CatalogError(
         "idempotency_conflict",

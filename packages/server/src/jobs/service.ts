@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { executeSql } from "../database.js";
+import { executeSql, rethrowQueryError } from "../database.js";
 import { promoteRecipeEvidence } from "./stages.js";
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
@@ -41,7 +41,7 @@ import {
 } from "./graph-admission.js";
 import { withLocalRecipes } from "./local-recipe.js";
 import { assertJobCurrent, JOB_CURRENT_SQL } from "./current.js";
-import { jobs } from "./schema.js";
+import { jobInputs, jobs } from "../db/schema/jobs.js";
 
 type Tx = pg.PoolClient;
 
@@ -244,12 +244,15 @@ async function rejectQueuedJob(
   code: string,
   message: string,
 ): Promise<void> {
-  await executeSql(
-    q,
-    `UPDATE jobs SET state = 'cancelled', error_code = $2, error_message = $3, finished_at = now()
-     WHERE id = $1 AND state = 'queued'`,
-    [jobId, code, message.slice(0, 2000)],
-  );
+  await drizzle(q)
+    .update(jobs)
+    .set({
+      state: "cancelled",
+      errorCode: code,
+      errorMessage: message.slice(0, 2000),
+      finishedAt: sql`now()`,
+    })
+    .where(and(eq(jobs.id, jobId), eq(jobs.state, "queued")));
 }
 
 /**
@@ -768,14 +771,24 @@ export async function listPendingDispatches(
   deps: Pick<JobsDeps, "pool">,
   limit = 10,
 ): Promise<PendingDispatch[]> {
-  const { rows } = await executeSql<{ id: string; dispatch_key: string }>(
-    deps.pool,
-    `SELECT id, dispatch_key FROM jobs
-     WHERE state = 'submitting' AND workflow_run_ref IS NULL AND dispatch_key IS NOT NULL
-     ORDER BY admitted_at, id LIMIT $1`,
-    [Math.min(Math.max(limit, 1), 50)],
-  );
-  return rows.map((r) => ({ jobId: r.id, dispatchKey: r.dispatch_key }));
+  const rows = await drizzle(deps.pool)
+    .select({ jobId: jobs.id, dispatchKey: jobs.dispatchKey })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.state, "submitting"),
+        isNull(jobs.workflowRunRef),
+        isNotNull(jobs.dispatchKey),
+      ),
+    )
+    .orderBy(asc(jobs.admittedAt), asc(jobs.id))
+    .limit(sql.placeholder("limit"))
+    .execute({ limit: Math.min(Math.max(limit, 1), 50) })
+    .catch(rethrowQueryError);
+  return rows.map((row) => ({
+    jobId: row.jobId,
+    dispatchKey: row.dispatchKey!,
+  }));
 }
 
 // ---------------------------------------------------------- controller control
@@ -837,13 +850,11 @@ export async function claimControllerLease(
   );
   if (rows[0])
     return { granted: true, expiresAt: rows[0].controller_lease_expires_at };
-  const cur = await executeSql<{
-    state: string;
-    workflow_run_ref: string | null;
-  }>(deps.pool, "SELECT state, workflow_run_ref FROM jobs WHERE id = $1", [
-    jobId,
-  ]);
-  const job = cur.rows[0];
+  const [job] = await drizzle(deps.pool)
+    .select({ state: jobs.state, workflowRunRef: jobs.workflowRunRef })
+    .from(jobs)
+    .where(eq(jobs.id, jobId))
+    .catch(rethrowQueryError);
   if (!job) throw new TransportError("not_found", "Job not found");
   if (
     ![
@@ -856,7 +867,7 @@ export async function claimControllerLease(
     ].includes(job.state)
   )
     return { granted: false, reason: "not_active" };
-  if (job.workflow_run_ref && job.workflow_run_ref !== runRef)
+  if (job.workflowRunRef && job.workflowRunRef !== runRef)
     return { granted: false, reason: "different_run" };
   return { granted: false, reason: "live_owner" };
 }
@@ -946,17 +957,16 @@ export async function recordWorkerSubmissionIntent(
         "Job is not awaiting submission for this controller lease",
       );
     }
-    const input_ = await executeSql<{ task_input: Record<string, unknown> }>(
-      tx,
-      "SELECT task_input FROM job_inputs WHERE job_id = $1",
-      [jobId],
-    );
+    const [persisted] = await drizzle(tx)
+      .select({ taskInput: jobInputs.taskInput })
+      .from(jobInputs)
+      .where(eq(jobInputs.jobId, jobId));
     return {
       state: "recorded",
       bootstrapToken: token,
       startDeadline: set.rows[0].start_deadline,
       executionDeadline: set.rows[0].execution_deadline,
-      taskInput: input_.rows[0]!.task_input,
+      taskInput: persisted!.taskInput,
       executionBackend: set.rows[0].execution_backend,
     } as const;
   });
@@ -1497,11 +1507,13 @@ export async function readTaskInput(
 ): Promise<Record<string, unknown>> {
   const jobId = uuid(input.jobId, "jobId");
   await assertJobCurrent(deps.pool, jobId);
-  const { rows } = await executeSql<{
-    task_input: Record<string, unknown>;
-  }>(deps.pool, "SELECT task_input FROM job_inputs WHERE job_id = $1", [jobId]);
-  if (!rows[0]) throw new TransportError("not_found", "Job not found");
-  return rows[0].task_input;
+  const [row] = await drizzle(deps.pool)
+    .select({ taskInput: jobInputs.taskInput })
+    .from(jobInputs)
+    .where(eq(jobInputs.jobId, jobId))
+    .catch(rethrowQueryError);
+  if (!row) throw new TransportError("not_found", "Job not found");
+  return row.taskInput;
 }
 
 // ---------------------------------------------------------------------- status
@@ -1511,45 +1523,50 @@ export async function getJobStatus(
   jobId: string,
 ): Promise<Record<string, unknown>> {
   uuid(jobId, "jobId");
-  const { rows } = await executeSql<{
-    id: string;
-    kind: string;
-    recording_id: string;
-    state: string;
-    previous_job_id: string | null;
-    created_at: Date;
-    updated_at: Date;
-    execution_backend: "local" | "modal" | null;
-    execution_call_id: string | null;
-    start_deadline: Date | null;
-    execution_deadline: Date | null;
-    code_revision: string | null;
-  }>(
-    deps.pool,
-    `SELECT j.id, j.kind, j.recording_id, j.state, j.previous_job_id, j.created_at, j.updated_at,
-            j.execution_backend, j.execution_call_id, j.start_deadline, j.execution_deadline,
-            i.code_revision
-     FROM jobs j LEFT JOIN job_inputs i ON i.job_id = j.id AND j.kind IN ('clip_plan', 'clip_pipeline')
-     WHERE j.id = $1 AND j.kind IN ('process_recording', 'clip_plan', 'clip_pipeline')`,
-    [jobId],
-  );
-  const j = rows[0];
+  const clipKinds = ["clip_plan", "clip_pipeline"] as const;
+  const [j] = await drizzle(deps.pool)
+    .select({
+      id: jobs.id,
+      kind: jobs.kind,
+      recordingId: jobs.recordingId,
+      state: jobs.state,
+      previousJobId: jobs.previousJobId,
+      createdAt: jobs.createdAt,
+      updatedAt: jobs.updatedAt,
+      executionBackend: jobs.executionBackend,
+      executionCallId: jobs.executionCallId,
+      startDeadline: jobs.startDeadline,
+      executionDeadline: jobs.executionDeadline,
+      codeRevision: jobInputs.codeRevision,
+    })
+    .from(jobs)
+    .leftJoin(
+      jobInputs,
+      and(eq(jobInputs.jobId, jobs.id), inArray(jobs.kind, clipKinds)),
+    )
+    .where(
+      and(
+        eq(jobs.id, jobId),
+        inArray(jobs.kind, ["process_recording", ...clipKinds]),
+      ),
+    )
+    .catch(rethrowQueryError);
   if (!j) throw new TransportError("not_found", "Job not found");
   const status = {
     jobId: j.id,
     kind: j.kind,
-    targetId: j.recording_id,
+    targetId: j.recordingId,
     state: j.state,
-    previousJobId: j.previous_job_id,
-    createdAt: iso(j.created_at),
-    updatedAt: iso(j.updated_at),
+    previousJobId: j.previousJobId,
+    createdAt: iso(j.createdAt),
+    updatedAt: iso(j.updatedAt),
     // SA-42: the recorded identity only (set by the controller or the winning worker claim).
     // It lets a controller on another instance ADOPT a known call; it never authorizes a spawn.
-    executionBackend: j.execution_backend,
-    ...(j.code_revision === null ? {} : { codeRevision: j.code_revision }),
-    executionRef: j.execution_call_id,
-    startDeadline: j.start_deadline ? iso(j.start_deadline) : null,
-    executionDeadline: j.execution_deadline ? iso(j.execution_deadline) : null,
+    executionBackend: j.executionBackend,
+    ...(j.codeRevision === null ? {} : { codeRevision: j.codeRevision }),
+    executionRef: j.executionCallId,
+    startDeadline: j.startDeadline ? iso(j.startDeadline) : null,
+    executionDeadline: j.executionDeadline ? iso(j.executionDeadline) : null,
   };
   const valid = validateValue("jobs.job-status.v3", status);
   if (!valid.valid) throw new Error(`job status invalid: ${valid.code}`);

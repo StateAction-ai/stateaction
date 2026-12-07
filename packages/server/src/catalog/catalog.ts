@@ -1,9 +1,14 @@
-import { executeSql } from "../database.js";
+import { executeSql, rethrowQueryError } from "../database.js";
 import { createHash } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import type pg from "pg";
-import { datasets } from "../datasets/schema.js";
+import type { PgColumn } from "drizzle-orm/pg-core";
+import pg from "pg";
+import { datasetClips, datasets } from "../db/schema/datasets.js";
+import { files } from "../db/schema/files.js";
+import { jobs } from "../db/schema/jobs.js";
+import { recordings } from "../db/schema/recordings.js";
+import { clips } from "../db/schema/review.js";
 import { CatalogError, toCatalogError } from "./errors.js";
 
 /**
@@ -139,46 +144,50 @@ export async function registerRecording(
   input: RecordingInput,
 ) {
   return inTransaction(pool, async (tx) => {
-    const inserted = await executeSql<{ id: string }>(
-      tx,
-      `INSERT INTO recordings (id, owner_user_id, client_recording_id, capture_format, rgb_profile, started_at, device)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (owner_user_id, client_recording_id) DO NOTHING RETURNING id`,
-      [
-        uuid(input.recordingId, "recordingId"),
-        input.ownerUserId,
-        uuid(input.clientRecordingId, "clientRecordingId"),
-        input.captureFormat,
-        input.rgbProfile,
-        input.startedAt,
-        {
+    const db = drizzle(tx);
+    const [inserted] = await db
+      .insert(recordings)
+      .values({
+        id: uuid(input.recordingId, "recordingId"),
+        ownerUserId: input.ownerUserId,
+        clientRecordingId: uuid(input.clientRecordingId, "clientRecordingId"),
+        captureFormat: input.captureFormat,
+        rgbProfile: input.rgbProfile,
+        startedAt: input.startedAt,
+        device: {
           model: input.device.model,
           osVersion: input.device.osVersion,
           appVersion: input.device.appVersion,
         },
-      ],
-    );
-    if (inserted.rows[0])
-      return { recordingId: inserted.rows[0].id, created: true };
-    const { rows } = await executeSql<{
-      id: string;
-      capture_format: string;
-      rgb_profile: string;
-      started_at: Date;
-      device: unknown;
-    }>(
-      tx,
-      `SELECT id, capture_format, rgb_profile, started_at, device FROM recordings
-       WHERE owner_user_id = $1 AND client_recording_id = $2`,
-      [input.ownerUserId, input.clientRecordingId],
-    );
-    const existing = rows[0];
+      })
+      .onConflictDoNothing({
+        target: [recordings.ownerUserId, recordings.clientRecordingId],
+      })
+      .returning({ id: recordings.id });
+    if (inserted) return { recordingId: inserted.id, created: true };
+    const [existing] = await db
+      .select({
+        id: recordings.id,
+        captureFormat: recordings.captureFormat,
+        rgbProfile: recordings.rgbProfile,
+        startedAt: sql<Date>`${recordings.startedAt}`.mapWith((value: string) =>
+          pg.types.getTypeParser(pg.types.builtins.TIMESTAMPTZ)(value),
+        ),
+        device: recordings.device,
+      })
+      .from(recordings)
+      .where(
+        and(
+          eq(recordings.ownerUserId, input.ownerUserId),
+          eq(recordings.clientRecordingId, input.clientRecordingId),
+        ),
+      );
     const device = existing?.device as Record<string, unknown> | undefined;
     if (
       !existing ||
-      existing.capture_format !== input.captureFormat ||
-      existing.rgb_profile !== input.rgbProfile ||
-      existing.started_at.getTime() !== new Date(input.startedAt).getTime() ||
+      existing.captureFormat !== input.captureFormat ||
+      existing.rgbProfile !== input.rgbProfile ||
+      existing.startedAt.getTime() !== new Date(input.startedAt).getTime() ||
       Object.keys(device ?? {}).length !== 3 ||
       device?.model !== input.device.model ||
       device?.osVersion !== input.device.osVersion ||
@@ -219,19 +228,24 @@ export async function reserveSourceFile(
     input.sha256,
     input.required,
   ]);
-  const existing = async () => {
-    const { rows } = await executeSql<{ id: string; request_digest: string }>(
-      pool,
-      "SELECT id, request_digest FROM files WHERE recording_id = $1 AND client_upload_id = $2",
-      [input.recordingId, input.clientUploadId],
-    );
-    if (!rows[0]) return undefined;
-    if (rows[0].request_digest !== requestDigest)
+  const existing = async (client: Queryable | Tx) => {
+    const [file] = await drizzle(client)
+      .select({ id: files.id, requestDigest: files.requestDigest })
+      .from(files)
+      .where(
+        and(
+          eq(files.recordingId, input.recordingId),
+          eq(files.clientUploadId, input.clientUploadId),
+        ),
+      )
+      .catch(rethrowQueryError);
+    if (!file) return undefined;
+    if (file.requestDigest !== requestDigest)
       throw new CatalogError(
         "idempotency_conflict",
         "clientUploadId was already used with a different request",
       );
-    return { fileId: rows[0].id, created: false };
+    return { fileId: file.id, created: false };
   };
   try {
     return await reserve();
@@ -239,7 +253,7 @@ export async function reserveSourceFile(
     // A racing insert may trip the one-live-role index before the
     // clientUploadId arbiter; resolve by the logical key afterwards.
     if (error instanceof CatalogError && error.sqlstate === "23505")
-      return (await existing()) ?? Promise.reject(error);
+      return (await existing(pool)) ?? Promise.reject(error);
     throw error;
   }
   function reserve() {
@@ -251,45 +265,46 @@ export async function reserveSourceFile(
       );
       if (!owner.rowCount)
         throw new CatalogError("not_found", "Recording not found");
-      const inserted = await executeSql<{ id: string }>(
-        tx,
-        `INSERT INTO files (id, recording_id, purpose, role, required, client_upload_id, request_digest,
-         size_bytes, sha256, object_key, part_size_bytes, part_count)
-       VALUES ($1, $2, 'source', $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       ON CONFLICT (recording_id, client_upload_id) DO NOTHING RETURNING id`,
-        [
-          uuid(input.fileId, "fileId"),
-          input.recordingId,
-          input.role,
-          input.required,
-          uuid(input.clientUploadId, "clientUploadId"),
+      const [inserted] = await drizzle(tx)
+        .insert(files)
+        .values({
+          id: uuid(input.fileId, "fileId"),
+          recordingId: input.recordingId,
+          purpose: "source",
+          role: input.role,
+          required: input.required,
+          clientUploadId: uuid(input.clientUploadId, "clientUploadId"),
           requestDigest,
-          input.sizeBytes,
-          input.sha256,
-          sourceObjectKey(input.recordingId, input.fileId, 1, input.role),
-          input.partSizeBytes,
-          input.partCount,
-        ],
-      );
-      if (inserted.rows[0]) {
+          sizeBytes: sql`${input.sizeBytes}::bigint`,
+          sha256: input.sha256,
+          objectKey: sourceObjectKey(
+            input.recordingId,
+            input.fileId,
+            1,
+            input.role,
+          ),
+          partSizeBytes: sql`${input.partSizeBytes}::bigint`,
+          partCount: input.partCount,
+        })
+        .onConflictDoNothing({
+          target: [files.recordingId, files.clientUploadId],
+        })
+        .returning({ id: files.id });
+      if (inserted) {
         await executeSql(
           tx,
           "UPDATE recordings SET status = 'uploading' WHERE id = $1 AND status = 'registered'",
           [input.recordingId],
         );
-        return { fileId: inserted.rows[0].id, created: true };
+        return { fileId: inserted.id, created: true };
       }
-      const { rows } = await executeSql<{ id: string; request_digest: string }>(
-        tx,
-        "SELECT id, request_digest FROM files WHERE recording_id = $1 AND client_upload_id = $2",
-        [input.recordingId, input.clientUploadId],
-      );
-      if (rows[0]?.request_digest !== requestDigest)
+      const replay = await existing(tx);
+      if (!replay)
         throw new CatalogError(
           "idempotency_conflict",
           "clientUploadId was already used with a different request",
         );
-      return { fileId: rows[0].id, created: false };
+      return replay;
     });
   }
 }
@@ -304,12 +319,20 @@ export async function recordFileCompleted(
   },
 ) {
   return inTransaction(pool, async (tx) => {
-    const { rowCount } = await executeSql(
-      tx,
-      `UPDATE files SET state = 'completed', observed_size_bytes = $3, completed_at = now()
-       WHERE id = $1 AND transport_epoch = $2 AND state IN ('reserved', 'uploading', 'completing')`,
-      [input.fileId, input.expectedTransportEpoch, input.observedSizeBytes],
-    );
+    const { rowCount } = await drizzle(tx)
+      .update(files)
+      .set({
+        state: "completed",
+        observedSizeBytes: sql`${input.observedSizeBytes}::bigint`,
+        completedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(files.id, input.fileId),
+          eq(files.transportEpoch, input.expectedTransportEpoch),
+          inArray(files.state, ["reserved", "uploading", "completing"]),
+        ),
+      );
     if (!rowCount)
       throw new CatalogError("conflict", "Stale or closed file transport");
   });
@@ -481,15 +504,15 @@ export async function acceptCatalogResult(tx: Tx, input: AcceptedResult) {
   const job = rows[0];
   if (!job) throw new CatalogError("not_found", "Job not found");
   if (job.state === "succeeded") {
-    const existing = await executeSql<{ id: string; ordinal: number }>(
-      tx,
-      "SELECT id, ordinal FROM clips WHERE job_id = $1 ORDER BY ordinal",
-      [input.jobId],
-    );
+    const existing = await drizzle(tx)
+      .select({ id: clips.id, ordinal: clips.ordinal })
+      .from(clips)
+      .where(eq(clips.jobId, input.jobId))
+      .orderBy(clips.ordinal);
     const same =
       job.result_manifest_sha256 === input.manifestSha256 &&
-      existing.rows.length === input.clips.length &&
-      existing.rows.every(
+      existing.length === input.clips.length &&
+      existing.every(
         (row) =>
           input.clips.find((c) => c.ordinal === row.ordinal)?.clipId === row.id,
       );
@@ -498,7 +521,7 @@ export async function acceptCatalogResult(tx: Tx, input: AcceptedResult) {
         "conflict",
         "Job already accepted a different result",
       );
-    return { clipIds: existing.rows.map((r) => r.id), replayed: true };
+    return { clipIds: existing.map((r) => r.id), replayed: true };
   }
   if (job.state !== "result_pending")
     throw new CatalogError("conflict", "Job is not awaiting result acceptance");
@@ -769,12 +792,11 @@ export async function appendReview(
         [clipId, input.jobId],
       );
       if (!clip.rowCount) {
-        const exists = await executeSql(
-          tx,
-          "SELECT 1 FROM clips WHERE id = $1",
-          [clipId],
-        );
-        throw exists.rowCount
+        const [existing] = await drizzle(tx)
+          .select({ id: clips.id })
+          .from(clips)
+          .where(eq(clips.id, clipId));
+        throw existing
           ? new CatalogError("conflict", "Clip result identity changed")
           : new CatalogError("not_found", "Clip not found");
       }
@@ -790,12 +812,16 @@ export async function appendReview(
         [clipId, input.jobId, input.resultManifestSha256],
       );
       if (!selectedResult.rowCount) {
-        const identity = await executeSql(
-          tx,
-          "SELECT 1 FROM jobs WHERE id = $1 AND result_manifest_sha256 = $2",
-          [input.jobId, input.resultManifestSha256],
-        );
-        if (!identity.rowCount)
+        const [identity] = await drizzle(tx)
+          .select({ id: jobs.id })
+          .from(jobs)
+          .where(
+            and(
+              eq(jobs.id, input.jobId),
+              eq(jobs.resultManifestSha256, input.resultManifestSha256),
+            ),
+          );
+        if (!identity)
           throw new CatalogError(
             "invalid_request",
             "Job and result manifest hash do not identify a result",
@@ -929,15 +955,14 @@ export async function createDataset(
   input: { datasetId: string; name: string; actorUserId: string },
 ) {
   return inTransaction(pool, async (tx) => {
-    await executeSql(
-      tx,
-      "INSERT INTO datasets (id, name, created_by, updated_by) VALUES ($1, $2, $3, $3)",
-      [
-        uuid(input.datasetId, "datasetId"),
-        input.name.trim(),
-        input.actorUserId,
-      ],
-    );
+    await drizzle(tx)
+      .insert(datasets)
+      .values({
+        id: uuid(input.datasetId, "datasetId"),
+        name: input.name.trim(),
+        createdBy: input.actorUserId,
+        updatedBy: input.actorUserId,
+      });
     return { datasetId: input.datasetId, revision: 1 };
   });
 }
@@ -952,16 +977,19 @@ export async function renameDataset(
   },
 ) {
   return inTransaction(pool, async (tx) => {
-    const { rowCount } = await executeSql(
-      tx,
-      "UPDATE datasets SET name = $2, revision = revision + 1, updated_by = $4 WHERE id = $1 AND revision = $3",
-      [
-        input.datasetId,
-        input.name.trim(),
-        input.expectedRevision,
-        input.actorUserId,
-      ],
-    );
+    const { rowCount } = await drizzle(tx)
+      .update(datasets)
+      .set({
+        name: input.name.trim(),
+        revision: sql`${datasets.revision} + 1`,
+        updatedBy: input.actorUserId,
+      })
+      .where(
+        and(
+          eq(datasets.id, input.datasetId),
+          eq(datasets.revision, input.expectedRevision),
+        ),
+      );
     if (!rowCount) throw new CatalogError("conflict", "Stale dataset revision");
     return { revision: input.expectedRevision + 1 };
   });
@@ -1030,11 +1058,14 @@ export async function removeClipFromDataset(
     ]);
     if (revisions.get(input.datasetId) !== input.expectedRevision)
       throw new CatalogError("conflict", "Stale dataset revision");
-    const { rowCount } = await executeSql(
-      tx,
-      "DELETE FROM dataset_clips WHERE dataset_id = $1 AND clip_id = $2",
-      [input.datasetId, input.clipId],
-    );
+    const { rowCount } = await drizzle(tx)
+      .delete(datasetClips)
+      .where(
+        and(
+          eq(datasetClips.datasetId, input.datasetId),
+          eq(datasetClips.clipId, input.clipId),
+        ),
+      );
     if (rowCount) await bumpDataset(tx, input.datasetId, input.actorUserId);
     return {
       removed: rowCount === 1,
@@ -1076,7 +1107,10 @@ export const decodeCursor = (
 };
 export const encodeCursor = (ts: string, id: string) =>
   Buffer.from(JSON.stringify([ts, id])).toString("base64url");
-export const TS = `to_char(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const CATALOG_TIMESTAMP_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"';
+export const TS = `to_char(%s AT TIME ZONE 'UTC', '${CATALOG_TIMESTAMP_FORMAT}')`;
+export const catalogTimestamp = (column: PgColumn) =>
+  sql<string>`to_char(${column} AT TIME ZONE 'UTC', ${CATALOG_TIMESTAMP_FORMAT})`;
 
 /** Staff All clips with latest review status; pending = no review yet. */
 export async function listInternalClips(

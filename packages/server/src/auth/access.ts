@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
-import { accessGrants } from "../catalog/schema.js";
+import { accessGrants } from "../db/schema/access.js";
 
 export const ROLES = ["collector", "staff", "customer"] as const;
 export type Role = (typeof ROLES)[number];
