@@ -16,7 +16,7 @@ from stateaction_controller.journal import JournalStore, iso
 from stateaction_controller.modal_controller import ModalStage
 
 JOB = str(UUID(int=1))
-NODE = "track_hands"
+NODE = "hand_pose"
 RUN = "render-run"
 START, DEADLINE = "2026-11-27T12:00:00.000Z", "2026-11-27T13:00:00.000Z"
 REF = "local-graph-original"
@@ -274,7 +274,7 @@ def test_modal_graph_lost_ack_never_resubmits_after_restart(tmp_path):
     ]
 
 
-def fixture_graph(kind, recipe="cpu_hand_canary"):
+def fixture_graph(kind, recipe="egocentric_default"):
     repo = Path(__file__).resolve().parents[3]
     graph = json.loads((repo / "recipes/compiled" / f"{recipe}.json").read_text())
     return {
@@ -318,15 +318,17 @@ def test_live_graph_recovers_lost_terminal_and_verification_replies(
         return {
             **graph,
             "nodes": {
+                "segment": {"state": "succeeded", "verifiedOutputs": []},
+                "caption": {"state": "succeeded", "verifiedOutputs": []},
                 NODE: {
                     **api.node,
                     "executionRef": api.node["callId"],
                     "budgetSeconds": 15,
                     "verifiedOutputs": [],
-                }
+                },
             },
             "parentNodes": {
-                "source_span": {
+                "clips": {
                     "state": "succeeded",
                     "verifiedOutputs": [
                         {"port": "plan", "artifactType": "clip_plan@1"},
@@ -363,7 +365,7 @@ def test_live_graph_recovers_lost_terminal_and_verification_replies(
 @pytest.mark.parametrize("lost_read", ["graph", "status"])
 def test_lost_control_read_keeps_the_gpu_sibling_supervised(lost_read, monkeypatch):
     document = {
-        **fixture_graph("clip_pipeline", "indego_hosted_canary"),
+        **fixture_graph("clip_pipeline", "egocentric_default"),
         "nodes": {
             node_id: {"state": state, "executionRef": ref, "verifiedOutputs": []}
             for node_id, state, ref in (
@@ -447,12 +449,12 @@ def test_graph_recovery_only_skips_after_outstanding_unknown_submit_settles(
     document = {
         **fixture_graph("clip_plan"),
         "nodes": {
-            "source_span": {
+            "clips": {
                 "state": "outstanding" if unresolved else "failed",
                 "executionRef": None,
                 "verifiedOutputs": [],
             },
-            "original_video": video,
+            "review_video": video,
         },
         "parentNodes": {},
     }
@@ -472,7 +474,7 @@ def test_graph_recovery_only_skips_after_outstanding_unknown_submit_settles(
         if name == "record_node_result":
             assert facts == {
                 "owner": "controller",
-                "nodeId": "original_video",
+                "nodeId": "review_video",
                 "state": "skipped",
                 "errorCode": "submission_unconfirmed",
                 "receipt": None,
@@ -491,7 +493,7 @@ def test_graph_recovery_only_skips_after_outstanding_unknown_submit_settles(
     )
 
     async def unresolved_call(_controller, node_id, _node, _graph):
-        assert node_id == "source_span"
+        assert node_id == "clips"
         return {"outcome": "needs_operator", "reason": "spawn_outcome_uncertain"}
 
     monkeypatch.setattr(graph_controller, "run_modal_node", unresolved_call)

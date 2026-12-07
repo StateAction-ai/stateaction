@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any
 
@@ -180,6 +181,13 @@ def hand_pose_vidihand2(
         )
     if runner is not None:
         npz_path, json_path = runner(extract_dir, metric_out_dir)
+    elif binding.get("mode") == "local_replay":
+        replay_root = os.environ.get("STATEACTION_REPLAY_DIR") or ""
+        require(bool(replay_root), "vidihand2_replay_dir_missing")
+        replay_dir = Path(replay_root) / request["sourceSha256"] / "vidihand2"
+        npz_path = replay_dir / "hand-metric.npz"
+        json_path = replay_dir / "hand-metric.json"
+        require(npz_path.is_file() and json_path.is_file(), "vidihand2_replay_missing")
     else:
         npz_path, json_path = run_vidihand2_subprocess(extract_dir, metric_out_dir)
 

@@ -192,21 +192,43 @@ async function annotationFiles(pool: AnnotationDeps["pool"], jobId: string) {
     producer_job_id: string | null;
   }>(
     pool,
-    `SELECT s.slot, f.object_key, f.size_bytes::text, f.sha256, coalesce(c.original_job_id, f.job_id) AS producer_job_id,
-            (r.state IS NOT NULL AND r.state <> 'succeeded') AS stage_not_succeeded
-     FROM job_output_slots s
-     LEFT JOIN job_effective_stage_runs r ON r.job_id = s.job_id AND r.stage = CASE s.slot
-       WHEN 'segments.json' THEN 'segment'
-       WHEN 'captions.json' THEN 'caption'
-       ELSE 'hand_pose' END
-     LEFT JOIN files f ON f.id = s.file_id AND f.job_id = s.job_id
-       AND f.purpose = 'output' AND f.state IN ('completed', 'verified')
-       AND f.role = CASE s.slot
-         WHEN 'segments.json' THEN 'segments_json'
-         WHEN 'captions.json' THEN 'captions_json'
-         WHEN 'hand-presence.json' THEN 'hand_presence_json' END
-     LEFT JOIN job_rerun_copies c ON c.file_id = f.id AND c.job_id = f.job_id AND c.sha256 = f.sha256
-     WHERE s.job_id = $1 AND s.slot = ANY($2::text[])`,
+    `WITH slot_files AS (
+       SELECT s.slot, f.object_key, f.size_bytes::text, f.sha256,
+              coalesce(c.original_job_id, f.job_id) AS producer_job_id,
+              (r.state IS NOT NULL AND r.state <> 'succeeded') AS stage_not_succeeded,
+              0 AS priority,
+              ''::text AS tie_breaker
+       FROM job_output_slots s
+       LEFT JOIN job_effective_stage_runs r ON r.job_id = s.job_id AND r.stage = CASE s.slot
+         WHEN 'segments.json' THEN 'segment'
+         WHEN 'captions.json' THEN 'caption'
+         ELSE 'hand_pose' END
+       LEFT JOIN files f ON f.id = s.file_id AND f.job_id = s.job_id
+         AND f.purpose = 'output' AND f.state IN ('completed', 'verified')
+         AND f.role = CASE s.slot
+           WHEN 'segments.json' THEN 'segments_json'
+           WHEN 'captions.json' THEN 'captions_json'
+           WHEN 'hand-presence.json' THEN 'hand_presence_json' END
+       LEFT JOIN job_rerun_copies c ON c.file_id = f.id AND c.job_id = f.job_id AND c.sha256 = f.sha256
+       WHERE s.job_id = $1 AND s.slot = ANY($2::text[])
+       UNION ALL
+       SELECT CASE f.role
+                WHEN 'segments_json' THEN 'segments.json'
+                WHEN 'captions_json' THEN 'captions.json'
+                WHEN 'hand_presence_json' THEN 'hand-presence.json' END AS slot,
+              f.object_key, f.size_bytes::text, f.sha256,
+              coalesce(c.original_job_id, f.job_id) AS producer_job_id,
+              false AS stage_not_succeeded,
+              1 AS priority,
+              f.id::text AS tie_breaker
+       FROM files f
+       LEFT JOIN job_rerun_copies c ON c.file_id = f.id AND c.job_id = f.job_id AND c.sha256 = f.sha256
+       WHERE f.job_id = $1 AND f.purpose = 'output' AND f.state = 'verified'
+         AND f.role IN ('segments_json', 'captions_json', 'hand_presence_json')
+     )
+     SELECT DISTINCT ON (slot) slot, object_key, size_bytes, sha256, producer_job_id, stage_not_succeeded
+     FROM slot_files
+     ORDER BY slot, priority ASC, tie_breaker ASC`,
     [jobId, PARTS.map((p) => p.slot)],
   );
   return new Map(files.map((f) => [f.slot, f]));
@@ -446,11 +468,15 @@ export async function listReviewRecordings(
        AND j.state = 'succeeded' AND j.kind <> 'clip_plan'
      LEFT JOIN cached_processing_imports i ON i.job_id = j.id
      WHERE rec.deleted_at IS NULL AND catalog_has_role($1, 'staff')
-       AND EXISTS (
+       AND (EXISTS (
          SELECT 1 FROM job_output_slots s
          JOIN files f ON f.id = s.file_id AND f.job_id = s.job_id
            AND f.purpose = 'output' AND f.state IN ('completed', 'verified')
          WHERE s.job_id = j.id AND s.slot = ANY($2::text[]))
+         OR EXISTS (
+         SELECT 1 FROM files f
+         WHERE f.job_id = j.id AND f.purpose = 'output' AND f.state = 'verified'
+           AND f.role IN ('segments_json', 'captions_json', 'hand_presence_json')))
      ORDER BY rec.created_at DESC, rec.id DESC LIMIT $3`,
     [staffUserId, PARTS.map((p) => p.slot), limit],
   );

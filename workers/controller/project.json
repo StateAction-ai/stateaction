@@ -57,7 +57,7 @@
       ],
       "options": {
         "cwd": "workers/controller",
-        "command": "uv run --locked pytest -q integration && cd ../.. && node --conditions=react-server workers/controller/integration/graph-local-world.mjs && node --conditions=react-server workers/controller/integration/graph-local-world.mjs default && node --conditions=react-server workers/controller/integration/graph-local-world.mjs early-retry"
+        "command": "uv run --locked pytest -q integration && cd ../.. && node --conditions=react-server workers/controller/integration/graph-local-world.mjs && node --conditions=react-server workers/controller/integration/graph-local-world.mjs early-retry"
       },
       "inputs": [
         "default",
