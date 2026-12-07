@@ -8,7 +8,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -192,15 +191,16 @@ test("google env file parsing needs both values and never defaults", () => {
 });
 
 test("the staff grant is parameterized, idempotent and only touches the staff role", () => {
-  const requireServerDependency = createRequire(
-    new URL("../../packages/server/package.json", import.meta.url),
-  );
-  const { sql } = requireServerDependency("drizzle-orm");
-  const { PgDialect } = requireServerDependency("drizzle-orm/pg-core");
-  const dialect = new PgDialect();
+  const sql = (strings, ...params) => {
+    let text = strings[0];
+    for (let i = 0; i < params.length; i += 1) {
+      text += `$${i + 1}${strings[i + 1]}`;
+    }
+    return { sql: text, params };
+  };
   const queries = staffGrantQueries(sql);
-  const find = dialect.sqlToQuery(queries.find("a.b@example.com"));
-  const grant = dialect.sqlToQuery(queries.grant("opaque-user-id"));
+  const find = queries.find("a.b@example.com");
+  const grant = queries.grant("opaque-user-id");
   assert.match(find.sql, /lower\(\$1\)/);
   assert.deepEqual(find.params, ["a.b@example.com"]);
   assert.match(grant.sql, /VALUES \(\$1, 'staff', true/);
