@@ -1,3 +1,6 @@
+import { executeSql } from "../database.js";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import {
   bumpDataset,
   inTransaction,
@@ -10,6 +13,7 @@ import {
   type Queryable,
 } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
+import { datasetClips, datasets } from "./schema.js";
 
 /**
  * Staff dataset operations (SA-35). Every mutation runs in one READ COMMITTED
@@ -29,17 +33,28 @@ export async function createDatasetRecord(
   const name = input.name.trim();
   return inTransaction(pool, async (tx) => {
     await requireRole(tx, input.actorUserId, "staff");
-    const inserted = await tx.query(
-      `INSERT INTO datasets (id, name, created_by, updated_by) VALUES ($1, $2, $3, $3)
-       ON CONFLICT (id) DO NOTHING`,
-      [datasetId, name, input.actorUserId],
-    );
+    const db = drizzle(tx);
+    const inserted = await db
+      .insert(datasets)
+      .values({
+        id: datasetId,
+        name,
+        createdBy: input.actorUserId,
+        updatedBy: input.actorUserId,
+      })
+      .onConflictDoNothing({ target: datasets.id });
     if (inserted.rowCount) return { datasetId, revision: 1, created: true };
     // Replay: the same creator and name is the same request.
-    const { rows } = await tx.query<{ revision: number }>(
-      "SELECT revision FROM datasets WHERE id = $1 AND created_by = $2 AND name = $3",
-      [datasetId, input.actorUserId, name],
-    );
+    const rows = await db
+      .select({ revision: datasets.revision })
+      .from(datasets)
+      .where(
+        and(
+          eq(datasets.id, datasetId),
+          eq(datasets.createdBy, input.actorUserId),
+          eq(datasets.name, name),
+        ),
+      );
     if (!rows[0])
       throw new CatalogError("conflict", "Dataset ID already in use");
     return { datasetId, revision: rows[0].revision, created: false };
@@ -61,10 +76,14 @@ export async function renameDatasetRecord(
     const revisions = await lockDatasets(tx, [datasetId]);
     if (revisions.get(datasetId) !== input.expectedRevision)
       throw new CatalogError("conflict", "Stale dataset revision");
-    await tx.query(
-      "UPDATE datasets SET name = $2, revision = revision + 1, updated_by = $3 WHERE id = $1",
-      [datasetId, input.name.trim(), input.actorUserId],
-    );
+    await drizzle(tx)
+      .update(datasets)
+      .set({
+        name: input.name.trim(),
+        revision: sql`${datasets.revision} + 1`,
+        updatedBy: input.actorUserId,
+      })
+      .where(eq(datasets.id, datasetId));
     return { revision: input.expectedRevision + 1 };
   });
 }
@@ -94,7 +113,8 @@ export async function addDatasetMembers(
     const revisions = await lockDatasets(tx, [datasetId]);
     if (revisions.get(datasetId) !== input.expectedRevision)
       throw new CatalogError("conflict", "Stale dataset revision");
-    const { rows } = await tx.query<{ id: string }>(
+    const { rows } = await executeSql<{ id: string }>(
+      tx,
       `SELECT u.id FROM unnest($1::uuid[]) AS u(id)
        WHERE NOT EXISTS (
          SELECT 1 FROM clips c
@@ -109,12 +129,16 @@ export async function addDatasetMembers(
         "conflict",
         "Only approved clips from the selected accepted result can join a dataset",
       );
-    const inserted = await tx.query(
-      `INSERT INTO dataset_clips (dataset_id, clip_id, added_by)
-       SELECT $1, u.id, $3 FROM unnest($2::uuid[]) AS u(id) ORDER BY u.id
-       ON CONFLICT DO NOTHING`,
-      [datasetId, clipIds, input.actorUserId],
-    );
+    const inserted = await drizzle(tx)
+      .insert(datasetClips)
+      .values(
+        clipIds.map((clipId) => ({
+          datasetId,
+          clipId,
+          addedBy: input.actorUserId,
+        })),
+      )
+      .onConflictDoNothing();
     if (inserted.rowCount) await bumpDataset(tx, datasetId, input.actorUserId);
     return {
       added: inserted.rowCount ?? 0,
@@ -140,10 +164,14 @@ export async function removeDatasetMember(
     const revisions = await lockDatasets(tx, [datasetId]);
     if (revisions.get(datasetId) !== input.expectedRevision)
       throw new CatalogError("conflict", "Stale dataset revision");
-    const { rowCount } = await tx.query(
-      "DELETE FROM dataset_clips WHERE dataset_id = $1 AND clip_id = $2",
-      [datasetId, clipId],
-    );
+    const { rowCount } = await drizzle(tx)
+      .delete(datasetClips)
+      .where(
+        and(
+          eq(datasetClips.datasetId, datasetId),
+          eq(datasetClips.clipId, clipId),
+        ),
+      );
     if (rowCount) await bumpDataset(tx, datasetId, input.actorUserId);
     return {
       removed: rowCount === 1,

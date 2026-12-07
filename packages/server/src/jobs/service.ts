@@ -1,3 +1,6 @@
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { executeSql } from "../database.js";
 import { promoteRecipeEvidence } from "./stages.js";
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
@@ -38,6 +41,7 @@ import {
 } from "./graph-admission.js";
 import { withLocalRecipes } from "./local-recipe.js";
 import { assertJobCurrent, JOB_CURRENT_SQL } from "./current.js";
+import { jobs } from "./schema.js";
 
 type Tx = pg.PoolClient;
 
@@ -240,7 +244,8 @@ async function rejectQueuedJob(
   code: string,
   message: string,
 ): Promise<void> {
-  await q.query(
+  await executeSql(
+    q,
     `UPDATE jobs SET state = 'cancelled', error_code = $2, error_message = $3, finished_at = now()
      WHERE id = $1 AND state = 'queued'`,
     [jobId, code, message.slice(0, 2000)],
@@ -282,12 +287,13 @@ export async function admitNextJob(deps: JobsDeps): Promise<AdmitResult> {
     // Serialize every admission on the singleton slot row FIRST; the winner
     // then chooses an eligible job while concurrent callers wait here and see
     // the slot occupied once it commits.
-    const slot = await tx.query<{ job_id: string | null }>(
+    const slot = await executeSql<{ job_id: string | null }>(
+      tx,
       "SELECT job_id FROM dispatch_admission WHERE slot = 1 FOR UPDATE",
     );
     const holder = slot.rows[0]?.job_id;
     if (holder) return { state: "slot_busy", holderJobId: holder };
-    const candidates = await tx.query<{
+    const candidates = await executeSql<{
       id: string;
       recording_id: string;
       owner_user_id: string;
@@ -309,50 +315,79 @@ export async function admitNextJob(deps: JobsDeps): Promise<AdmitResult> {
         maxGpuCostUsd: string;
       } | null;
     }>(
-      `SELECT j.id, j.recording_id, r.owner_user_id, j.profile_revision, j.source_manifest_sha256,
-              cp.recipe AS capture_recipe, cp.recipe_sha256 AS capture_recipe_sha256, parent.graph AS parent_graph,
-              graph_plan.sha256 AS graph_plan_sha256,
-              j.derived_from_job_id, p.plan -> 'recipe' AS rerun_recipe, p.plan -> 'execute' AS rerun_stages,
-              CASE WHEN p.plan ->> 'schemaVersion' = '3' THEN p.plan END AS graph_rerun_plan,
-         j.kind,
-         CASE WHEN j.kind = 'clip_pipeline' THEN jsonb_build_object(
-           'id', c.id, 'planVersion', c.plan_version, 'planSha256', plan.manifest_sha256,
+      tx,
+      `SELECT
+         job.id, job.recording_id, recording.owner_user_id, job.kind,
+         job.profile_revision, job.source_manifest_sha256, job.derived_from_job_id,
+         capture.recipe AS capture_recipe,
+         capture.recipe_sha256 AS capture_recipe_sha256,
+         plan_graph.graph AS parent_graph,
+         plan_output.sha256 AS graph_plan_sha256,
+         rerun.plan -> 'recipe' AS rerun_recipe,
+         rerun.plan -> 'execute' AS rerun_stages,
+         CASE WHEN rerun.plan ->> 'schemaVersion' = '3' THEN rerun.plan END AS graph_rerun_plan,
+         CASE WHEN job.kind = 'clip_pipeline' THEN jsonb_build_object(
+           'id', clip.id,
+           'planVersion', clip.plan_version,
+           'planSha256', plan.manifest_sha256,
            'sourceRange', jsonb_build_object(
-             'kind', 'clip', 'start_ordinal', c.start_ordinal, 'end_ordinal', c.end_ordinal,
-             'first_source_frame_id', c.first_source_frame_id::text,
-             'last_source_frame_id', c.last_source_frame_id::text,
-             'start_ts_ns', c.start_ts_ns::text, 'end_ts_ns', c.end_ts_ns::text)) END AS clip
-       FROM jobs j JOIN recordings r ON r.id = j.recording_id
-       LEFT JOIN recording_capture_profiles cp ON cp.recording_id = r.id AND cp.state = 'selected'
-         AND cp.source_manifest_sha256 = j.source_manifest_sha256
-       LEFT JOIN job_rerun_plans p ON p.job_id = j.id
-       LEFT JOIN review_clips c ON c.id = j.clip_id
-       LEFT JOIN clip_plans plan ON plan.recording_id = c.recording_id AND plan.version = c.plan_version
-       LEFT JOIN job_recipe_graphs parent ON parent.job_id = plan.plan_job_id
-       LEFT JOIN job_recipe_node_outputs graph_plan
-         ON graph_plan.job_id = parent.job_id AND graph_plan.artifact_type = 'clip_plan@1'
-         AND graph_plan.node_id || '.' || graph_plan.port = parent.graph #>> '{fanOut,clip}'
-       WHERE j.kind IN ('process_recording','clip_plan','clip_pipeline') AND j.state = 'queued' AND job_is_current(j.id)
-         AND r.status IN ('uploaded', 'processing')
+             'kind', 'clip',
+             'start_ordinal', clip.start_ordinal,
+             'end_ordinal', clip.end_ordinal,
+             'first_source_frame_id', clip.first_source_frame_id::text,
+             'last_source_frame_id', clip.last_source_frame_id::text,
+             'start_ts_ns', clip.start_ts_ns::text,
+             'end_ts_ns', clip.end_ts_ns::text
+           )
+         ) END AS clip
+       FROM jobs job
+       JOIN recordings recording ON recording.id = job.recording_id
+       LEFT JOIN recording_capture_profiles capture
+         ON capture.recording_id = recording.id
+         AND capture.state = 'selected'
+         AND capture.source_manifest_sha256 = job.source_manifest_sha256
+       LEFT JOIN job_rerun_plans rerun ON rerun.job_id = job.id
+       LEFT JOIN review_clips clip ON clip.id = job.clip_id
+       LEFT JOIN clip_plans plan
+         ON plan.recording_id = clip.recording_id AND plan.version = clip.plan_version
+       LEFT JOIN job_recipe_graphs plan_graph ON plan_graph.job_id = plan.plan_job_id
+       LEFT JOIN job_recipe_node_outputs plan_output
+         ON plan_output.job_id = plan_graph.job_id
+         AND plan_output.artifact_type = 'clip_plan@1'
+         AND plan_output.node_id || '.' || plan_output.port = plan_graph.graph #>> '{fanOut,clip}'
+       WHERE job.kind IN ('process_recording', 'clip_plan', 'clip_pipeline')
+         AND job.state = 'queued'
+         AND job_is_current(job.id)
+         AND recording.status IN ('uploaded', 'processing')
          AND (
-           ($1::uuid IS NULL AND (NOT $3::boolean OR r.rgb_profile <> $4))
-           OR (r.client_recording_id = $1 AND r.owner_user_id = $2 AND r.rgb_profile = $4
+           ($1::uuid IS NULL AND (NOT $3::boolean OR recording.rgb_profile <> $4))
+           OR (
+             recording.client_recording_id = $1
+             AND recording.owner_user_id = $2
+             AND recording.rgb_profile = $4
              AND EXISTS (
-               SELECT 1 FROM recording_admissions a
-               WHERE a.recording_id = r.id AND a.outcome = 'admitted'
-                 AND (a.job_id = j.id OR a.job_id = plan.plan_job_id OR (
-                   j.derived_from_job_id = a.job_id
-                   AND p.plan -> 'execute' = '["hand_pose"]'::jsonb
-                   AND p.plan ->> 'maxGpuCostUsd' = '0.00'
-                 ))
-                 AND a.source_manifest_sha256 = j.source_manifest_sha256
-                 AND a.declared_files @> jsonb_build_array(
+               SELECT 1
+               FROM recording_admissions admission
+               WHERE admission.recording_id = recording.id
+                 AND admission.outcome = 'admitted'
+                 AND admission.source_manifest_sha256 = job.source_manifest_sha256
+                 AND admission.declared_files @> jsonb_build_array(
                    jsonb_build_object('role', 'source_mcap', 'required', true, 'sha256', $5::text)
                  )
-             ))
+                 AND (
+                   admission.job_id IN (job.id, plan.plan_job_id)
+                   OR (
+                     admission.job_id = job.derived_from_job_id
+                     AND rerun.plan -> 'execute' = '["hand_pose"]'::jsonb
+                     AND rerun.plan ->> 'maxGpuCostUsd' = '0.00'
+                   )
+                 )
+             )
+           )
          )
-       ORDER BY j.created_at, j.id
-       FOR UPDATE OF j SKIP LOCKED LIMIT 25`,
+       ORDER BY job.created_at, job.id
+       FOR UPDATE OF job SKIP LOCKED
+       LIMIT 25`,
       [
         canary?.clientRecordingId ?? null,
         canary?.ownerUserId ?? null,
@@ -363,7 +398,8 @@ export async function admitNextJob(deps: JobsDeps): Promise<AdmitResult> {
     );
     const rejectedJobIds: string[] = [];
     for (const c of candidates.rows) {
-      const ok = await tx.query<{ ok: boolean }>(
+      const ok = await executeSql<{ ok: boolean }>(
+        tx,
         `SELECT catalog_has_role($2, 'collector') AND EXISTS (
            SELECT 1 FROM recording_registrations g
            WHERE g.recording_id = $1 AND g.owner_user_id = $2
@@ -648,7 +684,8 @@ export async function admitNextJob(deps: JobsDeps): Promise<AdmitResult> {
         rejectedJobIds.push(c.id);
         continue;
       }
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO job_inputs (job_id, source_manifest_sha256, profile_revision, execution_backend,
            code_revision, image_spec_sha256, model_sha256, config_sha256, max_output_files,
            max_output_bytes, max_control_document_bytes, task_input, task_input_sha256)
@@ -670,13 +707,14 @@ export async function admitNextJob(deps: JobsDeps): Promise<AdmitResult> {
         ],
       );
       if (graphAdmission)
-        await tx.query("SELECT job_pin_recipe_graph($1,$2,$3)", [
+        await executeSql(tx, "SELECT job_pin_recipe_graph($1,$2,$3)", [
           c.id,
           graphAdmission.graph,
           graphAdmission.runtime,
         ]);
       // We hold the slot row lock, so this conditional update cannot lose.
-      const won = await tx.query<{ admitted_at: Date }>(
+      const won = await executeSql<{ admitted_at: Date }>(
+        tx,
         `UPDATE dispatch_admission SET job_id = $1, admitted_at = now()
          WHERE slot = 1 AND job_id IS NULL RETURNING admitted_at`,
         [c.id],
@@ -684,7 +722,8 @@ export async function admitNextJob(deps: JobsDeps): Promise<AdmitResult> {
       const admittedAt = won.rows[0]!.admitted_at;
       // The recipe (if any) is stored with the admission, written once and
       // checked by the database against the persisted task input.
-      const updated = await tx.query<{ execution_deadline: Date }>(
+      const updated = await executeSql<{ execution_deadline: Date }>(
+        tx,
         `UPDATE jobs SET state = 'submitting', admitted_at = $2, dispatch_key = 'job:' || id::text,
            execution_backend = $3,
            execution_deadline = $2::timestamptz + make_interval(secs => $4),
@@ -729,7 +768,8 @@ export async function listPendingDispatches(
   deps: Pick<JobsDeps, "pool">,
   limit = 10,
 ): Promise<PendingDispatch[]> {
-  const { rows } = await deps.pool.query<{ id: string; dispatch_key: string }>(
+  const { rows } = await executeSql<{ id: string; dispatch_key: string }>(
+    deps.pool,
     `SELECT id, dispatch_key FROM jobs
      WHERE state = 'submitting' AND workflow_run_ref IS NULL AND dispatch_key IS NOT NULL
      ORDER BY admitted_at, id LIMIT $1`,
@@ -747,7 +787,8 @@ export async function recordWorkflowRun(
 ): Promise<{ recorded: boolean }> {
   const jobId = uuid(input.jobId, "jobId");
   const runRef = pattern(input.runRef, REF, "runRef");
-  const set = await deps.pool.query(
+  const set = await executeSql(
+    deps.pool,
     `UPDATE jobs SET workflow_run_ref = $2
      WHERE id = $1 AND workflow_run_ref IS NULL
        AND state IN ('submitting', 'submit_unknown', 'running', 'result_pending', 'cancel_requested', 'needs_attention')
@@ -755,12 +796,12 @@ export async function recordWorkflowRun(
     [jobId, runRef],
   );
   if (set.rowCount) return { recorded: true };
-  const { rows } = await deps.pool.query<{ workflow_run_ref: string | null }>(
-    "SELECT workflow_run_ref FROM jobs WHERE id = $1",
-    [jobId],
-  );
-  if (!rows[0]) throw new TransportError("not_found", "Job not found");
-  if (rows[0].workflow_run_ref === runRef) return { recorded: false };
+  const [job] = await drizzle(deps.pool)
+    .select({ workflowRunRef: jobs.workflowRunRef })
+    .from(jobs)
+    .where(eq(jobs.id, jobId));
+  if (!job) throw new TransportError("not_found", "Job not found");
+  if (job.workflowRunRef === runRef) return { recorded: false };
   throw conflict("A different workflow run is already recorded");
 }
 
@@ -781,7 +822,8 @@ export async function claimControllerLease(
   const jobId = uuid(input.jobId, "jobId");
   const runRef = pattern(input.runRef, REF, "runRef");
   const owner = pattern(input.owner, OWNER, "owner");
-  const { rows } = await deps.pool.query<{ controller_lease_expires_at: Date }>(
+  const { rows } = await executeSql<{ controller_lease_expires_at: Date }>(
+    deps.pool,
     `UPDATE jobs SET controller_lease_owner = $3,
        controller_lease_expires_at = now() + make_interval(secs => $4),
        workflow_run_ref = COALESCE(workflow_run_ref, $2)
@@ -795,10 +837,12 @@ export async function claimControllerLease(
   );
   if (rows[0])
     return { granted: true, expiresAt: rows[0].controller_lease_expires_at };
-  const cur = await deps.pool.query<{
+  const cur = await executeSql<{
     state: string;
     workflow_run_ref: string | null;
-  }>("SELECT state, workflow_run_ref FROM jobs WHERE id = $1", [jobId]);
+  }>(deps.pool, "SELECT state, workflow_run_ref FROM jobs WHERE id = $1", [
+    jobId,
+  ]);
   const job = cur.rows[0];
   if (!job) throw new TransportError("not_found", "Job not found");
   if (
@@ -821,7 +865,8 @@ export async function renewControllerLease(
   deps: Pick<JobsDeps, "pool" | "config">,
   input: { jobId: string; owner: string },
 ): Promise<{ renewed: boolean; expiresAt?: Date }> {
-  const { rows } = await deps.pool.query<{ controller_lease_expires_at: Date }>(
+  const { rows } = await executeSql<{ controller_lease_expires_at: Date }>(
+    deps.pool,
     `UPDATE jobs SET controller_lease_expires_at = now() + make_interval(secs => $3)
      WHERE id = $1 AND controller_lease_owner = $2 AND controller_lease_expires_at > now()
        AND state IN ('submitting', 'submit_unknown', 'running', 'result_pending', 'cancel_requested', 'needs_attention')
@@ -864,11 +909,12 @@ export async function recordWorkerSubmissionIntent(
   const owner = pattern(input.owner, OWNER, "owner");
   const token = `sa_svc_${randomBytes(32).toString("base64url")}`;
   return run(deps.pool, async (tx) => {
-    const set = await tx.query<{
+    const set = await executeSql<{
       start_deadline: Date;
       execution_deadline: Date;
       execution_backend: "local" | "modal";
     }>(
+      tx,
       `UPDATE jobs SET submission_intent_at = now(), submission_intent_owner = $2,
          bootstrap_token_sha256 = $3,
          start_deadline = LEAST(now() + make_interval(secs => $4), execution_deadline)
@@ -881,10 +927,11 @@ export async function recordWorkerSubmissionIntent(
       [jobId, owner, hashServiceToken(token), deps.config.startDeadlineSeconds],
     );
     if (!set.rows[0]) {
-      const cur = await tx.query<{
+      const cur = await executeSql<{
         submission_intent_at: Date | null;
         graph_job: boolean;
       }>(
+        tx,
         `SELECT submission_intent_at, EXISTS (
            SELECT 1 FROM job_recipe_graphs g WHERE g.job_id = jobs.id
          ) AS graph_job FROM jobs WHERE id = $1`,
@@ -899,7 +946,8 @@ export async function recordWorkerSubmissionIntent(
         "Job is not awaiting submission for this controller lease",
       );
     }
-    const input_ = await tx.query<{ task_input: Record<string, unknown> }>(
+    const input_ = await executeSql<{ task_input: Record<string, unknown> }>(
+      tx,
       "SELECT task_input FROM job_inputs WHERE job_id = $1",
       [jobId],
     );
@@ -925,7 +973,8 @@ export async function markSubmissionUnknown(
 ): Promise<{ state: "submit_unknown" }> {
   const jobId = uuid(input.jobId, "jobId");
   const owner = pattern(input.owner, OWNER, "owner");
-  const set = await deps.pool.query(
+  const set = await executeSql(
+    deps.pool,
     `UPDATE jobs SET state = 'submit_unknown', unknown_at = COALESCE(unknown_at, now())
      WHERE id = $1 AND state IN ('submitting', 'submit_unknown')
        AND submission_intent_at IS NOT NULL AND controller_lease_owner = $2
@@ -949,7 +998,8 @@ export async function recordExecutionRef(
   const owner = pattern(input.owner, OWNER, "owner");
   const executor = parseExecutor(input.executor);
   const ref = executorRefId(executor);
-  const set = await deps.pool.query(
+  const set = await executeSql(
+    deps.pool,
     `UPDATE jobs SET execution_call_id = $3
      WHERE id = $1 AND execution_call_id IS NULL AND submission_intent_at IS NOT NULL
        AND execution_backend = $4 AND controller_lease_owner = $2
@@ -959,11 +1009,11 @@ export async function recordExecutionRef(
     [jobId, owner, ref, executor.kind],
   );
   if (set.rowCount) return { recorded: true };
-  const { rows } = await deps.pool.query<{ execution_call_id: string | null }>(
-    "SELECT execution_call_id FROM jobs WHERE id = $1",
-    [jobId],
-  );
-  if (rows[0]?.execution_call_id === ref) return { recorded: false };
+  const [job] = await drizzle(deps.pool)
+    .select({ executionCallId: jobs.executionCallId })
+    .from(jobs)
+    .where(eq(jobs.id, jobId));
+  if (job?.executionCallId === ref) return { recorded: false };
   throw conflict("Execution reference cannot be recorded for this job");
 }
 
@@ -982,23 +1032,26 @@ export async function requestJobCancel(
 ): Promise<{ state: "cancelled" | "cancel_requested" }> {
   uuid(jobId, "jobId");
   return boundedRun(deps.pool, async (tx) => {
-    const rec = await tx.query<{ recording_id: string }>(
+    const rec = await executeSql<{ recording_id: string }>(
+      tx,
       "SELECT recording_id FROM jobs WHERE id = $1",
       [jobId],
     );
     if (!rec.rows[0]) throw new TransportError("not_found", "Job not found");
     // Lock order: recording, then job.
-    await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
+    await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
       rec.rows[0].recording_id,
     ]);
-    const { rows } = await tx.query<{ state: string }>(
+    const { rows } = await executeSql<{ state: string }>(
+      tx,
       "SELECT state FROM jobs WHERE id = $1 FOR UPDATE",
       [jobId],
     );
     const state = rows[0]!.state;
     // Operator requests are bound to the exact current job and state they saw.
     if (guard.requireCurrent) {
-      const cur = await tx.query<{ current: boolean }>(
+      const cur = await executeSql<{ current: boolean }>(
+        tx,
         "SELECT job_is_current($2) AS current FROM recordings WHERE id = $1",
         [rec.rows[0].recording_id, jobId],
       );
@@ -1010,7 +1063,8 @@ export async function requestJobCancel(
         `stale_state: job is ${state}, not ${guard.expectedState}`,
       );
     if (state === "queued") {
-      await tx.query(
+      await executeSql(
+        tx,
         "UPDATE jobs SET state = 'cancelled', finished_at = now() WHERE id = $1",
         [jobId],
       );
@@ -1020,9 +1074,11 @@ export async function requestJobCancel(
       return { state: "cancel_requested" } as const;
     if (["succeeded", "failed", "cancelled"].includes(state))
       throw conflict("Job already finished");
-    await tx.query("UPDATE jobs SET state = 'cancel_requested' WHERE id = $1", [
-      jobId,
-    ]);
+    await executeSql(
+      tx,
+      "UPDATE jobs SET state = 'cancel_requested' WHERE id = $1",
+      [jobId],
+    );
     return { state: "cancel_requested" } as const;
   });
 }
@@ -1062,27 +1118,30 @@ export async function recordExecutionEvidence(
       ? null
       : pattern(ev.executionRef, REF, "executionRef");
   return run(deps.pool, async (tx) => {
-    const { rows } = await tx.query<{
+    const { rows } = await executeSql<{
       state: string;
       recipe: boolean;
       recipe_parallel: boolean;
     }>(
+      tx,
       "SELECT state, recipe IS NOT NULL AS recipe, recipe_parallel FROM jobs WHERE id = $1 FOR UPDATE",
       [jobId],
     );
     if (!rows[0]) throw new TransportError("not_found", "Job not found");
     if (!rows[0].recipe && ev.kind === "provider_call_terminal") {
-      const { rows: prior } = await tx.query<{
+      const { rows: prior } = await executeSql<{
         kind: string;
         execution_ref: string | null;
       }>(
+        tx,
         "SELECT kind, execution_ref FROM job_execution_evidence WHERE job_id = $1",
         [jobId],
       );
       if (prior[0]) {
         if (prior[0].kind !== ev.kind || prior[0].execution_ref !== ref)
           throw conflict("A different termination proof is already recorded");
-        const held = await tx.query(
+        const held = await executeSql(
+          tx,
           "SELECT 1 FROM dispatch_admission WHERE slot = 1 AND job_id = $1",
           [jobId],
         );
@@ -1095,7 +1154,8 @@ export async function recordExecutionEvidence(
     // sealing hand_pose stage, or a job that can no longer continue).
     if (rows[0].recipe && ev.kind !== "pre_submission_rejected") {
       const stage = (
-        await tx.query<{ stage: string }>(
+        await executeSql<{ stage: string }>(
+          tx,
           "SELECT job_stage_record_evidence($1, $2, $3, $4::jsonb, $5) AS stage",
           [jobId, ev.kind, ref, JSON.stringify(ev.detail ?? {}), by],
         )
@@ -1107,14 +1167,16 @@ export async function recordExecutionEvidence(
           !["submitting", "submit_unknown", "running"].includes(rows[0].state)
         )
           await promoteRecipeEvidence(tx, jobId, by);
-        const held = await tx.query(
+        const held = await executeSql(
+          tx,
           "SELECT 1 FROM dispatch_admission WHERE slot = 1 AND job_id = $1",
           [jobId],
         );
         return { recorded: true, slotReleased: held.rowCount === 0 };
       }
       const latest = (
-        await tx.query<{ stage: string }>(
+        await executeSql<{ stage: string }>(
+          tx,
           `SELECT stage FROM job_stage_claims WHERE job_id = $1
            ORDER BY job_stage_ord(stage) DESC LIMIT 1`,
           [jobId],
@@ -1124,19 +1186,22 @@ export async function recordExecutionEvidence(
         stage === latest &&
         (stage === "hand_pose" ||
           !["submitting", "submit_unknown", "running"].includes(rows[0].state));
-      const already = await tx.query(
+      const already = await executeSql(
+        tx,
         "SELECT 1 FROM job_execution_evidence WHERE job_id = $1",
         [jobId],
       );
       if (!final || already.rows[0]) {
-        const held = await tx.query(
+        const held = await executeSql(
+          tx,
           "SELECT 1 FROM dispatch_admission WHERE slot = 1 AND job_id = $1",
           [jobId],
         );
         return { recorded: true, slotReleased: held.rowCount === 0 } as const;
       }
     }
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO job_execution_evidence (job_id, kind, execution_ref, detail, recorded_by)
        VALUES ($1, $2, $3, $4, $5)`,
       [jobId, ev.kind, ref, JSON.stringify(ev.detail ?? {}), by],
@@ -1145,12 +1210,14 @@ export async function recordExecutionEvidence(
       ev.kind === "pre_submission_rejected" &&
       ["submitting", "submit_unknown"].includes(rows[0].state)
     )
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE jobs SET state = 'failed', error_code = 'never_submitted', finished_at = now()
          WHERE id = $1`,
         [jobId],
       );
-    const held = await tx.query(
+    const held = await executeSql(
+      tx,
       "SELECT 1 FROM dispatch_admission WHERE slot = 1 AND job_id = $1",
       [jobId],
     );
@@ -1169,7 +1236,8 @@ type InputRow = {
 };
 
 async function sourceInputs(q: Pick<Tx, "query">, recordingId: string) {
-  const { rows } = await q.query<InputRow>(
+  const { rows } = await executeSql<InputRow>(
+    q,
     `SELECT id, role, size_bytes::text, sha256, object_key FROM files
      WHERE recording_id = $1 AND purpose = 'source' AND state IN ('completed', 'verified')
      ORDER BY id`,
@@ -1236,17 +1304,18 @@ export async function claimWorker(
   const bootstrapHash = hashServiceToken(input.bootstrapToken);
   const capability = `sa_svc_${randomBytes(32).toString("base64url")}`;
   return run(deps.pool, async (tx) => {
-    const pre = await tx.query<{ recording_id: string }>(
+    const pre = await executeSql<{ recording_id: string }>(
+      tx,
       "SELECT recording_id FROM jobs WHERE id = $1",
       [jobId],
     );
     if (!pre.rows[0]) throw forbidden();
     const recordingId = pre.rows[0].recording_id;
     // Lock order: recording, then job.
-    await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
+    await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
       recordingId,
     ]);
-    const locked = await tx.query<{
+    const locked = await executeSql<{
       state: string;
       claimed_at: Date | null;
       invocation_nonce: string | null;
@@ -1259,6 +1328,7 @@ export async function claimWorker(
       graph_job: boolean;
       now: Date;
     }>(
+      tx,
       `SELECT state, claimed_at, invocation_nonce, execution_call_id, execution_backend,
          bootstrap_token_sha256, start_deadline, execution_deadline, source_manifest_sha256, now() AS now,
          EXISTS (SELECT 1 FROM job_recipe_graphs g WHERE g.job_id = jobs.id) AS graph_job
@@ -1284,7 +1354,8 @@ export async function claimWorker(
       throw conflict("Executor backend does not match the job");
     if (job.execution_call_id !== null && job.execution_call_id !== ref)
       throw conflict("Execution does not match the submitted execution");
-    const gate = await tx.query<{ ok: boolean }>(
+    const gate = await executeSql<{ ok: boolean }>(
+      tx,
       `SELECT job_is_current($1) AND r.status IN ('uploaded', 'processing')
          AND EXISTS (SELECT 1 FROM dispatch_admission a WHERE a.slot = 1 AND a.job_id = $1)
          AND catalog_has_role(r.owner_user_id, 'collector')
@@ -1295,19 +1366,21 @@ export async function claimWorker(
       [jobId, recordingId],
     );
     if (!gate.rows[0]?.ok) throw forbidden("Job is not current");
-    await tx.query(
+    await executeSql(
+      tx,
       `UPDATE jobs SET state = 'running', claimed_at = now(), invocation_nonce = $2,
          execution_call_id = COALESCE(execution_call_id, $3), capability_token_sha256 = $4,
          last_heartbeat_at = now()
        WHERE id = $1`,
       [jobId, nonce, ref, hashServiceToken(capability)],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE recordings SET status = 'processing' WHERE id = $1",
       [recordingId],
     );
     // Past this point we won the physical claim; only now are inputs read.
-    const cfg = await tx.query<{
+    const cfg = await executeSql<{
       code_revision: string;
       image_spec_sha256: string;
       model_sha256: string;
@@ -1316,6 +1389,7 @@ export async function claimWorker(
       max_output_bytes: string;
       max_control_document_bytes: number;
     }>(
+      tx,
       `SELECT code_revision, image_spec_sha256, model_sha256, config_sha256, max_output_files,
          max_output_bytes::text, max_control_document_bytes FROM job_inputs WHERE job_id = $1`,
       [jobId],
@@ -1368,7 +1442,8 @@ export async function recordHeartbeat(
 ): Promise<{ accepted: true; executionDeadline: Date }> {
   const jobId = uuid(input.jobId, "jobId");
   const nonce = pattern(input.invocationNonce, NONCE, "invocationNonce");
-  const { rows } = await deps.pool.query<{ execution_deadline: Date }>(
+  const { rows } = await executeSql<{ execution_deadline: Date }>(
+    deps.pool,
     `UPDATE jobs j SET last_heartbeat_at = now(), heartbeat_phase = $3,
        processed_frames = $4::bigint, total_frames = $5::bigint
      WHERE j.id = $1 AND j.id IN (SELECT c.id FROM (${JOB_CURRENT_SQL}) c)
@@ -1393,7 +1468,8 @@ export async function refreshInputReadUrl(
   const jobId = uuid(input.jobId, "jobId");
   const fileId = uuid(input.fileId, "fileId");
   const current = await assertJobCurrent(deps.pool, jobId);
-  const { rows } = await deps.pool.query<InputRow>(
+  const { rows } = await executeSql<InputRow>(
+    deps.pool,
     `SELECT id, role, size_bytes::text, sha256, object_key FROM files
      WHERE id = $1 AND recording_id = $2 AND purpose = 'source' AND state IN ('completed', 'verified')`,
     [fileId, current.recordingId],
@@ -1421,9 +1497,9 @@ export async function readTaskInput(
 ): Promise<Record<string, unknown>> {
   const jobId = uuid(input.jobId, "jobId");
   await assertJobCurrent(deps.pool, jobId);
-  const { rows } = await deps.pool.query<{
+  const { rows } = await executeSql<{
     task_input: Record<string, unknown>;
-  }>("SELECT task_input FROM job_inputs WHERE job_id = $1", [jobId]);
+  }>(deps.pool, "SELECT task_input FROM job_inputs WHERE job_id = $1", [jobId]);
   if (!rows[0]) throw new TransportError("not_found", "Job not found");
   return rows[0].task_input;
 }
@@ -1435,7 +1511,7 @@ export async function getJobStatus(
   jobId: string,
 ): Promise<Record<string, unknown>> {
   uuid(jobId, "jobId");
-  const { rows } = await deps.pool.query<{
+  const { rows } = await executeSql<{
     id: string;
     kind: string;
     recording_id: string;
@@ -1449,6 +1525,7 @@ export async function getJobStatus(
     execution_deadline: Date | null;
     code_revision: string | null;
   }>(
+    deps.pool,
     `SELECT j.id, j.kind, j.recording_id, j.state, j.previous_job_id, j.created_at, j.updated_at,
             j.execution_backend, j.execution_call_id, j.start_deadline, j.execution_deadline,
             i.code_revision

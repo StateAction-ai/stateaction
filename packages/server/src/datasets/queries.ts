@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import {
   decodeCursor,
   encodeCursor,
@@ -189,7 +190,7 @@ export async function listDatasets(
   const limit = pageSize(input.limit);
   const [afterTs, afterId] = decodeCursor(input.cursor);
   try {
-    const { rows } = await pool.query<DatasetRow>(LIST_DATASETS_SQL, [
+    const { rows } = await executeSql<DatasetRow>(pool, LIST_DATASETS_SQL, [
       input.viewerUserId,
       afterTs,
       afterId,
@@ -215,7 +216,8 @@ export async function getDataset(
   input: { viewerUserId: string; datasetId: string },
 ): Promise<DatasetView> {
   try {
-    const { rows } = await pool.query<DatasetRow>(
+    const { rows } = await executeSql<DatasetRow>(
+      pool,
       `${DATASET_SELECT} WHERE d.id = $2 AND ${DATASET_GATE}`,
       [input.viewerUserId, uuid(input.datasetId, "datasetId")],
     );
@@ -305,7 +307,7 @@ export async function listDatasetClips(
   const [afterTs, afterId] = decodeCursor(input.cursor);
   const datasetId = uuid(input.datasetId, "datasetId");
   try {
-    const { rows } = await pool.query<ClipRow>(DATASET_CLIPS_SQL, [
+    const { rows } = await executeSql<ClipRow>(pool, DATASET_CLIPS_SQL, [
       input.viewerUserId,
       datasetId,
       afterTs,
@@ -342,7 +344,7 @@ export async function listDatasetReviewClips(
 ) {
   const limit = 24;
   const [afterTs, afterId] = decodeCursor(input.cursor);
-  const { rows } = await pool.query<{
+  const { rows } = await executeSql<{
     clip_id: string;
     started_at: Date;
     import_title: string | null;
@@ -350,6 +352,7 @@ export async function listDatasetReviewClips(
     duration_ns: string | null;
     ts: string;
   }>(
+    pool,
     `SELECT clip_id, started_at, import_title, task_label, duration_ns::text, ${ts("added_at")} AS ts
      FROM selected_dataset_review_clips
      WHERE dataset_id = $2 AND catalog_has_role($1, 'staff')
@@ -396,7 +399,8 @@ export async function getClip(
   const clipId = uuid(input.clipId, "clipId");
   const datasetId = input.datasetId ? uuid(input.datasetId, "datasetId") : null;
   try {
-    const { rows } = await pool.query<ClipRow>(
+    const { rows } = await executeSql<ClipRow>(
+      pool,
       `SELECT ${CLIP_COLUMNS}, '' AS ts
        FROM clips c ${CORE} ${MEDIA}
        WHERE c.id = $2 AND (
@@ -431,7 +435,8 @@ export async function listStaffClips(
   const [afterTs, afterId] = decodeCursor(input.cursor);
   try {
     await requireRole(pool, input.viewerUserId, "staff");
-    const { rows } = await pool.query<ClipRow>(
+    const { rows } = await executeSql<ClipRow>(
+      pool,
       `SELECT ${CLIP_COLUMNS}, ${ts("c.created_at")} AS ts,
               (SELECT count(*) FROM dataset_clips x WHERE x.clip_id = c.id)::int AS dataset_count
        FROM clips c ${CORE} ${MEDIA}

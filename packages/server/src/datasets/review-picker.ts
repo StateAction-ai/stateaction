@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { sortedUnique, uuid, type Queryable } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
 
@@ -20,11 +21,12 @@ export async function searchReviewPickerDatasets(
   const ids = sortedUnique(input.ids, "ids", 100);
   const {
     rows: [row],
-  } = await pool.query<{
+  } = await executeSql<{
     matches: PickerDataset[];
     saved: PickerDataset[];
     exactMatch: boolean;
   }>(
+    pool,
     `WITH binding AS (
       SELECT c.id, j.id AS job_id, j.result_manifest_sha256, selection.seq
       FROM review_clips c

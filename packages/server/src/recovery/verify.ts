@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type pg from "pg";
 import type { ObjectHasher } from "../acceptance/storage.js";
 import { ObjectHashError } from "../acceptance/storage.js";
@@ -174,14 +175,12 @@ export const MANUAL_GATES = [
   "ingest_and_dispatch_still_disabled",
 ] as const;
 
-type Queryable = Pick<pg.ClientBase, "query">;
-
-async function q<T extends object>(
-  c: Queryable,
+async function snapshotRows<T extends pg.QueryResultRow>(
+  client: pg.ClientBase,
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
-  return (await c.query(text, params)).rows as T[];
+  return (await executeSql<T>(client, text, params)).rows;
 }
 
 export type Snapshot = {
@@ -207,23 +206,27 @@ export async function readSnapshot(
   const lim = limits.maxFiles + 1;
   await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   try {
-    await client.query(
+    await executeSql(
+      client,
       "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', '2000', true), set_config('idle_in_transaction_session_timeout', '30000', true)",
       [String(limits.statementTimeoutMs)],
     );
-    const files = await q<FileRow>(
+    const files = await snapshotRows<FileRow>(
       client,
       `SELECT id::text, purpose, role, state, size_bytes::text, sha256, object_key
        FROM files WHERE state IN ('completed', 'verified') ORDER BY id LIMIT $1`,
       [lim],
     );
-    const migrations = await q<{ version: number; sha256: string | null }>(
+    const migrations = await snapshotRows<{
+      version: number;
+      sha256: string | null;
+    }>(
       client,
       "SELECT version, sha256 FROM platform_schema_migrations ORDER BY version",
     );
     // Every NOT VALID constraint in a user schema, as schema.table.name:type.
     const unvalidated = (
-      await q<{ k: string }>(
+      await snapshotRows<{ k: string }>(
         client,
         `SELECT n.nspname || '.' || coalesce(t.relname, '') || '.' || c.conname || ':' || c.contype::text AS k
          FROM pg_constraint c
@@ -234,7 +237,7 @@ export async function readSnapshot(
       )
     ).map((r) => r.k);
     // A reference to a file that is not completed/verified (its object cannot be trusted).
-    const refIssues = await q<{ kind: string; id: string }>(
+    const refIssues = await snapshotRows<{ kind: string; id: string }>(
       client,
       `(SELECT 'recording_manifest_not_complete' AS kind, r.id::text AS id
           FROM recordings r JOIN files f ON f.id = r.source_manifest_file_id
@@ -254,34 +257,38 @@ export async function readSnapshot(
           WHERE c.status = 'accepted' AND NOT EXISTS (
             SELECT 1 FROM job_output_verifications v WHERE v.job_id = c.job_id) LIMIT 50)`,
     );
-    const jobs = await q<{ id: string; state: string; ref: boolean }>(
+    const jobs = await snapshotRows<{
+      id: string;
+      state: string;
+      ref: boolean;
+    }>(
       client,
       `SELECT id::text, state, execution_call_id IS NOT NULL AS ref FROM jobs
        WHERE state NOT IN ('succeeded', 'failed', 'cancelled') ORDER BY created_at, id LIMIT $1`,
       [MAX_LIST + 1],
     );
-    const uploads = await q<{ id: string; state: string }>(
+    const uploads = await snapshotRows<{ id: string; state: string }>(
       client,
       `SELECT id::text, state FROM files WHERE state IN ('uploading', 'completing')
          AND provider_upload_id IS NOT NULL ORDER BY id LIMIT $1`,
       [MAX_LIST + 1],
     );
     const slot = (
-      await q<{ job_id: string | null; evidence: boolean }>(
+      await snapshotRows<{ job_id: string | null; evidence: boolean }>(
         client,
         `SELECT d.job_id::text, EXISTS (SELECT 1 FROM job_execution_evidence e WHERE e.job_id = d.job_id) AS evidence
          FROM dispatch_admission d WHERE d.slot = 1`,
       )
     )[0];
     const sessions = (
-      await q<{ total: string; live: string }>(
+      await snapshotRows<{ total: string; live: string }>(
         client,
         `SELECT count(*)::text AS total, count(*) FILTER (WHERE "expiresAt" > now())::text AS live FROM "session"`,
       )
     )[0]!;
     const verification = Number(
       (
-        await q<{ n: string }>(
+        await snapshotRows<{ n: string }>(
           client,
           `SELECT count(*)::text AS n FROM verification`,
         )
@@ -289,7 +296,7 @@ export async function readSnapshot(
     );
     const jobCaps = Number(
       (
-        await q<{ n: string }>(
+        await snapshotRows<{ n: string }>(
           client,
           `SELECT count(*)::text AS n FROM jobs
            WHERE state NOT IN ('succeeded', 'failed', 'cancelled')
@@ -298,7 +305,7 @@ export async function readSnapshot(
       )[0]!.n,
     );
     const grants = (
-      await q<{ k: string }>(
+      await snapshotRows<{ k: string }>(
         client,
         `(SELECT 'access:' || user_id || ':' || role AS k FROM access WHERE enabled ORDER BY 1 LIMIT 1001)
          UNION ALL

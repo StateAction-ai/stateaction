@@ -3,6 +3,7 @@ import type pg from "pg";
 import { ObjectHashError, type ObjectHasher } from "../acceptance/storage.js";
 import { CatalogError, toCatalogError } from "../catalog/errors.js";
 import type { SourceCleanupConfig } from "./config.js";
+import { executeSql } from "../database.js";
 
 type Tx = pg.PoolClient;
 
@@ -287,7 +288,8 @@ async function loadState(
   recordingId: string,
   owner?: string,
 ): Promise<{ state: RecordingState; files: SourceRow[] } | null> {
-  const found = await tx.query<StateRow>(
+  const found = await executeSql<StateRow>(
+    tx,
     `SELECT r.id, r.owner_user_id, r.client_recording_id::text, r.source_manifest_file_id,
             r.source_manifest_sha256, r.current_job_id, s.request_sha256 AS seal_sha256,
             s.inventory, public.source_cleanup_eligible(r.id) AS eligible
@@ -299,7 +301,8 @@ async function loadState(
   const row = found.rows[0];
   if (!row) return null;
   // Bounded row set even if the catalog holds an oversized inventory.
-  const files = await tx.query<SourceRow>(
+  const files = await executeSql<SourceRow>(
+    tx,
     `SELECT id, role, required, size_bytes::text, sha256, object_key, state,
             observed_size_bytes::text
      FROM files
@@ -453,6 +456,7 @@ async function withVerifier<T>(
       return promise;
     },
   };
+  // The verifier lock lives on this session through storage I/O and release.
   let closed = false;
   const close = async () => {
     if (closed) return;
@@ -620,7 +624,7 @@ async function recheck(
   hashed: SourceRow[],
   hashedEvidence: EvidenceFile[],
 ) {
-  await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR SHARE", [
+  await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR SHARE", [
     recordingId,
   ]);
   const again = await loadState(tx, config, recordingId, owner);
@@ -675,7 +679,8 @@ const CONFIRMATION_COLUMNS = `id, recording_id, owner_user_id, seal_sha256, sour
 
 async function existingConfirmation(tx: Tx, recordingId: string) {
   return (
-    await tx.query<ConfirmationRow>(
+    await executeSql<ConfirmationRow>(
+      tx,
       `SELECT ${CONFIRMATION_COLUMNS} FROM source_copy_confirmations WHERE recording_id = $1`,
       [recordingId],
     )
@@ -774,7 +779,8 @@ export async function confirmSourceCopy(
     const manifest = evidence.find((f) => f.role === "source_manifest");
     if (!manifest || manifest.fileId !== state.manifestFileId)
       throw fail("source_incomplete", "The sealed source manifest is missing");
-    const inserted = await tx.query<ConfirmationRow>(
+    const inserted = await executeSql<ConfirmationRow>(
+      tx,
       `INSERT INTO source_copy_confirmations
          (id, recording_id, owner_user_id, seal_sha256, source_manifest_file_id,
           source_manifest_sha256, file_count, total_bytes, files, confirmed_by_user_id, verified_at)
@@ -871,7 +877,8 @@ export async function issueCleanupProof(
         "Staff must explicitly confirm the verified cloud copy of this recording first",
       );
     const proofId = randomUUID();
-    const inserted = await tx.query<{ issued_at: Date; expires_at: Date }>(
+    const inserted = await executeSql<{ issued_at: Date; expires_at: Date }>(
+      tx,
       `INSERT INTO source_cleanup_proofs
          (id, confirmation_id, recording_id, owner_user_id, seal_sha256, source_manifest_sha256,
           verification, file_count, total_bytes, files, expires_at)

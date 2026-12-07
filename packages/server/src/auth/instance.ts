@@ -4,6 +4,7 @@ import {
   assertNoUnsupportedAmbientSettings,
   type AuthConfig,
 } from "./config.js";
+import { createAuthDatabase } from "./database.js";
 
 const DAY = 60 * 60 * 24;
 
@@ -47,7 +48,7 @@ export function createAuth(
     baseURL: config.baseURL,
     basePath: "/api/auth",
     secret: config.secret,
-    database: pool,
+    database: createAuthDatabase(pool),
     trustedOrigins: config.trustedOrigins,
     telemetry: { enabled: false },
     disabledPaths: DISABLED_AUTH_PATHS,

@@ -79,6 +79,7 @@
           "npm:@types/node",
           "npm:@types/pg",
           "npm:better-auth",
+          "npm:drizzle-orm",
           "npm:pg",
           "npm:server-only",
           "npm:tsx",

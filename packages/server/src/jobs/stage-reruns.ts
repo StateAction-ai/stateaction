@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type pg from "pg";
 import {
   contractMaxBytes,
@@ -133,43 +134,64 @@ export async function loadRerunParent(
 ): Promise<RerunParent> {
   const {
     rows: [parent],
-  } = await db.query<RerunParent>(
-    `SELECT j.id, j.kind, j.recipe, j.state, j.error_code, j.admitted_at, j.source_manifest_sha256, j.profile_revision,
-            job_is_current(j.id) AS is_current,
-            coalesce((SELECT max(s.seq) FROM clip_result_selections s WHERE s.clip_id = j.clip_id), 0) AS clip_selection_seq,
-            r.deleted_at,
-            (j.kind = 'process_recording' OR ($9::uuid IS NOT NULL AND j.kind = 'clip_pipeline'))
-              AND r.source_manifest_sha256 = j.source_manifest_sha256
-              AND r.status IN ('uploaded', 'processing', 'reviewable', 'failed', 'cancelled')
-              AND catalog_source_inventory_ok(r.id, true)
-              AND catalog_has_role(r.owner_user_id, 'collector')
-              AND EXISTS (
-                SELECT 1 FROM recording_registrations g WHERE g.recording_id = r.id
-                  AND g.owner_user_id = r.owner_user_id
-                  AND ingest_permission_ok(g.ingest_permission_id, g.owner_user_id, true)
-              ) AS processable,
-            EXISTS (
-              SELECT 1 FROM jobs x WHERE x.recording_id = r.id
-                AND ($9::uuid IS NULL OR x.kind <> 'clip_pipeline' OR x.clip_id = $9)
-                AND x.state NOT IN ('succeeded', 'failed', 'cancelled')
-            ) AS busy,
-            CASE WHEN $4::uuid IS NULL THEN NOT $6::boolean OR r.rgb_profile <> $7
-              ELSE r.client_recording_id = $4 AND r.owner_user_id = $5 AND r.rgb_profile = $7
-                AND EXISTS (
-                  SELECT 1 FROM recording_admissions a
-                  WHERE a.recording_id = r.id AND a.outcome = 'admitted' AND a.job_id = j.id
-                    AND a.source_manifest_sha256 = j.source_manifest_sha256
-                    AND a.declared_files @> jsonb_build_array(
-                      jsonb_build_object('role', 'source_mcap', 'required', true, 'sha256', $8::text)
-                    )
-                )
-            END AS admission_allowed,
-            EXISTS (SELECT 1 FROM job_execution_evidence e WHERE e.job_id = j.id)
-              AND NOT EXISTS (SELECT 1 FROM dispatch_admission a WHERE a.job_id = j.id) AS settled,
-            coalesce((SELECT max(s.seq) FROM recording_result_selections s WHERE s.recording_id = r.id), 0) AS selection_seq
-     FROM recordings r JOIN jobs j ON j.id = $3 AND j.recording_id = r.id
-     WHERE r.id = $2 AND catalog_has_role($1, 'staff')
-       AND ($9::uuid IS NULL OR j.clip_id = $9)`,
+  } = await executeSql<RerunParent>(
+    db,
+    `SELECT
+       job.id, job.kind, job.recipe, job.state, job.error_code, job.admitted_at,
+       job.source_manifest_sha256, job.profile_revision, recording.deleted_at,
+       job_is_current(job.id) AS is_current,
+       coalesce((
+         SELECT max(selection.seq)
+         FROM clip_result_selections selection
+         WHERE selection.clip_id = job.clip_id
+       ), 0) AS clip_selection_seq,
+       coalesce((
+         SELECT max(selection.seq)
+         FROM recording_result_selections selection
+         WHERE selection.recording_id = recording.id
+       ), 0) AS selection_seq,
+       (job.kind = 'process_recording' OR ($9::uuid IS NOT NULL AND job.kind = 'clip_pipeline'))
+         AND recording.source_manifest_sha256 = job.source_manifest_sha256
+         AND recording.status IN ('uploaded', 'processing', 'reviewable', 'failed', 'cancelled')
+         AND catalog_source_inventory_ok(recording.id, true)
+         AND catalog_has_role(recording.owner_user_id, 'collector')
+         AND EXISTS (
+           SELECT 1
+           FROM recording_registrations registration
+           WHERE registration.recording_id = recording.id
+             AND registration.owner_user_id = recording.owner_user_id
+             AND ingest_permission_ok(registration.ingest_permission_id, registration.owner_user_id, true)
+         ) AS processable,
+       EXISTS (
+         SELECT 1
+         FROM jobs active_job
+         WHERE active_job.recording_id = recording.id
+           AND ($9::uuid IS NULL OR active_job.kind <> 'clip_pipeline' OR active_job.clip_id = $9)
+           AND active_job.state NOT IN ('succeeded', 'failed', 'cancelled')
+       ) AS busy,
+       EXISTS (SELECT 1 FROM job_execution_evidence evidence WHERE evidence.job_id = job.id)
+         AND NOT EXISTS (SELECT 1 FROM dispatch_admission slot WHERE slot.job_id = job.id)
+         AS settled,
+       CASE WHEN $4::uuid IS NULL THEN NOT $6::boolean OR recording.rgb_profile <> $7
+         ELSE recording.client_recording_id = $4
+           AND recording.owner_user_id = $5
+           AND recording.rgb_profile = $7
+           AND EXISTS (
+             SELECT 1
+             FROM recording_admissions admission
+             WHERE admission.recording_id = recording.id
+               AND admission.outcome = 'admitted'
+               AND admission.job_id = job.id
+               AND admission.source_manifest_sha256 = job.source_manifest_sha256
+               AND admission.declared_files @> jsonb_build_array(
+                 jsonb_build_object('role', 'source_mcap', 'required', true, 'sha256', $8::text)
+               )
+           )
+       END AS admission_allowed
+     FROM recordings recording
+     JOIN jobs job ON job.id = $3 AND job.recording_id = recording.id
+     WHERE recording.id = $2 AND catalog_has_role($1, 'staff')
+       AND ($9::uuid IS NULL OR job.clip_id = $9)`,
     [
       actorId,
       recordingId,
@@ -230,7 +252,8 @@ async function loadCatalogFiles(
   parent: RerunParent,
   stage: Stage,
 ): Promise<CatalogFile[]> {
-  const { rows } = await db.query<CatalogFile>(
+  const { rows } = await executeSql<CatalogFile>(
+    db,
     `SELECT f.id AS "fileId", s.slot, f.role, f.size_bytes::text AS "sizeBytes", f.sha256,
             f.object_key AS "objectKey",
             coalesce(c.original_file_id, f.id) AS "originalFileId",
@@ -261,7 +284,7 @@ async function loadReuse(
 ): Promise<ReuseStage> {
   const {
     rows: [run],
-  } = await deps.pool.query<{
+  } = await executeSql<{
     state: ReuseStage["state"];
     execution_job_id: string | null;
     receipt: StageReceipt | null;
@@ -269,6 +292,7 @@ async function loadReuse(
     error_code: string | null;
     fingerprint_sha256: string | null;
   }>(
+    deps.pool,
     `SELECT r.state, r.job_id AS execution_job_id, r.receipt, r.receipt_sha256, r.error_code,
             NULL::text AS fingerprint_sha256
      FROM job_stage_runs r WHERE r.job_id = $1 AND r.stage = $2
@@ -308,11 +332,12 @@ async function loadReuse(
     if (requireAcceptedHand) {
       const {
         rows: [manifest],
-      } = await deps.pool.query<{
+      } = await executeSql<{
         object_key: string;
         size_bytes: string;
         sha256: string;
       }>(
+        deps.pool,
         `SELECT f.object_key, f.size_bytes::text, f.sha256
          FROM jobs p JOIN files f ON f.id = p.result_manifest_file_id
          JOIN jobs origin ON origin.id = $2 AND origin.state = 'succeeded'
@@ -541,7 +566,8 @@ export async function resolveRerunWork(
   if (
     computeCents > 0n &&
     !(
-      await deps.pool.query(
+      await executeSql(
+        deps.pool,
         "SELECT 1 FROM job_rerun_available_spend($1, $2::uuid, $3::bigint, $4::bigint) LIMIT 1",
         [
           environment,
@@ -602,10 +628,11 @@ export async function resolveRerunWork(
   let estimatedSeconds: number | null = null;
   let estimatedComputeCostUsd = deps.backend === "local" ? "0.00" : null;
   if (sameConfiguration) {
-    const { rows: timing } = await deps.pool.query<{
+    const { rows: timing } = await executeSql<{
       stage: Stage;
       seconds: number;
     }>(
+      deps.pool,
       `SELECT stage, ceil(extract(epoch FROM (finished_at - started_at)))::integer AS seconds
        FROM job_stage_runs
        WHERE job_id = $1 AND stage = ANY($2::text[]) AND state = 'succeeded'
@@ -655,12 +682,13 @@ async function replay(
 ): Promise<ConfirmResult | null> {
   const {
     rows: [existing],
-  } = await db.query<{
+  } = await executeSql<{
     recording_id: string;
     derived_from_job_id: string | null;
     actor_id: string | null;
     request_sha256: string | null;
   }>(
+    db,
     `SELECT j.recording_id, j.derived_from_job_id, p.actor_id, p.request_sha256
      FROM jobs j LEFT JOIN job_rerun_plans p ON p.job_id = j.id
      WHERE j.id = $1 AND catalog_has_role($2, 'staff')`,
@@ -726,7 +754,7 @@ export async function confirmStageRerun(
     throw refused("plan_changed");
   }
   return boundedRun(deps.pool, async (tx) => {
-    await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
+    await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
       recordingId,
     ]);
     const concurrent = await replay(
@@ -751,7 +779,8 @@ export async function confirmStageRerun(
     ) {
       throw refused("plan_changed");
     }
-    const inserted = await tx.query(
+    const inserted = await executeSql(
+      tx,
       `INSERT INTO jobs (id, kind, recording_id, derived_from_job_id, source_manifest_sha256, profile_revision)
        VALUES ($1, 'process_recording', $2, $3, $4, $5)
        ON CONFLICT (id) DO NOTHING`,
@@ -764,7 +793,8 @@ export async function confirmStageRerun(
       ],
     );
     if (inserted.rowCount !== 1) throw refused("request_id_in_use");
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO job_rerun_plans (job_id, actor_id, request_sha256, plan_sha256, plan)
        VALUES ($1, $2, $3, $4, $5::jsonb)`,
       [
@@ -779,7 +809,8 @@ export async function confirmStageRerun(
       const environment = Object.values(plan.bindings)[0]?.environment;
       const {
         rows: [reservation],
-      } = await tx.query<{ ok: boolean }>(
+      } = await executeSql<{ ok: boolean }>(
+        tx,
         "SELECT job_rerun_reserve_spend($1, $2, $3::bigint, $4::bigint) AS ok",
         [
           input.requestId,
@@ -790,7 +821,8 @@ export async function confirmStageRerun(
       );
       if (!reservation?.ok) throw refused("cost_cap_missing");
     }
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE recordings SET current_job_id = $2, status = 'processing' WHERE id = $1",
       [recordingId, input.requestId],
     );

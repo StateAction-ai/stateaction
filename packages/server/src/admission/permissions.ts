@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { boolean, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import type pg from "pg";
 import { inTransaction } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
@@ -24,29 +28,44 @@ export type IngestPermission = {
 
 const REF = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 
-type Row = {
-  id: string;
-  permission_ref: string;
-  owner_user_id: string;
-  pilot_scope: string;
-  covers_capture: boolean;
-  covers_processing: boolean;
-  evidence_ref: string;
-  recorded_by: string;
-  status: "active" | "revoked";
-  revoked_at: Date | null;
+const ingestPermissions = pgTable("ingest_permissions", {
+  id: uuid().primaryKey(),
+  permissionRef: text("permission_ref").notNull(),
+  ownerUserId: text("owner_user_id").notNull(),
+  pilotScope: text("pilot_scope").notNull(),
+  coversCapture: boolean("covers_capture").notNull(),
+  coversProcessing: boolean("covers_processing").notNull(),
+  evidenceRef: text("evidence_ref").notNull(),
+  recordedBy: text("recorded_by").notNull(),
+  status: text({ enum: ["active", "revoked"] })
+    .notNull()
+    .default("active"),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  revokedBy: text("revoked_by"),
+  revocationReason: text("revocation_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+const permissionColumns = {
+  id: ingestPermissions.id,
+  permissionRef: ingestPermissions.permissionRef,
+  ownerUserId: ingestPermissions.ownerUserId,
+  pilotScope: ingestPermissions.pilotScope,
+  coversCapture: ingestPermissions.coversCapture,
+  coversProcessing: ingestPermissions.coversProcessing,
+  evidenceRef: ingestPermissions.evidenceRef,
+  recordedBy: ingestPermissions.recordedBy,
+  status: ingestPermissions.status,
+  revokedAt: ingestPermissions.revokedAt,
 };
-const toPermission = (r: Row): IngestPermission => ({
-  id: r.id,
-  permissionRef: r.permission_ref,
-  ownerUserId: r.owner_user_id,
-  pilotScope: r.pilot_scope,
-  coversCapture: r.covers_capture,
-  coversProcessing: r.covers_processing,
-  evidenceRef: r.evidence_ref,
-  recordedBy: r.recorded_by,
-  status: r.status,
-  revokedAt: r.revoked_at ? r.revoked_at.toISOString() : null,
+
+const toPermission = (
+  row: Omit<IngestPermission, "revokedAt"> & { revokedAt: Date | null },
+): IngestPermission => ({
+  ...row,
+  revokedAt: row.revokedAt?.toISOString() ?? null,
 });
 
 /** Records active evidence for one collector (one active record per owner). */
@@ -68,22 +87,20 @@ export async function recordIngestPermission(
       "permissionRef must be a revision label",
     );
   return inTransaction(ownerPool, async (tx) => {
-    const { rows } = await tx.query<Row>(
-      `INSERT INTO ingest_permissions (id, permission_ref, owner_user_id, pilot_scope, covers_capture,
-         covers_processing, evidence_ref, recorded_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [
-        randomUUID(),
-        input.permissionRef,
-        input.ownerUserId,
-        input.pilotScope,
-        input.coversCapture,
-        input.coversProcessing,
-        input.evidenceRef,
-        input.recordedBy,
-      ],
-    );
-    return toPermission(rows[0]!);
+    const [row] = await drizzle(tx)
+      .insert(ingestPermissions)
+      .values({
+        id: randomUUID(),
+        permissionRef: input.permissionRef,
+        ownerUserId: input.ownerUserId,
+        pilotScope: input.pilotScope,
+        coversCapture: input.coversCapture,
+        coversProcessing: input.coversProcessing,
+        evidenceRef: input.evidenceRef,
+        recordedBy: input.recordedBy,
+      })
+      .returning(permissionColumns);
+    return toPermission(row!);
   });
 }
 
@@ -96,18 +113,27 @@ export async function revokeIngestPermission(
   input: { permissionRef: string; revokedBy: string; reason: string },
 ): Promise<IngestPermission> {
   return inTransaction(ownerPool, async (tx) => {
-    const { rows } = await tx.query<Row>(
-      `UPDATE ingest_permissions SET status = 'revoked', revoked_at = now(), revoked_by = $2,
-         revocation_reason = $3
-       WHERE permission_ref = $1 AND status = 'active' RETURNING *`,
-      [input.permissionRef, input.revokedBy, input.reason],
-    );
-    if (!rows[0])
+    const [row] = await drizzle(tx)
+      .update(ingestPermissions)
+      .set({
+        status: "revoked",
+        revokedAt: sql`now()`,
+        revokedBy: input.revokedBy,
+        revocationReason: input.reason,
+      })
+      .where(
+        and(
+          eq(ingestPermissions.permissionRef, input.permissionRef),
+          eq(ingestPermissions.status, "active"),
+        ),
+      )
+      .returning(permissionColumns);
+    if (!row)
       throw new CatalogError(
         "not_found",
         "No active permission with that reference",
       );
-    return toPermission(rows[0]);
+    return toPermission(row);
   });
 }
 
@@ -115,9 +141,14 @@ export async function listIngestPermissions(
   pool: pg.Pool,
   ownerUserId: string,
 ): Promise<IngestPermission[]> {
-  const { rows } = await pool.query<Row>(
-    "SELECT * FROM ingest_permissions WHERE owner_user_id = $1 ORDER BY created_at, id",
-    [ownerUserId],
-  );
+  const rows = await drizzle(pool)
+    .select(permissionColumns)
+    .from(ingestPermissions)
+    .where(eq(ingestPermissions.ownerUserId, ownerUserId))
+    .orderBy(ingestPermissions.createdAt, ingestPermissions.id)
+    .catch((error: unknown) => {
+      if (error instanceof DrizzleQueryError) throw error.cause;
+      throw error;
+    });
   return rows.map(toPermission);
 }

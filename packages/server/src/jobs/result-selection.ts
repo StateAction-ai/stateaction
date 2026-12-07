@@ -1,5 +1,9 @@
+import { desc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { executeSql } from "../database.js";
 import type pg from "pg";
 import { TransportError } from "../transport/errors.js";
+import { recordingResultSelections } from "./schema.js";
 import { boundedRun } from "./service.js";
 
 export type RunHistoryRow = {
@@ -17,7 +21,8 @@ export async function recordingRunHistory(
   recordingId: string,
 ): Promise<{ runs: RunHistoryRow[]; selectionSeq: number }> {
   const rows = (
-    await pool.query<RunHistoryRow & { seq: number }>(
+    await executeSql<RunHistoryRow & { seq: number }>(
+      pool,
       `SELECT j.id AS "jobId", j.state, j.derived_from_job_id AS "parentId",
             j.previous_job_id AS "retryOf", j.created_at AS "createdAt",
             coalesce(j.id = s.job_id, false) AS selected, coalesce(s.seq, 0) AS seq
@@ -42,26 +47,31 @@ export async function selectRecordingResult(
   input: { jobId: string; expectedSelectionSeq: number; reason: string },
 ): Promise<{ jobId: string; selectionSeq: number }> {
   return boundedRun(pool, async (tx) => {
-    const { rowCount } = await tx.query(
+    const { rowCount } = await executeSql(
+      tx,
       "SELECT 1 FROM recordings WHERE id = $1 AND deleted_at IS NULL AND catalog_has_role($2, 'staff') FOR UPDATE",
       [recordingId, actorId],
     );
     if (!rowCount) throw new TransportError("not_found", "Recording not found");
-    const {
-      rows: [current],
-    } = await tx.query<{ seq: number }>(
-      "SELECT seq FROM recording_result_selections WHERE recording_id = $1 ORDER BY seq DESC LIMIT 1",
-      [recordingId],
-    );
+    const db = drizzle(tx);
+    const [current] = await db
+      .select({ seq: recordingResultSelections.seq })
+      .from(recordingResultSelections)
+      .where(eq(recordingResultSelections.recordingId, recordingId))
+      .orderBy(desc(recordingResultSelections.seq))
+      .limit(1);
     if ((current?.seq ?? 0) !== input.expectedSelectionSeq) {
       throw new TransportError("conflict", "selection_changed");
     }
     const seq = input.expectedSelectionSeq + 1;
-    await tx.query(
-      `INSERT INTO recording_result_selections (recording_id, seq, job_id, selected_by, reason, kind)
-       VALUES ($1, $2, $3, $4, $5, 'manual')`,
-      [recordingId, seq, input.jobId, actorId, input.reason],
-    );
+    await db.insert(recordingResultSelections).values({
+      recordingId,
+      seq,
+      jobId: input.jobId,
+      selectedBy: actorId,
+      reason: input.reason,
+      kind: "manual",
+    });
     return { jobId: input.jobId, selectionSeq: seq };
   });
 }

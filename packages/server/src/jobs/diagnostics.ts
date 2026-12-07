@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type { Stage } from "@stateaction/contracts";
@@ -56,11 +57,12 @@ export async function listJobDiagnostics(
   jobId: string,
 ): Promise<DiagnosticFile[]> {
   if (!UUID.test(jobId)) return [];
-  const { rows } = await pool.query<{
+  const { rows } = await executeSql<{
     id: string;
     slot: string;
     size_bytes: string;
   }>(
+    pool,
     `SELECT f.id, s.slot, f.size_bytes::text
      FROM job_output_slots s JOIN files f ON f.id = s.file_id AND f.job_id = s.job_id
      WHERE s.job_id = $2 AND ${ELIGIBLE}
@@ -108,10 +110,11 @@ export function jobDiagnosticRoutes(deps: DiagnosticReadDeps) {
       try {
         if (!UUID.test(jobId) || !UUID.test(fileId))
           throw new TransportError("not_found", "Diagnostic file not found");
-        const { rows } = await deps.pool.query<{
+        const { rows } = await executeSql<{
           object_key: string;
           size_bytes: string;
         }>(
+          deps.pool,
           `SELECT f.object_key, f.size_bytes::text
            FROM job_output_slots s JOIN files f ON f.id = s.file_id AND f.job_id = s.job_id
            WHERE f.id = $3 AND s.job_id = $2 AND ${ELIGIBLE}

@@ -1,6 +1,7 @@
 import { Pool } from "pg";
 import { HeadBucketCommand } from "@aws-sdk/client-s3";
 import { appEnv, serverConfig } from "./config.js";
+import { executeSql } from "./database.js";
 import { jobsConfigFromEnv } from "./jobs/config.js";
 import { storageClient } from "./storage.js";
 export async function platformHealth() {
@@ -14,13 +15,12 @@ export async function platformHealth() {
     });
     const client = storageClient(config);
     const results = await Promise.allSettled([
-      pool
-        .query(
-          "SELECT version FROM platform_schema_migrations WHERE version = 1",
-        )
-        .then((result) => {
-          if (result.rowCount !== 1) throw new Error("Migration missing");
-        }),
+      executeSql(
+        pool,
+        "SELECT version FROM platform_schema_migrations WHERE version = 1",
+      ).then((result) => {
+        if (result.rowCount !== 1) throw new Error("Migration missing");
+      }),
       client.send(new HeadBucketCommand({ Bucket: config.bucket }), {
         abortSignal: AbortSignal.timeout(3000),
       }),

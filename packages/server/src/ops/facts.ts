@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type pg from "pg";
 import { MAX_JOBS } from "./alerts.js";
 import { readJobFacts, type JobFacts } from "./receipt.js";
@@ -143,7 +144,8 @@ export async function loadJobFacts(
     await client.query(`SET LOCAL lock_timeout = ${Math.min(timeoutMs, 2000)}`);
     // Refuse a privileged role: this tool is for the restricted application
     // role only (no superuser, no table-level DELETE on jobs, no write-all).
-    const who = await client.query<{ privileged: boolean }>(
+    const who = await executeSql<{ privileged: boolean }>(
+      client,
       `SELECT (r.rolsuper OR r.rolbypassrls
               OR has_table_privilege(current_user, 'public.jobs', 'DELETE')
               OR pg_has_role(current_user, 'pg_write_all_data', 'member')) AS privileged
@@ -153,13 +155,14 @@ export async function loadJobFacts(
       throw new OpsInputError(
         "refusing a privileged database role; use the restricted application role",
       );
-    const clock = await client.query<{ now: Date }>(
+    const clock = await executeSql<{ now: Date }>(
+      client,
       "SELECT clock_timestamp() AS now",
     );
     const databaseNow = clock.rows[0]?.now?.getTime();
     if (databaseNow === undefined || !Number.isFinite(databaseNow))
       throw new OpsInputError("database clock unreadable");
-    const jobs = await client.query<JobRow>(JOBS_SQL, [
+    const jobs = await executeSql<JobRow>(client, JOBS_SQL, [
       options.sinceSeconds,
       limit + 1,
     ]);
@@ -169,10 +172,10 @@ export async function loadJobFacts(
       );
     const ids = jobs.rows.map((r) => r.id);
     const bytes = ids.length
-      ? await client.query<ByteRow>(BYTES_SQL, [ids])
+      ? await executeSql<ByteRow>(client, BYTES_SQL, [ids])
       : { rows: [] as ByteRow[] };
     const qc = ids.length
-      ? await client.query<QcRow>(QC_SQL, [ids])
+      ? await executeSql<QcRow>(client, QC_SQL, [ids])
       : { rows: [] as QcRow[] };
     await client.query("COMMIT");
     if (bytes.rows.length > MAX_BYTE_ROWS)

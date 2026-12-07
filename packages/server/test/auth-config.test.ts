@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { authConfig, AuthConfigError } from "../src/auth/config.js";
 import { applicationDatabaseUrl } from "../src/config.js";
-import {
-  CatalogAccessStore,
-  decideAccess,
-  type Queryable,
-} from "../src/auth/access.js";
+import { CatalogAccessStore, decideAccess } from "../src/auth/access.js";
 import { createAuth, DISABLED_AUTH_PATHS } from "../src/auth/instance.js";
 import pg from "pg";
 
@@ -183,31 +179,25 @@ test("access decision: pending, disabled, active with only enabled roles", () =>
   );
 });
 
-test("catalog adapter reads the access table by user and rejects unknown rows", async () => {
+test("catalog adapter passes the opaque ID through and rejects invalid grants", async () => {
   const calls: unknown[][] = [];
-  const db = (rows: Record<string, unknown>[]): Queryable => ({
-    async query(text: string, values: unknown[]) {
-      calls.push([text, values]);
-      return { rows } as never;
-    },
-  });
-  const grants = await new CatalogAccessStore(
-    db([{ role: "staff", enabled: true }]),
-  ).grantsFor("opaque-user-1");
+  const db = (rows: [unknown, unknown][]) =>
+    ({
+      query: async (_statement: pg.QueryConfig, values: unknown[]) => {
+        calls.push(values);
+        return { rows };
+      },
+    }) as unknown as pg.Pool;
+  const grants = await new CatalogAccessStore(db([["staff", true]])).grantsFor(
+    "opaque-user-1",
+  );
   assert.deepEqual(grants, [{ role: "staff", enabled: true }]);
-  assert.deepEqual(calls[0], [
-    "SELECT role, enabled FROM access WHERE user_id = $1",
-    ["opaque-user-1"],
-  ]);
+  assert.deepEqual(calls, [["opaque-user-1"]]);
   await assert.rejects(
-    new CatalogAccessStore(db([{ role: "admin", enabled: true }])).grantsFor(
-      "u",
-    ),
+    new CatalogAccessStore(db([["admin", true]])).grantsFor("u"),
   );
   await assert.rejects(
-    new CatalogAccessStore(db([{ role: "staff", enabled: "t" }])).grantsFor(
-      "u",
-    ),
+    new CatalogAccessStore(db([["staff", "t"]])).grantsFor("u"),
   );
 });
 

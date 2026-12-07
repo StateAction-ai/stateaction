@@ -7,6 +7,7 @@ import {
 } from "@stateaction/contracts";
 import type { Queryable } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
+import { executeSql } from "../database.js";
 
 /**
  * SA-71 downstream seam: the jobs.task-input.v2 document for one admitted
@@ -21,7 +22,7 @@ export async function processRecordingTaskInputV2(
   q: Queryable,
   jobId: string,
 ): Promise<TaskInputV2> {
-  const { rows } = await q.query<{
+  const { rows } = await executeSql<{
     id: string;
     recording_id: string;
     source_manifest_sha256: string;
@@ -29,6 +30,7 @@ export async function processRecordingTaskInputV2(
     rgb_profile: string;
     simulation: SimulationProvenance | null;
   }>(
+    q,
     `SELECT j.id, j.recording_id, j.source_manifest_sha256, j.profile_revision,
             a.rgb_profile, a.simulation
      FROM jobs j JOIN recording_admissions a

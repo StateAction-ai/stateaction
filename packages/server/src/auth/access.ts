@@ -1,4 +1,8 @@
 import { readFile } from "node:fs/promises";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import type pg from "pg";
+import { accessGrants } from "../catalog/schema.js";
 
 export const ROLES = ["collector", "staff", "customer"] as const;
 export type Role = (typeof ROLES)[number];
@@ -36,25 +40,23 @@ function isRole(value: unknown): value is Role {
   );
 }
 
-export type Queryable = {
-  query<R extends Record<string, unknown>>(
-    text: string,
-    values: unknown[],
-  ): Promise<{ rows: R[] }>;
-};
-
 /**
  * Reads the SA-13 catalog `access(user_id, role, enabled, ...)` table. The
  * table and its migration are owned by the catalog; this adapter only reads
  * it. Unknown role values fail closed instead of being ignored.
  */
 export class CatalogAccessStore implements AccessStore {
-  constructor(private readonly db: Queryable) {}
+  private readonly db;
+
+  constructor(pool: pg.Pool) {
+    this.db = drizzle(pool);
+  }
+
   async grantsFor(userId: string): Promise<AccessGrant[]> {
-    const { rows } = await this.db.query<{ role: unknown; enabled: unknown }>(
-      "SELECT role, enabled FROM access WHERE user_id = $1",
-      [userId],
-    );
+    const rows = await this.db
+      .select({ role: accessGrants.role, enabled: accessGrants.enabled })
+      .from(accessGrants)
+      .where(eq(accessGrants.userId, userId));
     return rows.map((row) => {
       if (!isRole(row.role) || typeof row.enabled !== "boolean")
         throw new Error("Unexpected access row");

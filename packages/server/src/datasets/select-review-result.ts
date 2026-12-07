@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { inTransaction, type Queryable } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
 import { lockStaffReview } from "./review-result.js";
@@ -20,7 +21,8 @@ export async function selectReviewClipResult(
     await lockStaffReview(tx, input.viewerUserId, input.clipId);
     const {
       rows: [current],
-    } = await tx.query<{ job_id: string; seq: number }>(
+    } = await executeSql<{ job_id: string; seq: number }>(
+      tx,
       "SELECT job_id, seq FROM clip_result_selections WHERE clip_id = $1 ORDER BY seq DESC LIMIT 1",
       [input.clipId],
     );
@@ -31,7 +33,8 @@ export async function selectReviewClipResult(
       return { jobId: input.jobId, selectionRevision: currentSeq };
     const {
       rows: [target],
-    } = await tx.query<{ recording_id: string; legacy: boolean }>(
+    } = await executeSql<{ recording_id: string; legacy: boolean }>(
+      tx,
       `SELECT j.recording_id, p.plan_job_id IS NULL AND j.kind IN ('process_recording', 'cached_import') AS legacy
        FROM jobs j JOIN review_clips c ON c.id = j.clip_id
        JOIN clip_plans p ON p.recording_id = c.recording_id AND p.version = c.plan_version
@@ -46,14 +49,16 @@ export async function selectReviewClipResult(
         "An accepted result was not found for this clip",
       );
     if (target.legacy) {
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO recording_result_selections (recording_id, seq, job_id, selected_by, reason, kind)
          SELECT $1, coalesce(max(seq), 0) + 1, $2, $3, $4, 'manual'
          FROM recording_result_selections WHERE recording_id = $1`,
         [target.recording_id, input.jobId, input.viewerUserId, reason],
       );
     } else {
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO clip_result_selections (clip_id, seq, job_id, selected_by, reason, kind)
          VALUES ($1, $2, $3, $4, $5, 'manual')`,
         [input.clipId, currentSeq + 1, input.jobId, input.viewerUserId, reason],

@@ -231,11 +231,17 @@ export function googleOauthEnv(file) {
   return { GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_SECRET: secret };
 }
 
-export const STAFF_GRANT_SQL = {
-  find: `SELECT id FROM "user" WHERE lower(email) = lower($1)`,
-  grant: `INSERT INTO access (user_id, role, enabled, granted_by) VALUES ($1, 'staff', true, 'deploy-grant-staff')
-          ON CONFLICT (user_id, role) DO UPDATE SET enabled = true, updated_at = now()`,
-};
+export function staffGrantQueries(sql) {
+  return {
+    find: (email) =>
+      sql`SELECT id FROM "user" WHERE lower(email) = lower(${email})`,
+    grant: (id) => sql`
+      INSERT INTO access (user_id, role, enabled, granted_by)
+      VALUES (${id}, 'staff', true, 'deploy-grant-staff')
+      ON CONFLICT (user_id, role) DO UPDATE SET enabled = true, updated_at = now()
+    `,
+  };
+}
 
 export const validEmail = (e) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 254;
@@ -1082,7 +1088,13 @@ async function main() {
     if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip))
       throw new Error("could not determine the egress IP");
     const { createRequire } = await import("node:module");
-    const pg = createRequire(join(root, "packages/server/package.json"))("pg");
+    const requireServerDependency = createRequire(
+      join(root, "packages/server/package.json"),
+    );
+    const pg = requireServerDependency("pg");
+    const { drizzle } = requireServerDependency("drizzle-orm/node-postgres");
+    const { sql } = requireServerDependency("drizzle-orm");
+    const { DrizzleQueryError } = requireServerDependency("drizzle-orm/errors");
     let failure;
     try {
       await api("PATCH", `/postgres/${dbRec.id}`, {
@@ -1096,18 +1108,20 @@ async function main() {
         : `${conn.externalConnectionString}${conn.externalConnectionString.includes("?") ? "&" : "?"}sslmode=require`;
       const pool = new pg.Pool({ connectionString: url, max: 1 });
       try {
-        const found = await pool.query(STAFF_GRANT_SQL.find, [email]);
+        const db = drizzle(pool);
+        const queries = staffGrantQueries(sql);
+        const found = await db.execute(queries.find(email));
         if (found.rowCount !== 1)
           throw new Error(
             "no such user yet: sign in with Google once (it shows Access pending), then rerun",
           );
-        await pool.query(STAFF_GRANT_SQL.grant, [found.rows[0].id]);
+        await db.execute(queries.grant(found.rows[0].id));
         log("staff role granted (enabled)");
       } finally {
         await pool.end();
       }
     } catch (e) {
-      failure = e;
+      failure = e instanceof DrizzleQueryError ? (e.cause ?? e) : e;
     }
     await api("PATCH", `/postgres/${dbRec.id}`, { ipAllowList: [] });
     const now = await api("GET", `/postgres/${dbRec.id}`);

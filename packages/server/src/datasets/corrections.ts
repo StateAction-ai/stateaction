@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import {
   inTransaction,
   requireRole,
@@ -61,10 +62,11 @@ export function storedCaptionSegments(
 ): CaptionSegmentSource {
   return async (input) => {
     const indexed = (
-      await deps.pool.query<{
+      await executeSql<{
         segment_id: string | null;
         original_text: string | null;
       }>(
+        deps.pool,
         "SELECT c.segment_id, c.original_text FROM review_result_search r " +
           "LEFT JOIN review_caption_search c ON c.job_id = r.job_id AND c.segment_id = $4 " +
           "WHERE r.job_id = $1 AND r.result_manifest_sha256 = $2 AND r.segments_sha256 = $3",
@@ -160,7 +162,8 @@ async function acceptedSegments(
   result: CaptionCorrectionCommandV2,
 ) {
   const match = (
-    await db.query<{ recording_id: string; file_id: string }>(
+    await executeSql<{ recording_id: string; file_id: string }>(
+      db,
       "SELECT j.recording_id, f.id AS file_id FROM jobs j " +
         "JOIN job_output_slots s ON s.job_id = j.id AND s.slot = 'segments.json' " +
         "JOIN files f ON f.id = s.file_id AND f.job_id = j.id AND f.role = 'segments_json' " +
@@ -214,7 +217,8 @@ export async function commitCaptionCorrection(
 
   const priorById = async (db: Queryable | Tx) =>
     (
-      await db.query<CorrectionRow>(
+      await executeSql<CorrectionRow>(
+        db,
         "SELECT " + COLUMNS + FROM + " WHERE c.id = $1",
         [c.correctionId],
       )
@@ -269,19 +273,19 @@ export async function commitCaptionCorrection(
       const { file_id } = await acceptedSegments(tx, clipId, c);
       const pin = [...resultParams(clipId, c), segmentId];
       const byRevision = (r: number) =>
-        tx
-          .query<CorrectionRow>(
-            "SELECT " +
-              COLUMNS +
-              FROM +
-              " WHERE " +
-              PIN +
-              " AND c.segment_id = $5 AND c.revision = $6",
-            [...pin, r],
-          )
-          .then(({ rows }) => rows[0]);
+        executeSql<CorrectionRow>(
+          tx,
+          "SELECT " +
+            COLUMNS +
+            FROM +
+            " WHERE " +
+            PIN +
+            " AND c.segment_id = $5 AND c.revision = $6",
+          [...pin, r],
+        ).then(({ rows }) => rows[0]);
       const latest = (
-        await tx.query<CorrectionRow>(
+        await executeSql<CorrectionRow>(
+          tx,
           "SELECT " +
             COLUMNS +
             FROM +
@@ -294,7 +298,8 @@ export async function commitCaptionCorrection(
       if ((latest?.revision ?? 0) !== c.expectedRevision)
         throw conflict("Stale caption correction revision");
       const mark = (
-        await tx.query<MarkRow>(
+        await executeSql<MarkRow>(
+          tx,
           "SELECT revision, verdict, issue_type, note FROM segment_marks WHERE job_id = $1 AND segment_id = $2 ORDER BY revision DESC LIMIT 1",
           [c.jobId, segmentId],
         )
@@ -327,7 +332,8 @@ export async function commitCaptionCorrection(
         text = prev?.text ?? null;
         notNeeded = prev?.not_needed ?? false;
         newMark = (
-          await tx.query<MarkRow>(
+          await executeSql<MarkRow>(
+            tx,
             "SELECT verdict, issue_type, note, revision FROM segment_marks WHERE job_id = $1 AND segment_id = $2 AND revision = $3",
             [c.jobId, segmentId, active.mark_revision - 1],
           )
@@ -341,7 +347,8 @@ export async function commitCaptionCorrection(
         throw new CatalogError("invalid_request", "Caption is unchanged");
       }
 
-      await tx.query(
+      await executeSql(
+        tx,
         "INSERT INTO segment_marks (id, job_id, segments_sha256, segments_file_id, segment_id, revision, reviewer_user_id, verdict, issue_type, note) " +
           "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         [
@@ -357,7 +364,8 @@ export async function commitCaptionCorrection(
           newMark.note,
         ],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         "INSERT INTO caption_corrections (clip_id, job_id, result_manifest_sha256, selection_revision, segment_id, id, segments_sha256, revision, text, not_needed, undo_revision, reviewer_user_id, mark_id) " +
           "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$6)",
         [
@@ -396,7 +404,8 @@ export async function getCaptionCorrectionHistory(
   uuid(input.segmentId, "segmentId");
   validateReviewResult(input);
   return (
-    await pool.query<CorrectionRow>(
+    await executeSql<CorrectionRow>(
+      pool,
       "SELECT " +
         COLUMNS +
         FROM +
@@ -420,7 +429,8 @@ export async function listEffectiveCaptionOverrides(
   input: ReviewResult & { clipId: string },
 ): Promise<{ segmentId: string; text: string | null }[]> {
   return (
-    await pool.query<{ segment_id: string; text: string | null }>(
+    await executeSql<{ segment_id: string; text: string | null }>(
+      pool,
       "SELECT segment_id, text FROM (" +
         "SELECT DISTINCT ON (c.segment_id) c.segment_id, c.text, c.not_needed " +
         "FROM caption_corrections c WHERE " +

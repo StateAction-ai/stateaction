@@ -33,7 +33,7 @@ make smoke
 
 The smoke test checks the web API, PostgreSQL migrations, S3-compatible storage and registration of the processing task in the local Render runner. It uses local services and requires neither a cloud account nor a GPU. The [platform guide](scripts/platform/README.md#real-local-runtime) covers running the stack interactively. See [mobile setup](scripts/mobile/README.md) to build the Android collector.
 
-The project is under active development. See the [delivery scope](docs/delivery-scope.md) for supported workflows and validation limits. Hand pose is an estimate, and the smoke test does not qualify physical sensors or long recordings.
+The project is under active development. See the [delivery scope](docs/delivery-scope.md) for supported workflows and validation limits. Hand pose is an estimate, and the smoke test does not qualify physical sensors or long recordings. The [database guide](packages/server/database.md) walks through a first server query change.
 
 ## Repository map
 

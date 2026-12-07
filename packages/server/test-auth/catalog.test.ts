@@ -7,6 +7,7 @@
 // fixture store and no DDL or grants as the app role. Not Google, native app,
 // Tailscale or hosted Render qualification.
 import assert from "node:assert/strict";
+import { getMigrations } from "better-auth/db/migration";
 import { after, before, describe, test } from "node:test";
 import pg from "pg";
 import { validateValue } from "@stateaction/contracts";
@@ -143,10 +144,16 @@ describe("Better Auth on the real SA-13 catalog as stateaction_app", () => {
     });
   });
 
-  test("Better Auth's own schema check accepts the SA-13 migrated auth tables", async () => {
+  test("Better Auth accepts the Drizzle declarations and the migrated PostgreSQL tables", async () => {
     const ctx = await runtime.auth.$context;
     assert.equal(typeof ctx.explicitSchemaCheck, "function");
     await ctx.explicitSchemaCheck!();
+    const { toBeCreated, toBeAdded } = await getMigrations({
+      ...runtime.auth.options,
+      database: runtime.pool,
+    });
+    assert.deepEqual(toBeCreated, []);
+    assert.deepEqual(toBeAdded, []);
   });
 
   test("seeded collector, staff and customers sign in with roles from catalog rows", async () => {

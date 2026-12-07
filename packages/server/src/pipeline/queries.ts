@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type { CachedImport } from "../cached-import.js";
 import { CAPTURE_SOURCES } from "../admission/capture-profiles.js";
 import { recordingDurationSql, recordingNameSql } from "./recording-display.js";
@@ -44,12 +45,6 @@ import {
  * keys, hashes or raw storage paths.
  */
 
-// The one place a recording is classified (list filter and detail share it).
-/** The digest of the job's newest completed segments.json (the one marks are pinned to). */
-const LATEST_SEGMENTS_SHA = `(SELECT x.sha256 FROM files x
-  WHERE x.job_id = j.id AND x.role = 'segments_json' AND x.purpose = 'output'
-    AND x.state IN ('completed', 'verified')
-  ORDER BY x.created_at DESC, x.id DESC LIMIT 1)`;
 const STATUS_SQL = `CASE
   WHEN b.rec_status = 'cancelled' OR b.job_state = 'cancelled' THEN 'cancelled'
   WHEN b.job_state IN ('submit_unknown', 'needs_attention') THEN 'needs_attention'
@@ -67,7 +62,7 @@ const baseSql = (jobIdSql = "r.current_job_id") => `WITH staff AS (
   SELECT EXISTS (
     SELECT 1 FROM access WHERE user_id = $1 AND role = 'staff' AND enabled
   ) AS ok
-), base AS (
+), recording_facts AS (
   SELECT r.id, r.status AS rec_status, r.started_at, r.updated_at,
     r.source_manifest_file_id IS NOT NULL AS sealed,
     u.name AS collector_name,
@@ -94,14 +89,7 @@ const baseSql = (jobIdSql = "r.current_job_id") => `WITH staff AS (
         AND f.purpose = 'output' AND f.state IN ('completed', 'verified')
       WHERE o.job_id = j.id
         AND o.slot IN ('segments.json', 'captions.json', 'hand-presence.json')
-    ) AS has_review_output,
-    (SELECT count(DISTINCT m.segment_id)::int FROM segment_marks m
-      WHERE m.job_id = j.id AND m.segments_sha256 = ${LATEST_SEGMENTS_SHA}) AS checked_count,
-    (SELECT count(*)::int FROM (
-       SELECT DISTINCT ON (m.segment_id) m.verdict FROM segment_marks m
-       WHERE m.job_id = j.id AND m.segments_sha256 = ${LATEST_SEGMENTS_SHA}
-       ORDER BY m.segment_id, m.revision DESC) latest
-      WHERE latest.verdict = 'issue') AS issue_count
+    ) AS has_review_output
   FROM recordings r
   JOIN "user" u ON u.id = r.owner_user_id
   LEFT JOIN jobs j ON j.id = ${jobIdSql} AND j.recording_id = r.id
@@ -109,10 +97,10 @@ const baseSql = (jobIdSql = "r.current_job_id") => `WITH staff AS (
   LEFT JOIN cached_processing_imports i ON i.job_id = j.id
   WHERE r.deleted_at IS NULL AND (SELECT ok FROM staff)
 ), classified AS (
-  SELECT b.*, ${STATUS_SQL} AS status FROM base b
+  SELECT b.*, ${STATUS_SQL} AS status FROM recording_facts b
 )`;
 
-const SOURCE_LATERAL = `LEFT JOIN LATERAL (
+const PIPELINE_ROW_TOTALS = `LEFT JOIN LATERAL (
   SELECT count(*)::int AS file_count,
     sum(f.size_bytes)::text AS total_bytes,
     (sum(f.size_bytes) FILTER (WHERE f.state IN ('completed', 'verified')))::text AS confirmed_bytes,
@@ -120,10 +108,27 @@ const SOURCE_LATERAL = `LEFT JOIN LATERAL (
   FROM files f
   WHERE f.recording_id = c.id AND f.purpose = 'source'
     AND f.state NOT IN ('cancelled', 'failed', 'expired')
-) s ON true
+) source_totals ON true
 LEFT JOIN LATERAL (
   SELECT count(*)::int AS clip_count FROM clips k WHERE k.job_id = c.job_id
-) k ON c.job_state = 'succeeded'`;
+) clip_totals ON c.job_state = 'succeeded'
+LEFT JOIN LATERAL (
+  SELECT f.sha256
+  FROM files f
+  WHERE f.job_id = c.job_id AND f.role = 'segments_json' AND f.purpose = 'output'
+    AND f.state IN ('completed', 'verified')
+  ORDER BY f.created_at DESC, f.id DESC LIMIT 1
+) current_segments ON true
+LEFT JOIN LATERAL (
+  SELECT count(*)::int AS checked_count,
+    count(*) FILTER (WHERE latest.verdict = 'issue')::int AS issue_count
+  FROM (
+    SELECT DISTINCT ON (m.segment_id) m.verdict
+    FROM segment_marks m
+    WHERE m.job_id = c.job_id AND m.segments_sha256 = current_segments.sha256
+    ORDER BY m.segment_id, m.revision DESC
+  ) latest
+) marks ON true`;
 
 const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
 const num = (value: string | null | undefined) =>
@@ -371,22 +376,26 @@ export async function listPipelineRecordings(
   ];
   const staffSql = staffRecordingsSql(readOnly);
   const [page, counts] = await Promise.all([
-    pool.query<
+    executeSql<
       StaffListRow & {
         active_recipe_id: string | null;
         active_recipe_job_id: string | null;
       }
     >(
+      pool,
       `${staffSql}, page AS (
          SELECT * FROM operations ${filter}
          ORDER BY ${orderBy} LIMIT $4 OFFSET $5
        )
-       SELECT c.*, s.file_count, s.total_bytes, s.confirmed_bytes, s.mcap_bytes, k.clip_count
-       FROM page c ${SOURCE_LATERAL}
+       SELECT c.*, source_totals.file_count, source_totals.total_bytes,
+         source_totals.confirmed_bytes, source_totals.mcap_bytes, clip_totals.clip_count,
+         marks.checked_count, marks.issue_count
+       FROM page c ${PIPELINE_ROW_TOTALS}
        ORDER BY ${orderBy}`,
       [...params, PIPELINE_PAGE_SIZE + 1, offset, JSON.stringify(sourceLabels)],
     ),
-    pool.query<{ status: PipelineStatus; n: number }>(
+    executeSql<{ status: PipelineStatus; n: number }>(
+      pool,
       `${staffSql}
        SELECT operations_status AS status, count(*)::int AS n FROM operations GROUP BY operations_status`,
       [staffUserId],
@@ -465,10 +474,13 @@ export async function getPipelineDetail(
   recordingId: string,
   jobId?: string,
 ): Promise<PipelineDetail | null> {
-  const result = await pool.query<Row>(
+  const result = await executeSql<Row>(
+    pool,
     `${baseSql("coalesce($3::uuid, r.current_job_id)")}
-     SELECT c.*, s.file_count, s.total_bytes, s.confirmed_bytes, s.mcap_bytes, k.clip_count
-     FROM classified c ${SOURCE_LATERAL} WHERE c.id = $2 AND ($3::uuid IS NULL OR c.job_id = $3)`,
+     SELECT c.*, source_totals.file_count, source_totals.total_bytes,
+       source_totals.confirmed_bytes, source_totals.mcap_bytes, clip_totals.clip_count,
+       marks.checked_count, marks.issue_count
+     FROM classified c ${PIPELINE_ROW_TOTALS} WHERE c.id = $2 AND ($3::uuid IS NULL OR c.job_id = $3)`,
     [staffUserId, recordingId, jobId ?? null],
   );
   const row = result.rows[0];
@@ -557,7 +569,8 @@ export async function listReviewQueueFilters(
 ) {
   const limit = 200;
   const [recordings, collectors] = await Promise.all([
-    pool.query<{ id: string; started_at: Date; import_title: string | null }>(
+    executeSql<{ id: string; started_at: Date; import_title: string | null }>(
+      pool,
       `SELECT r.id, r.started_at, ci.evidence #>> '{attribution,title}' AS import_title
        FROM recordings r
        LEFT JOIN cached_processing_imports ci
@@ -577,7 +590,8 @@ export async function listReviewQueueFilters(
         limit + 1,
       ],
     ),
-    pool.query<{ id: string; name: string }>(
+    executeSql<{ id: string; name: string }>(
+      pool,
       `SELECT u.id, u.name FROM "user" u
        WHERE catalog_has_role($1, 'staff')
          AND EXISTS (

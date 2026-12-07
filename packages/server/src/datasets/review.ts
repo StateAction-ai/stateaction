@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import {
   appendReview,
   MAX_BATCH,
@@ -154,13 +155,14 @@ async function readClipReviewState(
     await tx.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await requireRole(tx, input.viewerUserId, "staff");
     const clip = (
-      await tx.query<{
+      await executeSql<{
         recording_id: string;
         job_id: string;
         sha: string;
         current: boolean;
         checks: unknown;
       }>(
+        tx,
         persisted
           ? `SELECT c.recording_id, j.id AS job_id, j.result_manifest_sha256 AS sha,
                     true AS current, jc.verified_checks AS checks
@@ -199,14 +201,15 @@ async function readClipReviewState(
       : [];
     const latestRevision = persisted
       ? ((
-          await tx.query<{ revision: number | null }>(
+          await executeSql<{ revision: number | null }>(
+            tx,
             "SELECT max(revision) AS revision FROM review_clip_decisions WHERE clip_id = $1",
             [clipId],
           )
         ).rows[0]?.revision ?? 0)
       : null;
     const history = (
-      await tx.query<{
+      await executeSql<{
         revision: number;
         decision: ReviewDecisionV2;
         reviewer_name: string;
@@ -214,6 +217,7 @@ async function readClipReviewState(
         notes: string | null;
         at: string;
       }>(
+        tx,
         `SELECT revision, decision, task_label, notes, ${ts("created_at")} AS at
           , (SELECT name FROM "user" WHERE id = review.reviewer_user_id) AS reviewer_name
          FROM ${decisions} review WHERE clip_id = $1 ${sameResult} ORDER BY revision DESC LIMIT $2`,
@@ -221,12 +225,13 @@ async function readClipReviewState(
       )
     ).rows;
     const memberships = (
-      await tx.query<{
+      await executeSql<{
         id: string;
         name: string;
         revision: number;
         at: string;
       }>(
+        tx,
         `SELECT d.id, d.name, d.revision, ${ts("dc.added_at")} AS at
          FROM ${members} dc JOIN datasets d ON d.id = dc.dataset_id
          WHERE dc.clip_id = $1 ${sameResult} ORDER BY d.id LIMIT $2`,
@@ -234,13 +239,14 @@ async function readClipReviewState(
       )
     ).rows;
     const datasets = (
-      await tx.query<{
+      await executeSql<{
         id: string;
         name: string;
         revision: number;
         member: boolean;
         shared: boolean;
       }>(
+        tx,
         `SELECT d.id, d.name, d.revision,
                 EXISTS (SELECT 1 FROM ${members} dc
                         WHERE dc.dataset_id = d.id AND dc.clip_id = $1 ${sameResult}) AS member,

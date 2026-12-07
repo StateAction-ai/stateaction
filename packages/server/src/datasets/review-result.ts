@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { requireRole, uuid, type Tx } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
 
@@ -38,7 +39,7 @@ export function resultParams(clipId: string, result: ReviewResult) {
 export async function lockStaffReview(tx: Tx, actor: string, clipId: string) {
   await tx.query("SET LOCAL lock_timeout = '5s'");
   await requireRole(tx, actor, "staff");
-  await tx.query("SELECT lock_review_clip($1)", [clipId]);
+  await executeSql(tx, "SELECT lock_review_clip($1)", [clipId]);
 }
 
 export async function requireSelectedResult(
@@ -46,7 +47,7 @@ export async function requireSelectedResult(
   clipId: string,
   result: ReviewResult,
 ) {
-  await tx.query("SELECT require_review_clip_result($1, $2, $3, $4)", [
+  await executeSql(tx, "SELECT require_review_clip_result($1, $2, $3, $4)", [
     ...resultParams(clipId, result),
   ]);
 }

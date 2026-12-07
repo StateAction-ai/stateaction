@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -48,7 +49,8 @@ export async function materializeReviewClipVideo(
     throw new Error("Use an absolute path to the locked processing Python");
   const {
     rows: [legacy],
-  } = await deps.pool.query<{ sha256: string }>(
+  } = await executeSql<{ sha256: string }>(
+    deps.pool,
     `SELECT f.sha256 FROM jobs vj
      JOIN recordings r ON r.id = vj.recording_id AND r.deleted_at IS NULL
      JOIN review_clips vc ON vc.id = vj.clip_id
@@ -64,7 +66,8 @@ export async function materializeReviewClipVideo(
 
   const {
     rows: [source],
-  } = await deps.pool.query<AcceptedSource>(
+  } = await executeSql<AcceptedSource>(
+    deps.pool,
     `SELECT c.id AS clip_id, j.result_manifest_sha256 AS manifest_sha256,
        p.manifest_sha256 AS plan_sha256, f.object_key AS source_key,
        f.sha256 AS source_sha256, f.size_bytes::text AS source_size, i.task_input
@@ -97,7 +100,8 @@ export async function materializeReviewClipVideo(
 
   const {
     rows: [existing],
-  } = await deps.pool.query<{ sha256: string }>(
+  } = await executeSql<{ sha256: string }>(
+    deps.pool,
     `SELECT b.sha256
      FROM review_clip_video_backfills b WHERE b.job_id = $1
      UNION ALL
@@ -178,7 +182,8 @@ export async function materializeReviewClipVideo(
     if (stored.sha256 !== sha256)
       throw new Error("Stored clip video failed digest verification");
 
-    const { rowCount } = await deps.pool.query(
+    const { rowCount } = await executeSql(
+      deps.pool,
       `INSERT INTO review_clip_video_backfills
          (job_id, clip_id, result_manifest_sha256, clip_plan_sha256, source_sha256, sha256, size_bytes)
        VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -196,7 +201,8 @@ export async function materializeReviewClipVideo(
     if (!rowCount) {
       const {
         rows: [published],
-      } = await deps.pool.query<{ sha256: string }>(
+      } = await executeSql<{ sha256: string }>(
+        deps.pool,
         "SELECT sha256 FROM review_clip_video_backfills WHERE job_id = $1",
         [jobId],
       );

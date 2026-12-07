@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { randomUUID } from "node:crypto";
 import { SIMULATION_RGB_PROFILE } from "@stateaction/contracts";
 import type pg from "pg";
@@ -118,7 +119,7 @@ export async function recoverySnapshot(
 ): Promise<RecoverySnapshot> {
   if (!UUID.test(jobId))
     throw new TransportError("invalid_request", "jobId must be a UUID");
-  const { rows } = await db.query<SnapshotRow>(SNAPSHOT_SQL, [jobId]);
+  const { rows } = await executeSql<SnapshotRow>(db, SNAPSHOT_SQL, [jobId]);
   const r = rows[0];
   if (!r) throw new TransportError("not_found", "Job not found");
   return {
@@ -223,13 +224,14 @@ export function operatorGuidance(s: RecoverySnapshot): RecoveryGuidance {
 // ------------------------------------------------------- cancel finalization
 
 async function lockJob(tx: pg.PoolClient, jobId: string) {
-  const rec = await tx.query<{ recording_id: string }>(
+  const rec = await executeSql<{ recording_id: string }>(
+    tx,
     "SELECT recording_id FROM jobs WHERE id = $1",
     [jobId],
   );
   if (!rec.rows[0]) return null;
   // Lock order: recording, then job.
-  await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
+  await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
     rec.rows[0].recording_id,
   ]);
   return rec.rows[0].recording_id;
@@ -246,7 +248,8 @@ export async function finalizeCancellations(
   deps: Pick<JobsDeps, "pool">,
   input: { recordedBy: string; limit: number; jobId?: string },
 ): Promise<string[]> {
-  const { rows } = await deps.pool.query<{ id: string }>(
+  const { rows } = await executeSql<{ id: string }>(
+    deps.pool,
     `SELECT id FROM jobs WHERE state = 'cancel_requested' AND ($2::uuid IS NULL OR id = $2::uuid)
      ORDER BY updated_at, id LIMIT $1`,
     [input.limit, input.jobId ?? null],
@@ -255,7 +258,7 @@ export async function finalizeCancellations(
   for (const { id } of rows) {
     const finished = await boundedRun(deps.pool, async (tx) => {
       if (!(await lockJob(tx, id))) return false;
-      const job = await tx.query<{
+      const job = await executeSql<{
         state: string;
         recipe_parallel: boolean;
         never: boolean;
@@ -263,6 +266,7 @@ export async function finalizeCancellations(
         evidence: boolean;
         unfinished_stage: boolean;
       }>(
+        tx,
         `SELECT j.state, j.recipe_parallel,
            (j.submission_intent_at IS NULL AND j.execution_call_id IS NULL AND j.invocation_nonce IS NULL) AS never,
            EXISTS (SELECT 1 FROM dispatch_admission a WHERE a.slot = 1 AND a.job_id = j.id) AS holds,
@@ -289,7 +293,8 @@ export async function finalizeCancellations(
       if (!proven) {
         // Unproven (possibly running): stays cancel_requested and holds capacity.
         if (!j.never || !j.holds) return false;
-        await tx.query(
+        await executeSql(
+          tx,
           `INSERT INTO job_execution_evidence (job_id, kind, execution_ref, detail, recorded_by)
            VALUES ($1, 'pre_submission_rejected', NULL, $2, $3)`,
           [
@@ -299,7 +304,8 @@ export async function finalizeCancellations(
           ],
         );
       }
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE jobs SET state = 'cancelled', finished_at = now()
          WHERE id = $1 AND state = 'cancel_requested'`,
         [id],
@@ -327,7 +333,8 @@ export async function failUndispatched(
   input: { recordedBy: string; limit: number; jobId?: string },
 ): Promise<string[]> {
   const lim = repairLimits(deps.config);
-  const { rows } = await deps.pool.query<{ id: string }>(
+  const { rows } = await executeSql<{ id: string }>(
+    deps.pool,
     `SELECT id FROM jobs
      WHERE ($4::uuid IS NULL OR id = $4::uuid)
        AND state = 'submitting' AND submission_intent_at IS NULL
@@ -347,7 +354,8 @@ export async function failUndispatched(
     const ok = await boundedRun(deps.pool, async (tx) => {
       if (!(await lockJob(tx, id))) return false;
       const j = (
-        await tx.query<{ ok: boolean; run: string | null }>(
+        await executeSql<{ ok: boolean; run: string | null }>(
+          tx,
           `SELECT (j.state = 'submitting' AND j.submission_intent_at IS NULL AND j.execution_call_id IS NULL
                    AND j.invocation_nonce IS NULL
                    AND j.admitted_at <= now() - make_interval(secs => $2)
@@ -361,12 +369,14 @@ export async function failUndispatched(
       ).rows[0];
       if (!j?.ok) return false;
       const code = j.run ? "controller_exhausted" : "dispatch_lost";
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO job_execution_evidence (job_id, kind, execution_ref, detail, recorded_by)
          VALUES ($1, 'pre_submission_rejected', NULL, $2, $3)`,
         [id, JSON.stringify({ reason: code }), input.recordedBy],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE jobs SET state = 'failed', error_code = $2, error_message = $3, finished_at = now()
          WHERE id = $1`,
         [
@@ -417,14 +427,16 @@ export async function flagUncertain(
     },
   ];
   for (const move of moves) {
-    const { rows } = await deps.pool.query<{ id: string }>(
+    const { rows } = await executeSql<{ id: string }>(
+      deps.pool,
       `SELECT j.id FROM jobs j WHERE ($3::uuid IS NULL OR j.id = $3::uuid) AND ${move.where} ORDER BY j.updated_at, j.id LIMIT $1`,
       [input.limit, lim.leaseGraceSeconds, input.jobId ?? null],
     );
     for (const { id } of rows) {
       const hit = await boundedRun(deps.pool, async (tx) => {
         if (!(await lockJob(tx, id))) return false;
-        const res = await tx.query(
+        const res = await executeSql(
+          tx,
           move.to === "submit_unknown"
             ? `UPDATE jobs j SET state = 'submit_unknown', unknown_at = COALESCE(unknown_at, now())
                WHERE j.id = $1 AND ${move.where}`
@@ -466,18 +478,19 @@ export async function retryJob(
     const recordingId = await lockJob(tx, input.jobId);
     if (!recordingId) throw new TransportError("not_found", "Job not found");
     const rec = (
-      await tx.query<{
+      await executeSql<{
         deleted_at: Date | null;
         rgb_profile: string;
         status: string;
       }>(
+        tx,
         "SELECT deleted_at, rgb_profile, status FROM recordings WHERE id = $1",
         [recordingId],
       )
     ).rows[0]!;
     // Prior canary jobs keep the same identity after their approved budgets change.
     const job = (
-      await tx.query<{
+      await executeSql<{
         kind: string;
         clip_id: string | null;
         is_current: boolean;
@@ -488,6 +501,7 @@ export async function retryJob(
         source_manifest_sha256: string;
         public_video_canary: boolean;
       }>(
+        tx,
         `SELECT kind, clip_id, job_is_current(id) AS is_current,
                 state, error_code, admitted_at, profile_revision, source_manifest_sha256,
                 EXISTS (
@@ -513,7 +527,8 @@ export async function retryJob(
         `job is ${job.state}, not ${input.expectedState}`,
       );
     const successor = (
-      await tx.query<{ id: string; is_current: boolean }>(
+      await executeSql<{ id: string; is_current: boolean }>(
+        tx,
         "SELECT id, job_is_current(id) AS is_current FROM jobs WHERE previous_job_id = $1",
         [input.jobId],
       )
@@ -523,7 +538,8 @@ export async function retryJob(
       // for the same prior job replays; any other ID is refused, never a
       // second retry and never someone else's job.
       const taken = (
-        await tx.query<{ previous_job_id: string | null }>(
+        await executeSql<{ previous_job_id: string | null }>(
+          tx,
           "SELECT previous_job_id FROM jobs WHERE id = $1",
           [newId],
         )
@@ -554,7 +570,8 @@ export async function retryJob(
         "this attempt was already retried and superseded",
       );
     }
-    const derived = await tx.query(
+    const derived = await executeSql(
+      tx,
       "SELECT 1 FROM jobs WHERE id = $1 AND derived_from_job_id IS NOT NULL",
       [input.jobId],
     );
@@ -591,7 +608,8 @@ export async function retryJob(
         "the source bytes failed verification; request corrected source instead of retrying the same bytes",
       );
     if (job.admitted_at !== null) {
-      const proof = await tx.query<{ evidence: boolean; holds: boolean }>(
+      const proof = await executeSql<{ evidence: boolean; holds: boolean }>(
+        tx,
         `SELECT EXISTS (SELECT 1 FROM job_execution_evidence e WHERE e.job_id = $1) AS evidence,
                 EXISTS (SELECT 1 FROM dispatch_admission a WHERE a.slot = 1 AND a.job_id = $1) AS holds`,
         [input.jobId],
@@ -610,7 +628,8 @@ export async function retryJob(
         "recording_not_processable",
         "the recording cannot be processed",
       );
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO jobs (id, kind, recording_id, previous_job_id, source_manifest_sha256, profile_revision, clip_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [
@@ -624,12 +643,14 @@ export async function retryJob(
       ],
     );
     if (job.kind === "clip_pipeline")
-      await tx.query("UPDATE review_clips SET live_job_id = $2 WHERE id = $1", [
-        job.clip_id,
-        newId,
-      ]);
+      await executeSql(
+        tx,
+        "UPDATE review_clips SET live_job_id = $2 WHERE id = $1",
+        [job.clip_id, newId],
+      );
     else
-      await tx.query(
+      await executeSql(
+        tx,
         "UPDATE recordings SET current_job_id = $2, status = 'processing' WHERE id = $1",
         [recordingId, newId],
       );
@@ -769,6 +790,7 @@ export async function runRepair<A>(
   let locked = false;
   let poisoned = false;
   try {
+    // The advisory lock belongs to this checked-out session until the finally block.
     const got = await client.query<{ ok: boolean }>(
       "SELECT pg_try_advisory_lock($1::bigint) AS ok",
       [REPAIR_LOCK],

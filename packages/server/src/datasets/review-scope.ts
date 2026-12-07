@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type { SourceFrameRange } from "@stateaction/contracts";
 import { uuid, type Queryable } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
@@ -159,7 +160,8 @@ async function authorizedRow(
     datasetId?: string | undefined;
   },
 ) {
-  const { rows } = await pool.query<BindingRow>(
+  const { rows } = await executeSql<BindingRow>(
+    pool,
     `WITH selected AS (${SELECTED_REVIEW_CLIPS} WHERE c.id = $3),
      members AS (${REVIEW_MEMBERS})
      SELECT * FROM members

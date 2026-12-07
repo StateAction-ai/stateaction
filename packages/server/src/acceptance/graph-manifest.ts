@@ -6,6 +6,7 @@ import {
 } from "@stateaction/contracts";
 import { TransportError } from "../transport/errors.js";
 import type { AcceptanceDeps } from "./service.js";
+import { executeSql } from "../database.js";
 
 export const GRAPH_MANIFEST_CONTRACT = "artifacts.processing-result.v8";
 
@@ -37,7 +38,7 @@ export async function graphPublicationFacts(
 ) {
   const {
     rows: [run],
-  } = await pool.query<{
+  } = await executeSql<{
     recording_id: string;
     source_manifest_sha256: string;
     kind: "clip_plan" | "clip_pipeline";
@@ -46,6 +47,7 @@ export async function graphPublicationFacts(
     clip: { id: string; planSha256: string } | null;
     nonce: string;
   }>(
+    pool,
     `SELECT j.recording_id, j.source_manifest_sha256, j.kind, g.graph, g.source_seconds,
             i.task_input -> 'clip' AS clip, job_seal_nonce(j.id) AS nonce
      FROM jobs j JOIN job_recipe_graphs g ON g.job_id = j.id
@@ -55,7 +57,8 @@ export async function graphPublicationFacts(
   );
   if (!run?.nonce)
     throw new TransportError("conflict", "Graph is not ready to assemble");
-  const { rows: nodeFacts } = await pool.query<GraphNodeFact>(
+  const { rows: nodeFacts } = await executeSql<GraphNodeFact>(
+    pool,
     `SELECT n.node_id, n.spec ->> 'module' AS module, r.state, r.error_code,
             coalesce(r.receipt,original.receipt) AS receipt,
             coalesce(r.receipt_sha256,original.receipt_sha256) AS receipt_sha256,
@@ -66,7 +69,8 @@ export async function graphPublicationFacts(
      WHERE n.job_id = $1`,
     [jobId],
   );
-  const { rows: files } = await pool.query<ProvedFile>(
+  const { rows: files } = await executeSql<ProvedFile>(
+    pool,
     `SELECT o.node_id, o.artifact_type, f.id AS file_id, f.role, f.object_key,
             s.slot AS relative_path, o.size_bytes::text, o.sha256
      FROM job_recipe_node_outputs o JOIN files f ON f.id = o.file_id AND f.job_id = o.job_id

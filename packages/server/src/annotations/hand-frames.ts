@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { createHash } from "node:crypto";
 import {
   contractMaxBytes,
@@ -189,7 +190,8 @@ async function readClipHandFrames(
     new TransportError("not_found", "Hand frames not found");
   if (!UUID.test(jobId) || !UUID.test(clipId)) throw notFound();
   const staff = "staffUserId" in access;
-  const { rows } = await deps.pool.query<FileRow>(
+  const { rows } = await executeSql<FileRow>(
+    deps.pool,
     `SELECT part.name AS part, part.clip_id, f.object_key, f.size_bytes::text, f.sha256,
             coalesce(copy.original_job_id, f.job_id) AS producer_job_id,
             CASE WHEN copy.file_id IS NULL THEN part.clip_id ELSE producer.id END AS producer_clip_id

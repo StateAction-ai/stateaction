@@ -11,6 +11,7 @@ import {
   type ServiceCredentialStore,
   type ServiceScope,
 } from "../auth/service.js";
+import { executeSql } from "../database.js";
 
 /** Audience every worker credential for this API is minted for. */
 export const WORKER_AUDIENCE = "stateaction-api";
@@ -58,10 +59,11 @@ export class JobCapabilityStore implements ServiceCredentialStore {
   async findByTokenSha256(
     sha256: string,
   ): Promise<ServiceCredentialRecord | null> {
-    const { rows } = await this.pool.query<{
+    const { rows } = await executeSql<{
       id: string;
       execution_deadline: Date | null;
     }>(
+      this.pool,
       `SELECT id, execution_deadline FROM jobs
        WHERE capability_token_sha256 = $1 AND state = 'running' AND claimed_at IS NOT NULL
          AND recipe IS NULL AND NOT EXISTS (SELECT 1 FROM job_recipe_graphs g WHERE g.job_id = jobs.id)`,
@@ -85,11 +87,12 @@ export class JobCapabilityStore implements ServiceCredentialStore {
   private async node(sha256: string): Promise<ServiceCredentialRecord | null> {
     const {
       rows: [claim],
-    } = await this.pool.query<{
+    } = await executeSql<{
       job_id: string;
       node_id: string;
       execution_deadline: Date;
     }>(
+      this.pool,
       `SELECT c.job_id, c.node_id, j.execution_deadline
        FROM job_recipe_node_claims c JOIN jobs j ON j.id = c.job_id
        WHERE c.capability_sha256 = $1 AND c.claimed_at IS NOT NULL
@@ -118,12 +121,13 @@ export class JobCapabilityStore implements ServiceCredentialStore {
    * may report the result (`job:result`).
    */
   private async stage(sha256: string): Promise<ServiceCredentialRecord | null> {
-    const { rows } = await this.pool.query<{
+    const { rows } = await executeSql<{
       job_id: string;
       stage: string;
       recipe_parallel: boolean;
       execution_deadline: Date | null;
     }>(
+      this.pool,
       `SELECT c.job_id, c.stage, j.recipe_parallel, j.execution_deadline FROM job_stage_claims c JOIN jobs j ON j.id = c.job_id
        WHERE c.capability_token_sha256 = $1 AND c.claimed_at IS NOT NULL
          AND j.state = 'running' AND j.claimed_at IS NOT NULL

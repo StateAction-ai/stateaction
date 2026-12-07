@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { randomUUID } from "node:crypto";
 import { requestSha256, type CompiledGraph } from "@stateaction/contracts";
 import type pg from "pg";
@@ -69,7 +70,8 @@ async function readPlan(
 ) {
   const {
     rows: [parent],
-  } = await db.query<Parent>(
+  } = await executeSql<Parent>(
+    db,
     `SELECT j.id, j.state, c.ordinal, j.source_manifest_sha256, j.profile_revision, g.graph,
             i.task_input -> 'clip' AS clip,
             coalesce((SELECT max(seq) FROM clip_result_selections WHERE clip_id = c.id),0) AS clip_selection_seq
@@ -91,7 +93,8 @@ async function readPlan(
     [recordingId, actor, input.clipId, input.parentJobId],
   );
   if (!parent) throw refuse("retry_source_unproved");
-  const { rows } = await db.query<Node>(
+  const { rows } = await executeSql<Node>(
+    db,
     `SELECT n.node_id, n.binding, n.gpu_cost_cents, n.compute_cost_cents, r.state,
             r.fingerprint_sha256, coalesce(r.receipt_sha256,original.receipt_sha256) AS receipt_sha256,
             coalesce(r.receipt,original.receipt) -> 'counts' AS counts
@@ -177,7 +180,8 @@ async function loadPlans(
   input: RetryRequest,
 ) {
   if ("clipId" in input) return [await readPlan(db, actor, recordingId, input)];
-  const { rows } = await db.query<Omit<ClipRequest, "nodes">>(
+  const { rows } = await executeSql<Omit<ClipRequest, "nodes">>(
+    db,
     `SELECT c.id AS "clipId", j.id AS "parentJobId"
      FROM recordings r JOIN review_clips c ON c.recording_id = r.id
      JOIN jobs j ON j.id = c.live_job_id JOIN job_recipe_graphs g ON g.job_id = j.id
@@ -224,7 +228,8 @@ export async function previewGraphRetry(
   if (
     compute > 0n &&
     !(
-      await deps.pool.query(
+      await executeSql(
+        deps.pool,
         "SELECT 1 FROM job_rerun_available_spend($1,$2,$3,$4) LIMIT 1",
         [environment, recordingId, gpu.toString(), compute.toString()],
       )
@@ -261,12 +266,13 @@ export async function confirmGraphRetry(
     ...("nodes" in input ? { nodes: input.nodes.toSorted() } : {}),
   });
   return boundedRun(deps.pool, async (tx) => {
-    await tx.query("SELECT id FROM recordings WHERE id = $1 FOR UPDATE", [
+    await executeSql(tx, "SELECT id FROM recordings WHERE id = $1 FOR UPDATE", [
       recordingId,
     ]);
     const {
       rows: [prior],
-    } = await tx.query(
+    } = await executeSql(
+      tx,
       `SELECT j.recording_id, p.actor_id, p.request_sha256, p.plan -> 'batchJobIds' AS batch_jobs
        FROM jobs j LEFT JOIN job_rerun_plans p ON p.job_id = j.id
        WHERE j.id = $1 AND catalog_has_role($2,'staff')`,
@@ -284,7 +290,8 @@ export async function confirmGraphRetry(
         : { jobIds: prior.batch_jobs as string[], replayed: true };
     }
 
-    await tx.query(
+    await executeSql(
+      tx,
       `SELECT id FROM review_clips WHERE recording_id = $1
          AND ($2::uuid IS NULL OR id = $2) ORDER BY ordinal, id FOR UPDATE`,
       [recordingId, "clipId" in input ? input.clipId : null],
@@ -306,7 +313,8 @@ export async function confirmGraphRetry(
         environment,
       } = work;
       const jobId = jobIds[index]!;
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO jobs (id,kind,recording_id,source_manifest_sha256,profile_revision,clip_id,derived_from_job_id)
        VALUES ($1,'clip_pipeline',$2,$3,$4,$5,$6)`,
         [
@@ -318,7 +326,8 @@ export async function confirmGraphRetry(
           parent.id,
         ],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO job_rerun_plans (job_id,actor_id,request_sha256,plan_sha256,plan)
        VALUES ($1,$2,$3,$4,$5)`,
         [
@@ -336,18 +345,21 @@ export async function confirmGraphRetry(
       if (compute > 0n) {
         const {
           rows: [hold],
-        } = await tx.query(
+        } = await executeSql(
+          tx,
           "SELECT job_rerun_reserve_spend($1,$2,$3,$4) AS reserved",
           [jobId, environment, gpu.toString(), compute.toString()],
         );
         if (!hold?.reserved) throw refuse("cost_cap_missing");
       }
-      await tx.query("UPDATE review_clips SET live_job_id = $2 WHERE id = $1", [
-        plan.clipId,
-        jobId,
-      ]);
+      await executeSql(
+        tx,
+        "UPDATE review_clips SET live_job_id = $2 WHERE id = $1",
+        [plan.clipId, jobId],
+      );
     }
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE recordings SET status = 'processing' WHERE id = $1",
       [recordingId],
     );

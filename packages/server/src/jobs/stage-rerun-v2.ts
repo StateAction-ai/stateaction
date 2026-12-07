@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import {
   requestSha256,
   type RecipeV1,
@@ -97,14 +98,16 @@ async function loadTargets(
   recordingId: string,
   input: StageRerunRequestV2,
 ): Promise<RetryTarget[]> {
-  const recording = await db.query(
+  const recording = await executeSql(
+    db,
     "SELECT 1 FROM recordings WHERE id = $1 AND deleted_at IS NULL AND catalog_has_role($2, 'staff')",
     [recordingId, actorId],
   );
   if (!recording.rowCount)
     throw new TransportError("not_found", "Recording not found");
 
-  const { rows } = await db.query<RetryTarget>(
+  const { rows } = await executeSql<RetryTarget>(
+    db,
     `SELECT c.id AS "clipId", live.id AS "parentJobId", c.ordinal,
             c.start_ts_ns::text AS "startTsNs", c.end_ts_ns::text AS "endTsNs",
             clip_status.failure_stage AS "reportedStage"
@@ -160,7 +163,8 @@ async function failedStages(
   parent: RerunParent,
   reportedStage: Stage | null,
 ): Promise<Stage[]> {
-  const { rows } = await db.query<SuccessfulStage>(
+  const { rows } = await executeSql<SuccessfulStage>(
+    db,
     "SELECT stage, counts FROM job_effective_stage_runs WHERE job_id = $1 AND state = 'succeeded'",
     [parent.id],
   );
@@ -273,7 +277,8 @@ async function resolveBatch(
   if (
     compute > 0n &&
     !(
-      await deps.pool.query(
+      await executeSql(
+        deps.pool,
         "SELECT 1 FROM job_rerun_available_spend($1, $2::uuid, $3::bigint, $4::bigint) LIMIT 1",
         [[...environments][0], recordingId, gpu.toString(), compute.toString()],
       )
@@ -358,12 +363,13 @@ async function replay(
 ): Promise<RetryJob[] | null> {
   const {
     rows: [row],
-  } = await db.query<{
+  } = await executeSql<{
     recording_id: string;
     actor_id: string | null;
     request_sha256: string | null;
     jobs: RetryJob[] | null;
   }>(
+    db,
     `SELECT j.recording_id, p.actor_id, p.request_sha256, p.plan -> 'batchJobs' AS jobs
      FROM jobs j LEFT JOIN job_rerun_plans p ON p.job_id = j.id
      WHERE j.id = $1 AND catalog_has_role($2, 'staff')`,
@@ -414,7 +420,7 @@ export async function confirmStageRerunV2(
   if ("concurrent" in preview) return result(preview.concurrent, true);
 
   return boundedRun(deps.pool, async (tx) => {
-    await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
+    await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
       recordingId,
     ]);
     const concurrent = await lookup(tx);
@@ -427,7 +433,8 @@ export async function confirmStageRerunV2(
     ) {
       throw refused("plan_changed");
     }
-    await tx.query(
+    await executeSql(
+      tx,
       "SELECT id FROM review_clips WHERE recording_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY id FOR UPDATE",
       [recordingId, input.scope === "clip" ? input.clipId : null],
     );
@@ -456,7 +463,8 @@ export async function confirmStageRerunV2(
       )
         throw refused("plan_changed");
       const { jobId } = jobs[index]!;
-      const inserted = await tx.query(
+      const inserted = await executeSql(
+        tx,
         `INSERT INTO jobs (id, kind, recording_id, derived_from_job_id, source_manifest_sha256, profile_revision, clip_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
         [
@@ -470,7 +478,8 @@ export async function confirmStageRerunV2(
         ],
       );
       if (inserted.rowCount !== 1) throw refused("request_id_in_use");
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO job_rerun_plans (job_id, actor_id, request_sha256, plan_sha256, plan)
          VALUES ($1, $2, $3, $4, $5::jsonb)`,
         [
@@ -487,7 +496,8 @@ export async function confirmStageRerunV2(
         ],
       );
       if (plan.maxComputeCostUsd !== "0.00") {
-        const reserved = await tx.query<{ ok: boolean }>(
+        const reserved = await executeSql<{ ok: boolean }>(
+          tx,
           "SELECT job_rerun_reserve_spend($1, $2, $3::bigint, $4::bigint) AS ok",
           [
             jobId,
@@ -499,18 +509,21 @@ export async function confirmStageRerunV2(
         if (!reserved.rows[0]?.ok) throw refused("cost_cap_missing");
       }
       if (parent.kind === "clip_pipeline") {
-        await tx.query(
+        await executeSql(
+          tx,
           "UPDATE review_clips SET live_job_id = $2 WHERE id = $1",
           [target.clipId, jobId],
         );
       } else {
-        await tx.query(
+        await executeSql(
+          tx,
           "UPDATE recordings SET current_job_id = $2 WHERE id = $1",
           [recordingId, jobId],
         );
       }
     }
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE recordings SET status = 'processing' WHERE id = $1",
       [recordingId],
     );

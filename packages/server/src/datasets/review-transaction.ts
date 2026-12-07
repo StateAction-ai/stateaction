@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import {
   bumpDataset,
   inTransaction,
@@ -144,7 +145,8 @@ export async function commitClipReviewV2(
   return inTransaction(pool, async (tx) => {
     await lockStaffReview(tx, reviewerUserId, clipId);
     const prior = (
-      await tx.query<Prior>(
+      await executeSql<Prior>(
+        tx,
         "SELECT actor_user_id, clip_id, response, request, request = $2::jsonb AS matches FROM review_clip_commands WHERE id = $1",
         [c.commandId, request],
       )
@@ -166,7 +168,8 @@ export async function commitClipReviewV2(
     const identity =
       "clip_id = $1 AND job_id = $2 AND result_manifest_sha256 = $3 AND selection_revision = $4";
     const latest = (
-      await tx.query<{ revision: number }>(
+      await executeSql<{ revision: number }>(
+        tx,
         "SELECT coalesce(max(revision), 0) AS revision FROM review_clip_decisions WHERE clip_id = $1",
         [clipId],
       )
@@ -174,7 +177,8 @@ export async function commitClipReviewV2(
     if (latest !== c.expectedReviewRevision)
       throw stale("Stale review revision");
     const history = (
-      await tx.query<DecisionRow>(
+      await executeSql<DecisionRow>(
+        tx,
         "SELECT " +
           columns +
           " FROM review_clip_decisions WHERE " +
@@ -186,7 +190,8 @@ export async function commitClipReviewV2(
     const current = history[0];
     const members = new Set(
       (
-        await tx.query<{ dataset_id: string }>(
+        await executeSql<{ dataset_id: string }>(
+          tx,
           "SELECT dataset_id FROM dataset_review_clips WHERE " +
             identity +
             " ORDER BY dataset_id",
@@ -217,7 +222,8 @@ export async function commitClipReviewV2(
       case "remove":
         if (
           !(
-            await tx.query(
+            await executeSql(
+              tx,
               "SELECT 1 FROM dataset_review_clips WHERE clip_id = $1 AND dataset_id = $2 LIMIT 1",
               [clipId, c.datasetId],
             )
@@ -244,11 +250,12 @@ export async function commitClipReviewV2(
         break;
       case "undo": {
         const target = (
-          await tx.query<
+          await executeSql<
             Pick<Prior, "request" | "response"> & {
               replaced_assignments: string;
             }
           >(
+            tx,
             "SELECT request, response, replaced_assignments::text FROM review_clip_commands WHERE id = $1 AND clip_id = $2",
             [c.targetCommandId, clipId],
           )
@@ -299,12 +306,14 @@ export async function commitClipReviewV2(
     )
       throw stale("Stale dataset revision");
     if (c.action === "remove")
-      await tx.query(
+      await executeSql(
+        tx,
         "DELETE FROM dataset_review_clips WHERE clip_id = $1 AND dataset_id = $2",
         [clipId, c.datasetId],
       );
     else if (toRemove.length)
-      await tx.query(
+      await executeSql(
+        tx,
         "DELETE FROM dataset_review_clips WHERE " +
           identity +
           " AND dataset_id = ANY($5::uuid[])",
@@ -314,7 +323,8 @@ export async function commitClipReviewV2(
     const replacedAssignments =
       c.action === "add" && toAdd.length
         ? (
-            await tx.query<{ assignments: string }>(
+            await executeSql<{ assignments: string }>(
+              tx,
               `SELECT coalesce(jsonb_agg(to_jsonb(m)), '[]'::jsonb)::text AS assignments
              FROM dataset_review_clips m WHERE clip_id = $1
                AND dataset_id = ANY($2::uuid[]) AND selection_revision < $3`,
@@ -325,7 +335,8 @@ export async function commitClipReviewV2(
     const review = next
       ? decisionOf(
           (
-            await tx.query<DecisionRow>(
+            await executeSql<DecisionRow>(
+              tx,
               "INSERT INTO review_clip_decisions (clip_id, job_id, result_manifest_sha256, selection_revision, id, reviewer_user_id, revision, decision, task_label, notes) " +
                 "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING " +
                 columns,
@@ -345,7 +356,8 @@ export async function commitClipReviewV2(
         ? decisionOf(current)
         : null;
     if (toAdd.length)
-      await tx.query(
+      await executeSql(
+        tx,
         "INSERT INTO dataset_review_clips (clip_id, job_id, result_manifest_sha256, selection_revision, added_by, dataset_id) " +
           "SELECT $1,$2,$3,$4,$5,id FROM unnest($6::uuid[]) AS d(id) ORDER BY id",
         [...pin, reviewerUserId, toAdd],
@@ -361,7 +373,8 @@ export async function commitClipReviewV2(
       ),
       replayed: false,
     };
-    const recorded = await tx.query(
+    const recorded = await executeSql(
+      tx,
       "INSERT INTO review_clip_commands (id, clip_id, actor_user_id, request, response, replaced_assignments) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING",
       [
         c.commandId,
@@ -378,7 +391,8 @@ export async function commitClipReviewV2(
         "commandId already identifies a different request",
       );
     if (restoreAssignments && restoreAssignments !== "[]")
-      await tx.query(
+      await executeSql(
+        tx,
         "INSERT INTO dataset_review_clips SELECT * FROM jsonb_populate_recordset(NULL::dataset_review_clips, $1)",
         [restoreAssignments],
       );

@@ -1,5 +1,9 @@
+import { executeSql } from "../database.js";
 import { createHash } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
+import { datasets } from "../datasets/schema.js";
 import { CatalogError, toCatalogError } from "./errors.js";
 
 /**
@@ -53,19 +57,21 @@ export const sortedUnique = (ids: string[], field: string, max = MAX_BATCH) => {
 /** Lock order step 1. */
 export async function lockClips(tx: Tx, clipIds: string[]) {
   for (const clipId of [...clipIds].sort())
-    await tx.query("SELECT catalog_lock_clip($1)", [clipId]);
+    await executeSql(tx, "SELECT catalog_lock_clip($1)", [clipId]);
 }
 /** Lock order step 2; returns current revisions. */
 export async function lockDatasets(tx: Tx, datasetIds: string[]) {
   const ids = [...new Set(datasetIds)].sort();
   const revisions = new Map<string, number>();
+  const db = drizzle(tx);
   for (const id of ids) {
-    const { rows } = await tx.query<{ revision: number }>(
-      "SELECT revision FROM datasets WHERE id = $1 FOR UPDATE",
-      [id],
-    );
-    if (!rows[0]) throw new CatalogError("not_found", "Dataset not found");
-    revisions.set(id, rows[0].revision);
+    const [dataset] = await db
+      .select({ revision: datasets.revision })
+      .from(datasets)
+      .where(eq(datasets.id, id))
+      .for("update");
+    if (!dataset) throw new CatalogError("not_found", "Dataset not found");
+    revisions.set(id, dataset.revision);
   }
   return revisions;
 }
@@ -74,17 +80,18 @@ export async function bumpDataset(
   datasetId: string,
   actorUserId: string,
 ) {
-  await tx.query(
-    "UPDATE datasets SET revision = revision + 1, updated_by = $2 WHERE id = $1",
-    [datasetId, actorUserId],
-  );
+  await drizzle(tx)
+    .update(datasets)
+    .set({ revision: sql`${datasets.revision} + 1`, updatedBy: actorUserId })
+    .where(eq(datasets.id, datasetId));
 }
 export async function requireRole(
   tx: Tx | Queryable,
   userId: string,
   role: string,
 ) {
-  const { rows } = await tx.query<{ ok: boolean }>(
+  const { rows } = await executeSql<{ ok: boolean }>(
+    tx,
     "SELECT catalog_has_role($1, $2) AS ok",
     [userId, role],
   );
@@ -132,7 +139,8 @@ export async function registerRecording(
   input: RecordingInput,
 ) {
   return inTransaction(pool, async (tx) => {
-    const inserted = await tx.query<{ id: string }>(
+    const inserted = await executeSql<{ id: string }>(
+      tx,
       `INSERT INTO recordings (id, owner_user_id, client_recording_id, capture_format, rgb_profile, started_at, device)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (owner_user_id, client_recording_id) DO NOTHING RETURNING id`,
@@ -152,13 +160,14 @@ export async function registerRecording(
     );
     if (inserted.rows[0])
       return { recordingId: inserted.rows[0].id, created: true };
-    const { rows } = await tx.query<{
+    const { rows } = await executeSql<{
       id: string;
       capture_format: string;
       rgb_profile: string;
       started_at: Date;
       device: unknown;
     }>(
+      tx,
       `SELECT id, capture_format, rgb_profile, started_at, device FROM recordings
        WHERE owner_user_id = $1 AND client_recording_id = $2`,
       [input.ownerUserId, input.clientRecordingId],
@@ -211,7 +220,8 @@ export async function reserveSourceFile(
     input.required,
   ]);
   const existing = async () => {
-    const { rows } = await pool.query<{ id: string; request_digest: string }>(
+    const { rows } = await executeSql<{ id: string; request_digest: string }>(
+      pool,
       "SELECT id, request_digest FROM files WHERE recording_id = $1 AND client_upload_id = $2",
       [input.recordingId, input.clientUploadId],
     );
@@ -234,14 +244,15 @@ export async function reserveSourceFile(
   }
   function reserve() {
     return inTransaction(pool, async (tx) => {
-      const owner = await tx.query(
-        // Lock first: seal and concurrent reservations serialize on the recording.
+      const owner = await executeSql(
+        tx,
         "SELECT 1 FROM recordings WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NULL FOR UPDATE",
         [input.recordingId, input.ownerUserId],
       );
       if (!owner.rowCount)
         throw new CatalogError("not_found", "Recording not found");
-      const inserted = await tx.query<{ id: string }>(
+      const inserted = await executeSql<{ id: string }>(
+        tx,
         `INSERT INTO files (id, recording_id, purpose, role, required, client_upload_id, request_digest,
          size_bytes, sha256, object_key, part_size_bytes, part_count)
        VALUES ($1, $2, 'source', $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -261,13 +272,15 @@ export async function reserveSourceFile(
         ],
       );
       if (inserted.rows[0]) {
-        await tx.query(
+        await executeSql(
+          tx,
           "UPDATE recordings SET status = 'uploading' WHERE id = $1 AND status = 'registered'",
           [input.recordingId],
         );
         return { fileId: inserted.rows[0].id, created: true };
       }
-      const { rows } = await tx.query<{ id: string; request_digest: string }>(
+      const { rows } = await executeSql<{ id: string; request_digest: string }>(
+        tx,
         "SELECT id, request_digest FROM files WHERE recording_id = $1 AND client_upload_id = $2",
         [input.recordingId, input.clientUploadId],
       );
@@ -291,7 +304,8 @@ export async function recordFileCompleted(
   },
 ) {
   return inTransaction(pool, async (tx) => {
-    const { rowCount } = await tx.query(
+    const { rowCount } = await executeSql(
+      tx,
       `UPDATE files SET state = 'completed', observed_size_bytes = $3, completed_at = now()
        WHERE id = $1 AND transport_epoch = $2 AND state IN ('reserved', 'uploading', 'completing')`,
       [input.fileId, input.expectedTransportEpoch, input.observedSizeBytes],
@@ -313,10 +327,11 @@ export async function sealRecording(
   input: { recordingId: string; ownerUserId: string; manifestFileId: string },
 ) {
   return inTransaction(pool, async (tx) => {
-    const { rows } = await tx.query<{
+    const { rows } = await executeSql<{
       status: string;
       manifest: string | null;
     }>(
+      tx,
       "SELECT status, source_manifest_file_id AS manifest FROM recordings WHERE id = $1 AND owner_user_id = $2 FOR UPDATE",
       [input.recordingId, input.ownerUserId],
     );
@@ -330,7 +345,8 @@ export async function sealRecording(
         "Recording is sealed with another manifest",
       );
     }
-    const inventory = await tx.query<{ ok: boolean }>(
+    const inventory = await executeSql<{ ok: boolean }>(
+      tx,
       "SELECT catalog_source_inventory_ok($1, false) AS ok",
       [input.recordingId],
     );
@@ -339,7 +355,8 @@ export async function sealRecording(
         "conflict",
         "A v1 seal needs one source manifest, one required MCAP and required recorder metadata",
       );
-    const { rowCount } = await tx.query(
+    const { rowCount } = await executeSql(
+      tx,
       `UPDATE recordings r SET status = 'sealed', source_manifest_file_id = f.id, source_manifest_sha256 = f.sha256
        FROM files f
        WHERE r.id = $1 AND f.id = $2 AND f.recording_id = r.id AND f.role = 'source_manifest'
@@ -365,16 +382,18 @@ export async function createProcessingJob(
   },
 ) {
   return inTransaction(pool, async (tx) => {
-    const { rows } = await tx.query<{
+    const { rows } = await executeSql<{
       sha: string | null;
       current: string | null;
     }>(
+      tx,
       "SELECT source_manifest_sha256 AS sha, current_job_id AS current FROM recordings WHERE id = $1 FOR UPDATE",
       [input.recordingId],
     );
     if (!rows[0]?.sha)
       throw new CatalogError("conflict", "Recording is not sealed");
-    const ready = await tx.query<{ ok: boolean }>(
+    const ready = await executeSql<{ ok: boolean }>(
+      tx,
       "SELECT catalog_source_inventory_ok($1, true) AS ok",
       [input.recordingId],
     );
@@ -385,7 +404,8 @@ export async function createProcessingJob(
       );
     if ((input.previousJobId ?? null) !== rows[0].current)
       throw new CatalogError("conflict", "Stale current job reference");
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO jobs (id, kind, recording_id, previous_job_id, source_manifest_sha256, profile_revision)
        VALUES ($1, 'process_recording', $2, $3, $4, $5)`,
       [
@@ -396,7 +416,8 @@ export async function createProcessingJob(
         input.profileRevision,
       ],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE recordings SET current_job_id = $2, status = 'processing' WHERE id = $1",
       [input.recordingId, input.jobId],
     );
@@ -448,18 +469,20 @@ export async function acceptProcessingResult(
 }
 
 export async function acceptCatalogResult(tx: Tx, input: AcceptedResult) {
-  const { rows } = await tx.query<{
+  const { rows } = await executeSql<{
     state: string;
     recording_id: string;
     result_manifest_sha256: string | null;
   }>(
+    tx,
     "SELECT state, recording_id, result_manifest_sha256 FROM jobs WHERE id = $1 FOR UPDATE",
     [input.jobId],
   );
   const job = rows[0];
   if (!job) throw new CatalogError("not_found", "Job not found");
   if (job.state === "succeeded") {
-    const existing = await tx.query<{ id: string; ordinal: number }>(
+    const existing = await executeSql<{ id: string; ordinal: number }>(
+      tx,
       "SELECT id, ordinal FROM clips WHERE job_id = $1 ORDER BY ordinal",
       [input.jobId],
     );
@@ -480,7 +503,8 @@ export async function acceptCatalogResult(tx: Tx, input: AcceptedResult) {
   if (job.state !== "result_pending")
     throw new CatalogError("conflict", "Job is not awaiting result acceptance");
   for (const clip of input.clips)
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO clips (id, job_id, recording_id, ordinal, title, source_start_ns, source_end_ns,
            duration_ns, clock_domain, raster_width, raster_height, frame_count, rgb_mp4_file_id,
            hand_arrays_file_id, hand_observations_file_id, frame_map_file_id, thumbnail_file_id, viewer_rrd_file_id)
@@ -506,7 +530,8 @@ export async function acceptCatalogResult(tx: Tx, input: AcceptedResult) {
         clip.files.viewerRrd,
       ],
     );
-  await tx.query(
+  await executeSql(
+    tx,
     `UPDATE jobs SET state = 'succeeded', result_manifest_file_id = $2, result_manifest_sha256 = $3,
       segment_count = $4, failed_window_count = $5, caption_count = $6, caption_failed_count = $7,
       finished_at = now() WHERE id = $1`,
@@ -520,7 +545,8 @@ export async function acceptCatalogResult(tx: Tx, input: AcceptedResult) {
       input.annotations?.failedCaptions ?? null,
     ],
   );
-  await tx.query(
+  await executeSql(
+    tx,
     "UPDATE recordings SET status = 'reviewable' WHERE id = $1 AND current_job_id = $2",
     [job.recording_id, input.jobId],
   );
@@ -687,12 +713,14 @@ export async function appendReview(
   return inTransaction(pool, async (tx) => {
     await tx.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
     await requireRole(tx, input.reviewerUserId, "staff");
-    if (persisted) await tx.query("SELECT lock_review_clip($1)", [clipId]);
+    if (persisted)
+      await executeSql(tx, "SELECT lock_review_clip($1)", [clipId]);
     else await lockClips(tx, [clipId]);
 
     // Idempotent replay (append-only rows are stable once visible).
     const prior = (
-      await tx.query<ReviewRow>(
+      await executeSql<ReviewRow>(
+        tx,
         `SELECT ${COLUMNS} FROM ${decisions} WHERE id = $1`,
         [reviewId],
       )
@@ -725,15 +753,15 @@ export async function appendReview(
     }
 
     if (persisted) {
-      await tx.query("SELECT require_review_clip_result($1, $2, $3, $4)", [
-        clipId,
-        input.jobId,
-        input.resultManifestSha256,
-        selectionRevision,
-      ]);
+      await executeSql(
+        tx,
+        "SELECT require_review_clip_result($1, $2, $3, $4)",
+        [clipId, input.jobId, input.resultManifestSha256, selectionRevision],
+      );
     } else {
       // Keep the recording's selected result stable through the review append.
-      const clip = await tx.query(
+      const clip = await executeSql(
+        tx,
         `SELECT 1 FROM clips c
          JOIN recordings rec ON rec.id = c.recording_id
          WHERE c.id = $1 AND c.job_id = $2
@@ -741,14 +769,17 @@ export async function appendReview(
         [clipId, input.jobId],
       );
       if (!clip.rowCount) {
-        const exists = await tx.query("SELECT 1 FROM clips WHERE id = $1", [
-          clipId,
-        ]);
+        const exists = await executeSql(
+          tx,
+          "SELECT 1 FROM clips WHERE id = $1",
+          [clipId],
+        );
         throw exists.rowCount
           ? new CatalogError("conflict", "Clip result identity changed")
           : new CatalogError("not_found", "Clip not found");
       }
-      const selectedResult = await tx.query(
+      const selectedResult = await executeSql(
+        tx,
         `SELECT 1 FROM clips c
          JOIN jobs j ON j.id = c.job_id AND j.state = 'succeeded'
            AND j.result_manifest_sha256 = $3
@@ -759,7 +790,8 @@ export async function appendReview(
         [clipId, input.jobId, input.resultManifestSha256],
       );
       if (!selectedResult.rowCount) {
-        const identity = await tx.query(
+        const identity = await executeSql(
+          tx,
           "SELECT 1 FROM jobs WHERE id = $1 AND result_manifest_sha256 = $2",
           [input.jobId, input.resultManifestSha256],
         );
@@ -774,7 +806,8 @@ export async function appendReview(
         );
       }
     }
-    const latest = await tx.query<{ revision: number | null }>(
+    const latest = await executeSql<{ revision: number | null }>(
+      tx,
       `SELECT max(revision) AS revision FROM ${decisions} WHERE clip_id = $1`,
       [clipId],
     );
@@ -787,7 +820,8 @@ export async function appendReview(
       ? [clipId, input.jobId, input.resultManifestSha256, selectionRevision]
       : [clipId];
     const current = (
-      await tx.query<{ dataset_id: string }>(
+      await executeSql<{ dataset_id: string }>(
+        tx,
         `SELECT dataset_id FROM ${memberships} WHERE clip_id = $1 ${resultPredicate}`,
         memberIdentity,
       )
@@ -819,7 +853,8 @@ export async function appendReview(
     // Same predicate the member-add trigger enforces (SAC05), checked first
     // for a precise refusal before any write.
     for (const id of additions) {
-      const ok = await tx.query<{ ok: boolean }>(
+      const ok = await executeSql<{ ok: boolean }>(
+        tx,
         persisted
           ? "SELECT public.dataset_review_sharing_ok($1, $2, $3, $4, $5) AS ok"
           : "SELECT public.dataset_sharing_ok($1, $2) AS ok",
@@ -834,12 +869,14 @@ export async function appendReview(
         );
     }
     for (const id of removals)
-      await tx.query(
+      await executeSql(
+        tx,
         `DELETE FROM ${memberships} WHERE clip_id = $1 ${resultPredicate}
           AND dataset_id = $${memberIdentity.length + 1}`,
         [...memberIdentity, id],
       );
-    const inserted = await tx.query<ReviewRow>(
+    const inserted = await executeSql<ReviewRow>(
+      tx,
       `INSERT INTO ${decisions} (id, clip_id, job_id, result_manifest_sha256, revision, reviewer_user_id,
          decision, task_label, notes, dataset_selection${persisted ? ", selection_revision" : ""})
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10${persisted ? ", $11" : ""})
@@ -859,7 +896,8 @@ export async function appendReview(
       ],
     );
     for (const id of additions)
-      await tx.query(
+      await executeSql(
+        tx,
         persisted
           ? `INSERT INTO dataset_review_clips (dataset_id, clip_id, added_by,
                job_id, result_manifest_sha256, selection_revision) VALUES ($1, $2, $3, $4, $5, $6)`
@@ -891,7 +929,8 @@ export async function createDataset(
   input: { datasetId: string; name: string; actorUserId: string },
 ) {
   return inTransaction(pool, async (tx) => {
-    await tx.query(
+    await executeSql(
+      tx,
       "INSERT INTO datasets (id, name, created_by, updated_by) VALUES ($1, $2, $3, $3)",
       [
         uuid(input.datasetId, "datasetId"),
@@ -913,7 +952,8 @@ export async function renameDataset(
   },
 ) {
   return inTransaction(pool, async (tx) => {
-    const { rowCount } = await tx.query(
+    const { rowCount } = await executeSql(
+      tx,
       "UPDATE datasets SET name = $2, revision = revision + 1, updated_by = $4 WHERE id = $1 AND revision = $3",
       [
         input.datasetId,
@@ -946,7 +986,8 @@ export async function addClipsToDataset(
     ]);
     if (revisions.get(input.datasetId) !== input.expectedRevision)
       throw new CatalogError("conflict", "Stale dataset revision");
-    const { rows } = await tx.query<{ id: string }>(
+    const { rows } = await executeSql<{ id: string }>(
+      tx,
       `SELECT c.id FROM unnest($1::uuid[]) AS c(id)
        WHERE catalog_latest_decision(c.id) IS DISTINCT FROM 'approved'`,
       [clipIds],
@@ -956,7 +997,8 @@ export async function addClipsToDataset(
         "conflict",
         "Only approved clips can join a dataset",
       );
-    const inserted = await tx.query(
+    const inserted = await executeSql(
+      tx,
       `INSERT INTO dataset_clips (dataset_id, clip_id, added_by)
        SELECT $1, id, $3 FROM unnest($2::uuid[]) AS c(id) ORDER BY id
        ON CONFLICT DO NOTHING`,
@@ -988,7 +1030,8 @@ export async function removeClipFromDataset(
     ]);
     if (revisions.get(input.datasetId) !== input.expectedRevision)
       throw new CatalogError("conflict", "Stale dataset revision");
-    const { rowCount } = await tx.query(
+    const { rowCount } = await executeSql(
+      tx,
       "DELETE FROM dataset_clips WHERE dataset_id = $1 AND clip_id = $2",
       [input.datasetId, input.clipId],
     );
@@ -1049,7 +1092,7 @@ export async function listInternalClips(
   const limit = pageSize(input.limit);
   const [afterTs, afterId] = decodeCursor(input.cursor);
   await requireRole(pool, input.viewerUserId, "staff");
-  const { rows } = await pool.query<{
+  const { rows } = await executeSql<{
     id: string;
     title: string;
     recording_id: string;
@@ -1057,6 +1100,7 @@ export async function listInternalClips(
     revision: number;
     ts: string;
   }>(
+    pool,
     `SELECT c.id, c.title, c.recording_id, coalesce(lr.decision, 'pending') AS status,
             coalesce(lr.revision, 0) AS revision, ${TS.replace("%s", "c.created_at")} AS ts
      FROM clips c

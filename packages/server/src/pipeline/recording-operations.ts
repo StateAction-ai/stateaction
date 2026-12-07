@@ -1,3 +1,5 @@
+import { desc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type {
   ClipPlanV1,
   CompiledGraph,
@@ -6,6 +8,7 @@ import type {
 } from "@stateaction/contracts";
 import { CAPTURE_SOURCES } from "../admission/capture-profiles.js";
 import { inTransaction, type Queryable } from "../catalog/catalog.js";
+import { executeSql } from "../database.js";
 import { recordingMp4MaxBytes } from "../datasets/broker.js";
 import { retryStagesForOutputs } from "../jobs/stage-rerun-v2.js";
 import { diagnosticSlot } from "../jobs/diagnostics.js";
@@ -36,6 +39,7 @@ import {
   withStageStatus,
   type RecipeGraphNode,
 } from "./recipe-graph.js";
+import { clipResultSelections } from "./schema.js";
 
 type ReadDb = Pick<Queryable, "query">;
 
@@ -312,7 +316,8 @@ async function clipRows(
   recordingId: string,
   clipId: string | null,
 ) {
-  const { rows } = await pool.query<ClipRow>(
+  const { rows } = await executeSql<ClipRow>(
+    pool,
     `SELECT c.id, c.ordinal, c.live_job_id, chosen.id AS selected_job_id,
        CASE WHEN p.plan_job_id IS NULL AND jsonb_typeof(imported.duration) = 'number' THEN 0
          ELSE (c.start_ts_ns - (p.plan ->> 'origin_ts_ns')::bigint)::float8 / 1000000000 END AS start_seconds,
@@ -372,7 +377,8 @@ async function recordingSummary(
 ) {
   const {
     rows: [row],
-  } = await pool.query<SummaryRow>(
+  } = await executeSql<SummaryRow>(
+    pool,
     `SELECT r.id, r.started_at, r.client_recording_id, r.source_manifest_sha256, r.capture_format,
       r.rgb_profile, r.device, profile.capture_source_id, imported.dataset,
       ${recordingNameSql("r", "imported.title", "imported.dataset", recordingDurationSql("p.plan", "imported.duration"))} AS title,
@@ -471,7 +477,8 @@ async function jobRows(
   recordingId: string,
   clipId: string | null,
 ) {
-  const { rows } = await pool.query<JobRow>(
+  const { rows } = await executeSql<JobRow>(
+    pool,
     `SELECT j.id, j.kind, j.state, j.previous_job_id, j.derived_from_job_id,
        actor.name AS triggered_by, j.created_at, j.claimed_at, j.finished_at,
        j.error_code, j.recipe, coalesce(g.recipe_sha256,j.recipe_sha256) AS recipe_sha256,
@@ -536,7 +543,8 @@ async function admittedGraph(
   scope: "recording" | "clip",
 ) {
   if (!job?.compiled_graph) return null;
-  const { rows } = await db.query<{ node_id: string; state: string }>(
+  const { rows } = await executeSql<{ node_id: string; state: string }>(
+    db,
     "SELECT node_id, state FROM job_recipe_node_read_status WHERE job_id = $1",
     [job.id],
   );
@@ -605,8 +613,26 @@ async function clipStageRows(
   recordingId: string,
   clipId: string,
 ) {
-  const { rows } = await pool.query<StageRow>(
-    `SELECT j.id AS job_id, e.stage, e.state, s.module, coalesce(e.error_code, s.unknown_reason) AS error_code,
+  const { rows } = await executeSql<StageRow>(
+    pool,
+    `WITH visible_stage_runs AS (
+       SELECT e.job_id, e.stage, e.state, e.error_code, e.counts,
+         j.state AS job_state, j.created_at AS job_created_at,
+         e.execution_job_id, e.source_job_id,
+         coalesce(e.execution_job_id, e.source_job_id) AS origin_job_id,
+         CASE e.stage WHEN 'segment' THEN 'segments.json'
+           WHEN 'caption' THEN 'captions.json' ELSE 'hand-presence.json' END AS output_slot
+       FROM jobs j JOIN recordings r ON r.id = j.recording_id
+       JOIN job_effective_stage_runs e ON e.job_id = j.id
+       WHERE r.id = $2 AND j.clip_id = $3 AND j.kind <> 'clip_plan'
+         AND r.deleted_at IS NULL AND catalog_has_role($1, 'staff')
+         AND NOT EXISTS (
+           SELECT 1 FROM job_rerun_copies c JOIN files f ON f.id = c.file_id
+           WHERE c.job_id = j.id AND c.stage = e.stage AND f.state NOT IN ('completed','verified')
+         )
+     )
+     SELECT e.job_id, e.stage, e.state, s.module,
+       coalesce(e.error_code, s.unknown_reason) AS error_code,
        e.counts, coalesce(s.started_at, s.running_at) AS started_at,
        coalesce(s.finished_at, s.terminal_at) AS finished_at,
        s.requested_gpu, s.observed_gpu,
@@ -614,32 +640,24 @@ async function clipStageRows(
        (e.source_job_id IS NULL AND (s.call_id IS NOT NULL OR s.submitted_at IS NOT NULL
          OR s.started_at IS NOT NULL OR s.running_at IS NOT NULL
          OR s.state IN ('submitting', 'submit_unknown'))) AS recorded_execution,
-       coalesce(e.execution_job_id, e.source_job_id) AS origin_job_id,
-       (e.state = 'succeeded' AND (e.stage <> 'hand_pose' OR j.state = 'succeeded')
+       e.origin_job_id,
+       (e.state = 'succeeded' AND (e.stage <> 'hand_pose' OR e.job_state = 'succeeded')
         AND EXISTS (
           SELECT 1 FROM job_output_slots slot JOIN files f ON f.id = slot.file_id AND f.job_id = slot.job_id
-          WHERE slot.job_id = j.id AND f.purpose = 'output' AND f.state IN ('completed', 'verified')
-            AND slot.slot = CASE e.stage WHEN 'segment' THEN 'segments.json'
-              WHEN 'caption' THEN 'captions.json' ELSE 'hand-presence.json' END
+          WHERE slot.job_id = e.job_id AND slot.slot = e.output_slot
+            AND f.purpose = 'output' AND f.state IN ('completed', 'verified')
         )) AS output_available,
        coalesce(logs.links, '[]'::jsonb) AS diagnostics
-     FROM job_effective_stage_runs e JOIN jobs j ON j.id = e.job_id
-     JOIN recordings r ON r.id = j.recording_id
+     FROM visible_stage_runs e
      LEFT JOIN job_stage_runs s ON s.job_id = coalesce(e.execution_job_id, e.job_id) AND s.stage = e.stage
      LEFT JOIN LATERAL (
        SELECT jsonb_agg(jsonb_build_object('id', f.id, 'slot', slot.slot) ORDER BY slot.slot) AS links
        FROM job_output_slots slot JOIN files f ON f.id = slot.file_id AND f.job_id = slot.job_id
-       WHERE slot.job_id = coalesce(e.execution_job_id, e.source_job_id, j.id)
+       WHERE slot.job_id = coalesce(e.origin_job_id, e.job_id)
          AND f.purpose = 'output' AND f.role = 'diagnostic_blob' AND f.state IN ('completed','verified')
          AND split_part(slot.slot, '/', 1) = 'diagnostics' AND split_part(slot.slot, '/', 2) = e.stage
      ) logs ON true
-     WHERE r.id = $2 AND j.clip_id = $3 AND j.kind <> 'clip_plan'
-       AND r.deleted_at IS NULL AND catalog_has_role($1, 'staff')
-       AND NOT EXISTS (
-         SELECT 1 FROM job_rerun_copies c JOIN files f ON f.id = c.file_id
-         WHERE c.job_id = j.id AND c.stage = e.stage AND f.state NOT IN ('completed','verified')
-       )
-     ORDER BY j.created_at DESC, j.id DESC`,
+     ORDER BY e.job_created_at DESC, e.job_id DESC`,
     [staff, recordingId, clipId],
   );
   return rows;
@@ -738,7 +756,7 @@ export async function getRecordingOperations(
     await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     const recording = await recordingSummary(db, staff, recordingId);
     if (!recording) return null;
-    const queries = await db.query<
+    const queries = await executeSql<
       RecordingOperationRow & {
         operations_status: PipelineStatus;
         rejection_code: string | null;
@@ -748,12 +766,14 @@ export async function getRecordingOperations(
         latest_clip_plan_job_id: string | null;
       }
     >(
+      db,
       `${staffRecordingsSql(readOnly)} SELECT * FROM operations WHERE id = $2`,
       [staff, recordingId],
     );
     const jobs = await jobRows(db, staff, recordingId, null);
     const rows = await clipRows(db, staff, recordingId, null);
-    const profile = await db.query<ProfileRow>(
+    const profile = await executeSql<ProfileRow>(
+      db,
       `SELECT p.state, p.reason, p.code, p.capture_source_id, p.allowed_recipe_ids,
        p.recipe_id, p.recipe_sha256, p.matched_at, p.evidence, p.selected_by IS NOT NULL AS manually_selected
      FROM recording_capture_profiles p JOIN recordings r ON r.id = p.recording_id
@@ -896,12 +916,12 @@ export async function getClipOperations(
     const [row] = await clipRows(db, staff, recordingId, clipId);
     if (!row) return null;
     const clip = clipSummary(row);
-    const {
-      rows: [selection],
-    } = await db.query<{ seq: number }>(
-      "SELECT seq FROM clip_result_selections WHERE clip_id = $1 ORDER BY seq DESC LIMIT 1",
-      [clipId],
-    );
+    const [selection] = await drizzle(db)
+      .select({ seq: clipResultSelections.seq })
+      .from(clipResultSelections)
+      .where(eq(clipResultSelections.clipId, clipId))
+      .orderBy(desc(clipResultSelections.seq))
+      .limit(1);
     const jobs = await jobRows(db, staff, recordingId, clipId);
     const stageRows = await clipStageRows(db, staff, recordingId, clipId);
     const views = jobs.map(jobView);

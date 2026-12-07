@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
+import { sql } from "drizzle-orm";
 import {
   inTransaction,
   outputObjectKey,
@@ -32,6 +33,8 @@ import {
   type PartPlan,
 } from "./plan.js";
 import type { MultipartProvider } from "./provider.js";
+import { executeSql } from "../database.js";
+import { claimTransport, releaseTransportClaim } from "./claims.js";
 
 export type TransportDeps = {
   pool: pg.Pool;
@@ -255,20 +258,22 @@ export async function allocateJobOutput(
       // Take the recording FK lock before the job lock, the order used by
       // stage claims. A concurrent claim cannot wait on this job while
       // blocking insertion of the output file's recording reference.
-      await tx.query(
+      await executeSql(
+        tx,
         `SELECT r.id FROM recordings r JOIN jobs j ON j.recording_id = r.id
          WHERE j.id = $1 FOR KEY SHARE OF r`,
         [authority.jobId],
       );
-      await tx.query("SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE", [
+      await executeSql(tx, "SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE", [
         authority.jobId,
       ]);
       const { jobId, recordingId } = await assertJobAuthority(tx, authority);
       await assertResultSlotAuthority(tx, authority, request.slot);
-      const existing = await tx.query<{
+      const existing = await executeSql<{
         file_id: string;
         request_digest: string;
       }>(
+        tx,
         "SELECT file_id, request_digest FROM job_output_slots WHERE job_id = $1 AND slot = $2",
         [jobId, request.slot],
       );
@@ -282,13 +287,14 @@ export async function allocateJobOutput(
       }
       const {
         rows: [inventory],
-      } = await tx.query<{
+      } = await executeSql<{
         kind: string;
         max_output_files: number;
         max_output_bytes: string;
         n: string;
         bytes: string;
       }>(
+        tx,
         `SELECT j.kind, i.max_output_files, i.max_output_bytes::text, count(f.id)::text AS n,
                 COALESCE(sum(f.size_bytes), 0)::text AS bytes
          FROM job_inputs i JOIN jobs j ON j.id = i.job_id
@@ -325,7 +331,8 @@ export async function allocateJobOutput(
           "Job output inventory cap reached",
         );
       const id = randomUUID();
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO files (id, recording_id, job_id, purpose, role, size_bytes, sha256,
            object_key, part_size_bytes, part_count)
          VALUES ($1, $2, $3, 'output', $4, $5, $6, $7, $8, $9)`,
@@ -341,7 +348,8 @@ export async function allocateJobOutput(
           plan.partCount,
         ],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         "INSERT INTO job_output_slots (job_id, slot, file_id, request_digest) VALUES ($1, $2, $3, $4)",
         [jobId, request.slot, id, digest],
       );
@@ -371,18 +379,8 @@ export async function initializeTransport(
   framePlan(file);
   const token = randomUUID();
   const lease = deps.claimLeaseMs ?? 60_000;
-  const claimed = await deps.pool.query(
-    `INSERT INTO file_transport_claims (file_id, transport_epoch, claim_token, expires_at)
-     VALUES ($1, $2, $3, now() + ($4 || ' milliseconds')::interval)
-     ON CONFLICT (file_id) DO UPDATE
-       SET transport_epoch = EXCLUDED.transport_epoch, claim_token = EXCLUDED.claim_token,
-           expires_at = EXCLUDED.expires_at
-       WHERE file_transport_claims.expires_at < now()
-          OR file_transport_claims.transport_epoch <> EXCLUDED.transport_epoch
-     RETURNING claim_token`,
-    [file.id, file.transport_epoch, token, String(lease)],
-  );
-  if (!claimed.rowCount) {
+  const claimed = await claimTransport(deps.pool, file, token, lease);
+  if (!claimed) {
     // Another initializer owns the lease; if it already finished, use that.
     const current = await authorizeFile(deps.pool, fileId, authority);
     if (current.provider_upload_id) return toUploadPlan(current);
@@ -410,7 +408,8 @@ export async function initializeTransport(
     });
     const initiated = upload.initiatedAt ?? nowOf(deps);
     const expires = new Date(initiated.getTime() + TRANSPORT_LIFETIME_MS);
-    const updated = await deps.pool.query(
+    const updated = await executeSql(
+      deps.pool,
       `UPDATE files SET provider_upload_id = $3, state = 'uploading', transport_expires_at = $4
      WHERE id = $1 AND transport_epoch = $2 AND provider_upload_id IS NULL AND state = 'reserved'`,
       [file.id, file.transport_epoch, upload.uploadId, expires],
@@ -424,7 +423,8 @@ export async function initializeTransport(
       // listing shows both the persisted ID and our ID as separate uploads;
       // anything ambiguous is left to the bounded lifecycle / SA-21 reconcile.
       const persisted = (
-        await deps.pool.query<{ provider_upload_id: string | null }>(
+        await executeSql<{ provider_upload_id: string | null }>(
+          deps.pool,
           "SELECT provider_upload_id FROM files WHERE id = $1",
           [file.id],
         )
@@ -449,12 +449,9 @@ export async function initializeTransport(
   } finally {
     // The claim only serializes the in-flight provider call; a retry after any
     // failure reconciles the exact key, so releasing it is always safe.
-    await deps.pool
-      .query(
-        "DELETE FROM file_transport_claims WHERE file_id = $1 AND claim_token = $2",
-        [file.id, token],
-      )
-      .catch(() => undefined);
+    await releaseTransportClaim(deps.pool, file.id, token).catch(
+      () => undefined,
+    );
   }
   return toUploadPlan(await authorizeFile(deps.pool, fileId, authority));
 }
@@ -628,10 +625,12 @@ export async function journalReceipts(
     receipts.set(raw.partNumber, { etag: normalizeEtag(raw.etag), size });
   }
   const numbers = [...receipts.keys()].sort((a, b) => a - b);
-  const stored = await deps.pool.query<{ part_number: number; etag: string }>(
-    `SELECT part_number, etag FROM file_part_receipts
-     WHERE file_id = $1 AND transport_epoch = $2 AND part_number = ANY($3)`,
-    [file.id, epoch, numbers],
+  const stored = await executeSql<{ part_number: number; etag: string }>(
+    deps.pool,
+    sql`SELECT part_number, etag FROM file_part_receipts
+        WHERE file_id = ${file.id}
+          AND transport_epoch = ${epoch}
+          AND part_number = ANY(${sql.param(numbers)}::integer[])`,
   );
   if (file.transport_epoch !== epoch)
     throw new TransportError("conflict", "Stale transport epoch");
@@ -675,7 +674,8 @@ export async function journalReceipts(
       assertWritable(locked, epoch, nowOf(deps));
       for (const n of todo) {
         const want = receipts.get(n)!;
-        const res = await tx.query(
+        const res = await executeSql(
+          tx,
           `INSERT INTO file_part_receipts (file_id, transport_epoch, part_number, etag, size_bytes, corroborated_at)
            VALUES ($1, $2, $3, $4, $5, now()) ON CONFLICT DO NOTHING`,
           [file.id, epoch, n, want.etag, String(want.size)],
@@ -685,7 +685,8 @@ export async function journalReceipts(
           continue;
         }
         // Raced with a replay or a re-uploaded part: provider already confirmed this ETag.
-        const upd = await tx.query(
+        const upd = await executeSql(
+          tx,
           `UPDATE file_part_receipts SET etag = $4, corroborated_at = now()
            WHERE file_id = $1 AND transport_epoch = $2 AND part_number = $3 AND etag <> $4`,
           [file.id, epoch, n, want.etag],

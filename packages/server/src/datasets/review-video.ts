@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { uuid } from "../catalog/catalog.js";
 import { CatalogError, toCatalogError } from "../catalog/errors.js";
 import {
@@ -37,7 +38,8 @@ export async function issueReviewClipVideo(
   try {
     ({
       rows: [file],
-    } = await deps.pool.query<VideoRow>(
+    } = await executeSql<VideoRow>(
+      deps.pool,
       `WITH selected AS (${SELECTED_REVIEW_CLIPS} WHERE c.id = $3),
          members AS (${REVIEW_MEMBERS})
        SELECT video.object_key, video.size_bytes::text

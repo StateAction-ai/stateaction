@@ -1,3 +1,5 @@
+import { DrizzleQueryError } from "drizzle-orm/errors";
+
 export type CatalogErrorCode =
   | "conflict"
   | "idempotency_conflict"
@@ -33,6 +35,7 @@ const SQLSTATE: Record<string, CatalogErrorCode> = {
 };
 
 export function toCatalogError(error: unknown): unknown {
+  if (error instanceof DrizzleQueryError) error = error.cause;
   if (error instanceof CatalogError) return error;
   const state = (error as { code?: unknown })?.code;
   if (typeof state === "string" && SQLSTATE[state])

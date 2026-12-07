@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { issueHostedDevMedia } from "./hosted-dev-media.js";
 import { GetObjectCommand, type S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -153,7 +154,8 @@ export async function issueRead(
   try {
     ({
       rows: [row],
-    } = await deps.pool.query<{ object_key: string; size_bytes: string }>(
+    } = await executeSql<{ object_key: string; size_bytes: string }>(
+      deps.pool,
       `SELECT f.object_key, f.size_bytes::text
        FROM clips c
        JOIN jobs j ON j.id = c.job_id AND j.recording_id = c.recording_id AND j.state = 'succeeded'
@@ -228,7 +230,8 @@ export async function issueRecordingRead(
   try {
     ({
       rows: [row],
-    } = await deps.pool.query<{ object_key: string; size_bytes: string }>(
+    } = await executeSql<{ object_key: string; size_bytes: string }>(
+      deps.pool,
       `SELECT f.object_key, f.size_bytes::text
        FROM recordings rec
        JOIN jobs view ON view.id = coalesce(CASE WHEN $5::uuid IS NOT NULL THEN $4::uuid END,
