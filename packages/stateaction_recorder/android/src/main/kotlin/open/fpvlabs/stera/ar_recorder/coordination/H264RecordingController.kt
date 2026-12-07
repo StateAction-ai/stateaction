@@ -25,6 +25,7 @@ import open.fpvlabs.stera.ar_recorder.encoding.H264PreflightException
 import open.fpvlabs.stera.ar_recorder.encoding.H264RgbEncoder
 import open.fpvlabs.stera.ar_recorder.data.h264.FramePts
 import open.fpvlabs.stera.ar_recorder.geometry.H264Calibration
+import open.fpvlabs.stera.ar_recorder.geometry.RecordingOrientation
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -53,8 +54,12 @@ class H264RecordingController(
     private val pending = LinkedHashMap<Long, Pending>()
     private val pts = FramePts()
     private val gate = CameraTimestampGate()
-    /** Saved-raster calibration for exactly the pixels this take encodes (identity: no crop/resize/rotation). */
-    val calibration = H264Calibration(encoderProfile.width, encoderProfile.height)
+    /** Take-locked clockwise rotation (0/90/180/270) from gravity so encoded frames are always upright. */
+    val rotationCwDegrees: Int
+    /** Effective encoder profile with dimensions rotated to match the upright saved raster. */
+    val encodedProfile: H264EncoderProfile
+    /** Saved-raster calibration for exactly the upright pixels this take encodes. */
+    val calibration: H264Calibration
     private val queuedWrites = AtomicInteger()
     private val queuedVideoBytes = AtomicLong()
     private val peakQueuedVideoBytes = AtomicLong()
@@ -94,19 +99,32 @@ class H264RecordingController(
         camera2CalibrationMetadata = H264Evidence.camera2CalibrationMetadata(intrinsicCal, lensDist)
         rgbClock = if (realtimeCameraClock) H264Evidence.CAMERA_CLOCK else H264Evidence.SIMULATION_RECEIPT_CLOCK
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+        val lensFacingBack = (characteristics.get(CameraCharacteristics.LENS_FACING)
+            ?: CameraCharacteristics.LENS_FACING_BACK) != CameraCharacteristics.LENS_FACING_FRONT
+        val gravity = RecordingOrientation.sampleGravity(sensors, writerHandler)
+        val displayRotationCcw = RecordingOrientation.currentDisplayRotationCcwDegrees(context)
+        rotationCwDegrees = RecordingOrientation.uprightRotationCwDegrees(
+            sensorOrientation = sensorOrientation,
+            lensFacingBack = lensFacingBack,
+            gravity = gravity,
+            displayRotationDegreesCcw = displayRotationCcw,
+        )
+        encodedProfile = encoderProfile.rotated(rotationCwDegrees)
+        calibration = H264Calibration(encodedProfile.width, encodedProfile.height, rotationCwDegrees)
         val plan = H264Evidence.SensorPlan(rgbClock, imuRequested,
             sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null, sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null,
             depthRequested, depthSupported)
         val before = SystemClock.elapsedRealtimeNanos()
         val epoch = System.currentTimeMillis() * 1_000_000L
         anchor = H264Evidence.Anchor(before, epoch, SystemClock.elapsedRealtimeNanos())
-        encoder = H264RgbEncoder(encoderProfile, ::onAccessUnit)
+        encoder = H264RgbEncoder(encodedProfile, ::onAccessUnit, rotationCwDegrees)
         val profile = mutableMapOf<String, Any?>(
-            "recording_id" to recordingId, "rgb_profile" to encoderProfile.name,
-            "qualification" to if (encoderProfile.simulation) "simulation_only" else "unqualified",
+            "recording_id" to recordingId, "rgb_profile" to encodedProfile.name,
+            "qualification" to if (encodedProfile.simulation) "simulation_only" else "unqualified",
             "encoder" to mapOf("codec" to "h264", "profile" to "main", "name" to encoderLabel(encoder.codecName),
-                "hardware" to encoder.hardware, "width" to encoderProfile.width, "height" to encoderProfile.height,
-                "fps" to encoderProfile.fps, "bitrate" to encoderProfile.bitrate, "b_frames" to 0, "idr_interval_seconds" to 1),
+                "hardware" to encoder.hardware, "width" to encodedProfile.width, "height" to encodedProfile.height,
+                "fps" to encodedProfile.fps, "bitrate" to encodedProfile.bitrate, "b_frames" to 0, "idr_interval_seconds" to 1),
             "limits" to mapOf("pending_frames" to CaptureProtocol.MAX_PENDING, "access_unit_bytes" to CaptureProtocol.MAX_ACCESS_UNIT,
                 "max_queued_encoded_bytes" to MAX_QUEUED_VIDEO_BYTES.toInt()),
         )
@@ -220,8 +238,8 @@ class H264RecordingController(
                 }
                 lastImageNs = image.timestamp
                 metrics.lastCapturedRgbTimestampNs = image.timestamp
-                metrics.actualVideoWidth = image.width
-                metrics.actualVideoHeight = image.height
+                metrics.actualVideoWidth = encodedProfile.width
+                metrics.actualVideoHeight = encodedProfile.height
                 metrics.rgbTimestampRange.record(image.timestamp)
                 true
             }
@@ -261,8 +279,9 @@ class H264RecordingController(
     }
 
     fun terminalStats(): Map<String, Any?> = mapOf(
-        "recording_id" to recordingId, "profile" to encoderProfile.name,
-        "qualification" to if (encoderProfile.simulation) "simulation_only" else "unqualified",
+        "recording_id" to recordingId, "profile" to encodedProfile.name,
+        "rotation_cw_degrees" to rotationCwDegrees,
+        "qualification" to if (encodedProfile.simulation) "simulation_only" else "unqualified",
         "camera_clock" to rgbClock, "camera_clock_source_realtime" to realtimeCameraClock,
         "encoder" to encoder.identity(), "unresolved_encoder_identities" to pending.size,
         "camera_image_unavailable" to cameraImageUnavailable, "pre_acquisition_backpressure_skips" to backpressureSkips,

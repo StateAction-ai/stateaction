@@ -68,16 +68,15 @@ data class SavedRaster(
     }
 
     /**
-     * Canonical pinhole intrinsics of the saved raster, `K' = M * K` (ARCore exposes no distortion).
-     * Supported ONLY for axis-aligned identity/crop/resize (no rotation, no mirror): a rotation or mirror
-     * changes the camera basis/pose convention, which a bare focal/principal-point map cannot express, so those
-     * are refused here. [sourceToSaved] and [mapPoint] remain general pixel-transform helpers only.
+     * Canonical pinhole intrinsics of the saved raster (ARCore exposes no distortion).
+     * Supported for crop, resize, and clockwise quarter-turn rotations (0/90/180/270) in the right-handed
+     * rotated camera optical frame. Horizontal mirroring is refused because it flips handedness.
      */
     fun intrinsics(source: Map<String, Any>): Map<String, Any> {
         fun num(key: String) = (source[key] as? Number)?.toDouble()
             ?: throw IllegalArgumentException("Calibration is missing $key")
-        require(rotationCwDegrees == 0 && !mirrorHorizontal) {
-            "Canonical intrinsics support only identity/crop/resize; rotation/mirror need an explicit basis change"
+        require(!mirrorHorizontal) {
+            "Canonical intrinsics do not support horizontal mirroring; mirroring flips handedness"
         }
         val w = num("imageWidth").toInt(); val h = num("imageHeight").toInt()
         require(w == sourceWidth && h == sourceHeight) {
@@ -87,11 +86,11 @@ data class SavedRaster(
         require(fx.isFinite() && fy.isFinite() && fx > 0 && fy > 0) { "Non-positive focal length" }
         val cx = num("principalPointX"); val cy = num("principalPointY")
         require(cx.isFinite() && cy.isFinite()) { "Non-finite principal point" }
-        val m = sourceToSaved()
+        val sx = scaledWidth.toDouble() / cropWidth
+        val sy = scaledHeight.toDouble() / cropHeight
         val pp = mapPoint(cx, cy)
-        // Without rotation/mirror each saved axis is scaled by exactly its own source axis.
-        val fxSaved = m[0] * fx
-        val fySaved = m[4] * fy
+        val fxSaved = if (quarterTurn) sy * fy else sx * fx
+        val fySaved = if (quarterTurn) sx * fx else sy * fy
         return linkedMapOf(
             "focalLengthX" to fxSaved, "focalLengthY" to fySaved,
             "principalPointX" to pp[0], "principalPointY" to pp[1],

@@ -41,13 +41,34 @@ class SavedRasterTest {
         assertEquals(480, out["imageWidth"]); assertEquals(360, out["imageHeight"])
     }
 
-    @Test fun quarterTurnSwapsDimensionsButHasNoCanonicalIntrinsics() {
-        val raster = SavedRaster(640, 480, rotationCwDegrees = 90)
-        assertEquals(480, raster.savedWidth); assertEquals(640, raster.savedHeight)
-        assertThrows(IllegalArgumentException::class.java) { raster.intrinsics(k) }
+    @Test fun quarterTurnAndHalfTurnRotateIntrinsicsInRightHandedCameraFrame() {
+        val r90 = SavedRaster(640, 480, rotationCwDegrees = 90)
+        assertEquals(480, r90.savedWidth); assertEquals(640, r90.savedHeight)
+        val k90 = r90.intrinsics(k)
+        assertEquals(510.0, k90.d("focalLengthX"), 1e-9)
+        assertEquals(500.0, k90.d("focalLengthY"), 1e-9)
+        assertEquals(479.0 - 237.0, k90.d("principalPointX"), 1e-9)
+        assertEquals(318.0, k90.d("principalPointY"), 1e-9)
+        assertEquals(480, k90["imageWidth"]); assertEquals(640, k90["imageHeight"])
         // a source corner lands on the matching saved corner
-        assertArrayEquals(doubleArrayOf(479.0, 0.0), raster.mapPoint(0.0, 0.0), 1e-9)
-        assertArrayEquals(doubleArrayOf(0.0, 639.0), raster.mapPoint(639.0, 479.0), 1e-9)
+        assertArrayEquals(doubleArrayOf(479.0, 0.0), r90.mapPoint(0.0, 0.0), 1e-9)
+        assertArrayEquals(doubleArrayOf(0.0, 639.0), r90.mapPoint(639.0, 479.0), 1e-9)
+
+        val r180 = SavedRaster(640, 480, rotationCwDegrees = 180)
+        val k180 = r180.intrinsics(k)
+        assertEquals(500.0, k180.d("focalLengthX"), 1e-9)
+        assertEquals(510.0, k180.d("focalLengthY"), 1e-9)
+        assertEquals(639.0 - 318.0, k180.d("principalPointX"), 1e-9)
+        assertEquals(479.0 - 237.0, k180.d("principalPointY"), 1e-9)
+        assertEquals(640, k180["imageWidth"]); assertEquals(480, k180["imageHeight"])
+
+        val r270 = SavedRaster(640, 480, rotationCwDegrees = 270)
+        val k270 = r270.intrinsics(k)
+        assertEquals(510.0, k270.d("focalLengthX"), 1e-9)
+        assertEquals(500.0, k270.d("focalLengthY"), 1e-9)
+        assertEquals(237.0, k270.d("principalPointX"), 1e-9)
+        assertEquals(639.0 - 318.0, k270.d("principalPointY"), 1e-9)
+        assertEquals(480, k270["imageWidth"]); assertEquals(640, k270["imageHeight"])
     }
 
     @Test fun mirrorAndRotate270AreInvertibleBijectionsOnPixelGrid() {
@@ -69,7 +90,9 @@ class SavedRasterTest {
         val raster = SavedRaster(640, 480, mirrorHorizontal = true)
         assertArrayEquals(doubleArrayOf(639.0 - 318.0, 237.0), raster.mapPoint(318.0, 237.0), 1e-9)
         assertThrows(IllegalArgumentException::class.java) { raster.intrinsics(k) }
-        assertThrows(IllegalArgumentException::class.java) { SavedRaster(640, 480, rotationCwDegrees = 180).intrinsics(k) }
+        assertThrows(IllegalArgumentException::class.java) {
+            SavedRaster(640, 480, rotationCwDegrees = 90, mirrorHorizontal = true).intrinsics(k)
+        }
     }
 
     @Test fun calibrationForAnotherRasterIsRejected() {
