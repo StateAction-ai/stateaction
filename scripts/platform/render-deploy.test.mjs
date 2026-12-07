@@ -8,11 +8,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  STAFF_GRANT_SQL,
+  staffGrantQueries,
   cli,
   extractLiveRefs,
   googleOauthEnv,
@@ -191,9 +192,20 @@ test("google env file parsing needs both values and never defaults", () => {
 });
 
 test("the staff grant is parameterized, idempotent and only touches the staff role", () => {
-  assert.match(STAFF_GRANT_SQL.find, /\$1/);
-  assert.match(STAFF_GRANT_SQL.grant, /VALUES \(\$1, 'staff', true/);
-  assert.match(STAFF_GRANT_SQL.grant, /ON CONFLICT \(user_id, role\)/);
+  const requireServerDependency = createRequire(
+    new URL("../../packages/server/package.json", import.meta.url),
+  );
+  const { sql } = requireServerDependency("drizzle-orm");
+  const { PgDialect } = requireServerDependency("drizzle-orm/pg-core");
+  const dialect = new PgDialect();
+  const queries = staffGrantQueries(sql);
+  const find = dialect.sqlToQuery(queries.find("a.b@example.com"));
+  const grant = dialect.sqlToQuery(queries.grant("opaque-user-id"));
+  assert.match(find.sql, /lower\(\$1\)/);
+  assert.deepEqual(find.params, ["a.b@example.com"]);
+  assert.match(grant.sql, /VALUES \(\$1, 'staff', true/);
+  assert.match(grant.sql, /ON CONFLICT \(user_id, role\)/);
+  assert.deepEqual(grant.params, ["opaque-user-id"]);
   assert.ok(validEmail("a.b@example.com"));
   for (const bad of ["", "no-at", "a b@c.d", "x'; drop table access;--@e.f g"])
     assert.ok(!validEmail(bad), bad);

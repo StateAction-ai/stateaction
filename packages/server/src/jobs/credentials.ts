@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import {
@@ -22,11 +23,12 @@ const NEVER = new Date(0);
 export class StageBootstrapLookup {
   constructor(protected readonly pool: Db) {}
   async stage(sha256: string): Promise<ServiceCredentialRecord | null> {
-    const { rows } = await this.pool.query<{
+    const { rows } = await executeSql<{
       job_id: string;
       stage: Stage;
       start_deadline: Date;
     }>(
+      this.pool,
       `SELECT c.job_id, c.stage, c.start_deadline FROM job_stage_claims c JOIN jobs j ON j.id = c.job_id
        WHERE c.bootstrap_token_sha256 = $1 AND c.claimed_at IS NULL
          AND j.state IN ('submitting', 'submit_unknown', 'running')`,
@@ -61,10 +63,11 @@ export class BootstrapCapabilityStore
   async findByTokenSha256(
     sha256: string,
   ): Promise<ServiceCredentialRecord | null> {
-    const { rows } = await this.pool.query<{
+    const { rows } = await executeSql<{
       id: string;
       start_deadline: Date | null;
     }>(
+      this.pool,
       `SELECT id, start_deadline FROM jobs
        WHERE bootstrap_token_sha256 = $1 AND state IN ('submitting', 'submit_unknown')
          AND claimed_at IS NULL AND recipe IS NULL
@@ -104,7 +107,7 @@ export class ControllerCapabilityStore implements ServiceCredentialStore {
   async findByTokenSha256(
     sha256: string,
   ): Promise<ServiceCredentialRecord | null> {
-    const { rows } = await this.pool.query<{
+    const { rows } = await executeSql<{
       credential_id: string;
       kind: ServiceKind;
       audience: string;
@@ -112,6 +115,7 @@ export class ControllerCapabilityStore implements ServiceCredentialStore {
       expires_at: Date;
       revoked_at: Date | null;
     }>(
+      this.pool,
       `SELECT credential_id, kind, audience, scopes, expires_at, revoked_at
        FROM service_capabilities WHERE token_sha256 = $1`,
       [sha256],
@@ -154,7 +158,8 @@ export async function issueControllerCapability(
     scopes: input.scopes,
     ttlSeconds: input.ttlSeconds,
   });
-  await owner.query(
+  await executeSql(
+    owner,
     `INSERT INTO service_capabilities (credential_id, token_sha256, kind, audience, scopes, label, expires_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [

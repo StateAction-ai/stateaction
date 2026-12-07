@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type pg from "pg";
 import type {
   ClipListItem,
@@ -36,7 +37,6 @@ type ClipRow = {
   range: SourceFrameRange | null;
   live_job_id: string | null;
   selected_job_id: string | null;
-  started_at: Date;
   created_at: Date;
   cursor_created_at: string;
   owner_user_id: string;
@@ -60,10 +60,9 @@ type ClipRow = {
   can_read_original: boolean;
 };
 
-// Filter and page over stored facts before rendering a DAG or reading an object.
-const selectClips = `
+const clipReadSql = (scope: string) => `
   SELECT c.id, c.recording_id, c.plan_version, c.ordinal, c.live_job_id, c.selected_job_id,
-    c.created_at, c.created_at::text AS cursor_created_at, r.started_at, r.owner_user_id,
+    c.created_at, c.created_at::text AS cursor_created_at, r.owner_user_id,
     u.name AS collector_name,
     ${recordingNameSql(
       "r",
@@ -84,9 +83,9 @@ const selectClips = `
     END AS duration_ns,
     CASE
       WHEN c.start_ordinal IS NULL OR (c.start_ordinal = 0 AND c.end_ordinal = p.frame_count) THEN NULL
-      WHEN p.plan -> 'spans' -> (c.ordinal + 1) ->> 'start_ordinal' = c.end_ordinal::text
-        AND (p.plan -> 'spans' -> (c.ordinal + 1) ->> 'start_ts_ns')::bigint > c.end_ts_ns
-      THEN ((p.plan -> 'spans' -> (c.ordinal + 1) ->> 'start_ts_ns')::bigint - c.start_ts_ns)::text
+      WHEN next_span.span ->> 'start_ordinal' = c.end_ordinal::text
+        AND (next_span.span ->> 'start_ts_ns')::bigint > c.end_ts_ns
+      THEN ((next_span.span ->> 'start_ts_ns')::bigint - c.start_ts_ns)::text
       ELSE (c.end_ts_ns - c.start_ts_ns)::text
     END AS source_playback_duration_ns,
     live.state AS job_state, live.error_code, live.recipe IS NOT NULL AS has_recipe,
@@ -117,6 +116,9 @@ const selectClips = `
   JOIN recordings r ON r.id = c.recording_id AND r.deleted_at IS NULL
   JOIN "user" u ON u.id = r.owner_user_id
   JOIN clip_plans p ON p.recording_id = c.recording_id AND p.version = c.plan_version
+  CROSS JOIN LATERAL (
+    SELECT p.plan -> 'spans' -> (c.ordinal + 1) AS span
+  ) next_span
   LEFT JOIN jobs live ON live.id = c.live_job_id
   LEFT JOIN jobs chosen ON chosen.id = c.selected_job_id AND chosen.state = 'succeeded'
   LEFT JOIN cached_processing_imports i ON i.job_id = chosen.id
@@ -141,7 +143,7 @@ const selectClips = `
       AND selection_revision = selection.seq
     ORDER BY revision DESC LIMIT 1
   ) review ON chosen.id IS NOT NULL
-  WHERE catalog_has_role($1, 'staff')`;
+  WHERE catalog_has_role($1, 'staff') AND (${scope})`;
 
 async function effectiveDag(
   pool: pg.Pool,
@@ -255,7 +257,7 @@ export function persistedClipReads(
     item(row, await effectiveDag(pool, row.live_job_id, row.has_recipe));
   const find = async (staff: string, clipId: string) =>
     (
-      await pool.query<ClipRow>(`${selectClips} AND c.id = $2`, [
+      await executeSql<ClipRow>(pool, clipReadSql("c.id = $2"), [
         staff,
         uuid(clipId, "clipId"),
       ])
@@ -266,12 +268,12 @@ export function persistedClipReads(
       if (!Number.isInteger(limit) || limit < 1 || limit > 100)
         throw new CatalogError("invalid_request", "Clip limit must be 1–100");
       const [cursorTime, cursorId] = cursorOf(query.cursor);
-      const { rows } = await pool.query<ClipRow>(
+      const { rows } = await executeSql<ClipRow>(
+        pool,
         `WITH candidates AS (
-           ${selectClips}
-           AND ($2::uuid IS NULL OR c.recording_id = $2)
-           AND ($3::text IS NULL OR r.owner_user_id = $3)
-           AND ($4::timestamptz IS NULL OR (c.created_at, c.id) > ($4, $5::uuid))
+           ${clipReadSql(`($2::uuid IS NULL OR c.recording_id = $2)
+             AND ($3::text IS NULL OR r.owner_user_id = $3)
+             AND ($4::timestamptz IS NULL OR (c.created_at, c.id) > ($4, $5::uuid))`)}
          )
          SELECT * FROM candidates WHERE ($6::text IS NULL OR pipeline_state = $6)
            AND ($7::text IS NULL OR review_status = $7)
@@ -333,7 +335,8 @@ export function persistedClipReads(
         ref.source !== selected.source
       )
         return null;
-      const { rows: viewerChunks } = await pool.query<ClipViewerChunk>(
+      const { rows: viewerChunks } = await executeSql<ClipViewerChunk>(
+        pool,
         `SELECT c.id AS "chunkId", c.source_start_ns::text AS "startNs", c.source_end_ns::text AS "endNs"
          FROM clips c JOIN jobs j ON j.id = c.job_id
          WHERE c.job_id = $1 AND j.result_manifest_sha256 = $2 AND j.state = 'succeeded'
@@ -374,13 +377,14 @@ export function persistedClipReads(
     async getRecording(staff, recordingId) {
       const {
         rows: [rec],
-      } = await pool.query<{
+      } = await executeSql<{
         started_at: Date;
         state: JobState | null;
         plan: ClipPlanV1 | null;
         plan_version: number | null;
         status: string;
       }>(
+        pool,
         `SELECT r.started_at, r.status, j.state, p.plan, p.version AS plan_version
          FROM recordings r LEFT JOIN jobs j ON j.id = r.current_job_id
          LEFT JOIN LATERAL (
@@ -389,8 +393,9 @@ export function persistedClipReads(
         [staff, uuid(recordingId, "recordingId")],
       );
       if (!rec) return null;
-      const { rows } = await pool.query<ClipRow>(
-        `${selectClips} AND c.recording_id = $2 AND c.plan_version = $3 ORDER BY c.ordinal`,
+      const { rows } = await executeSql<ClipRow>(
+        pool,
+        `${clipReadSql("c.recording_id = $2 AND c.plan_version = $3")} ORDER BY c.ordinal`,
         [staff, recordingId, rec.plan_version],
       );
       const clips = [];

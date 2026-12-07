@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type pg from "pg";
 import {
   contractMaxBytes,
@@ -91,7 +92,8 @@ async function acceptedJob(
 ): Promise<Accepted | null> {
   if (!UUID.test(recordingId) || (viewJobId && !UUID.test(viewJobId)))
     return null;
-  const { rows } = await pool.query<Accepted>(
+  const { rows } = await executeSql<Accepted>(
+    pool,
     `SELECT j.id AS job_id, rec.id AS recording_id, j.kind,
               (j.derived_from_job_id IS NOT NULL) AS derived, j.source_manifest_sha256
      FROM recordings rec
@@ -181,7 +183,7 @@ async function readPart(
 }
 
 async function annotationFiles(pool: AnnotationDeps["pool"], jobId: string) {
-  const { rows: files } = await pool.query<{
+  const { rows: files } = await executeSql<{
     slot: string;
     object_key: string | null;
     size_bytes: string | null;
@@ -189,6 +191,7 @@ async function annotationFiles(pool: AnnotationDeps["pool"], jobId: string) {
     sha256: string | null;
     producer_job_id: string | null;
   }>(
+    pool,
     `SELECT s.slot, f.object_key, f.size_bytes::text, f.sha256, coalesce(c.original_job_id, f.job_id) AS producer_job_id,
             (r.state IS NOT NULL AND r.state <> 'succeeded') AS stage_not_succeeded
      FROM job_output_slots s
@@ -292,7 +295,8 @@ export async function loadBoundClipAnnotations(
 ): Promise<RecordingAnnotationsDocument | null> {
   const {
     rows: [job],
-  } = await deps.pool.query<Accepted>(
+  } = await executeSql<Accepted>(
+    deps.pool,
     `SELECT j.id AS job_id, j.recording_id, j.kind,
             (j.derived_from_job_id IS NOT NULL) AS derived, j.source_manifest_sha256
        FROM jobs j
@@ -423,13 +427,14 @@ export async function listReviewRecordings(
   staffUserId: string,
   limit = 100,
 ): Promise<ReviewRecordingRow[]> {
-  const { rows } = await pool.query<{
+  const { rows } = await executeSql<{
     id: string;
     started_at: Date;
     import_title: string | null;
     collector: string;
     size: string | null;
   }>(
+    pool,
     `SELECT rec.id, rec.started_at, i.evidence -> 'attribution' ->> 'title' AS import_title, u.name AS collector,
        (SELECT coalesce(sum(f.size_bytes) FILTER (WHERE f.role = 'source_mcap'),
          sum(f.size_bytes))::text FROM files f
@@ -477,11 +482,12 @@ export async function loadReviewExtras(
   const job = await acceptedJob(pool, staffUserId, recordingId, jobId);
   if (!job || job.job_id !== jobId) return null;
   const rec = (
-    await pool.query<{
+    await executeSql<{
       started_at: Date;
       has_video: boolean;
       import_title: string | null;
     }>(
+      pool,
       `SELECT rec.started_at, i.evidence -> 'attribution' ->> 'title' AS import_title,
               EXISTS (
                 SELECT 1 FROM job_output_slots s
@@ -498,7 +504,8 @@ export async function loadReviewExtras(
     )
   ).rows[0]!;
   const clips = (
-    await pool.query<{ id: string; s: string; e: string }>(
+    await executeSql<{ id: string; s: string; e: string }>(
+      pool,
       `SELECT id, source_start_ns::text AS s, source_end_ns::text AS e
        FROM clips WHERE job_id = $1 ORDER BY ordinal LIMIT 5000`,
       [job.job_id],

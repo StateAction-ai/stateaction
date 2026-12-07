@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { inTransaction } from "../catalog/catalog.js";
+import { executeSql } from "../database.js";
 
 /**
  * EXPLICIT local-seed/test fixture step, owner credential only. It establishes
@@ -18,7 +19,8 @@ export async function establishFixtureAdmission(
   input: { recordingId: string; firstJobId: string; recordedBy?: string },
 ): Promise<{ permissionRef: string }> {
   return inTransaction(ownerPool, async (tx) => {
-    const { rows } = await tx.query<{ owner: string; sha: string | null }>(
+    const { rows } = await executeSql<{ owner: string; sha: string | null }>(
+      tx,
       "SELECT owner_user_id AS owner, source_manifest_sha256 AS sha FROM recordings WHERE id = $1 FOR UPDATE",
       [input.recordingId],
     );
@@ -26,7 +28,8 @@ export async function establishFixtureAdmission(
     if (!rec?.sha)
       throw new Error("Fixture admission needs a sealed recording");
     let permission = (
-      await tx.query<{ id: string; ref: string }>(
+      await executeSql<{ id: string; ref: string }>(
+        tx,
         "SELECT id, permission_ref AS ref FROM ingest_permissions WHERE owner_user_id = $1 AND status = 'active'",
         [rec.owner],
       )
@@ -34,7 +37,8 @@ export async function establishFixtureAdmission(
     if (!permission) {
       const ref = `fixture-${createHash("sha256").update(rec.owner).digest("hex").slice(0, 16)}`;
       const id = randomUUID();
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO ingest_permissions (id, permission_ref, owner_user_id, pilot_scope, covers_capture,
            covers_processing, evidence_ref, recorded_by)
          VALUES ($1, $2, $3, 'local-fixture', true, true, 'fixture:local-only synthetic evidence', $4)`,
@@ -42,7 +46,8 @@ export async function establishFixtureAdmission(
       );
       permission = { id, ref };
     }
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recording_registrations (recording_id, owner_user_id, request_sha256, ingest_permission_id, permission_ref)
        VALUES ($1, $2, $3, $4, $5) ON CONFLICT (recording_id) DO NOTHING`,
       [
@@ -55,13 +60,15 @@ export async function establishFixtureAdmission(
         permission.ref,
       ],
     );
-    const files = await tx.query<{ inventory: unknown }>(
+    const files = await executeSql<{ inventory: unknown }>(
+      tx,
       `SELECT coalesce(jsonb_agg(jsonb_build_object('fileId', id, 'role', role, 'sizeBytes', size_bytes::text,
                 'sha256', sha256, 'required', required) ORDER BY id), '[]') AS inventory
        FROM files WHERE recording_id = $1 AND purpose = 'source' AND state NOT IN ('cancelled', 'failed', 'expired')`,
       [input.recordingId],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recording_seals (recording_id, request_sha256, source_manifest_sha256, inventory)
        VALUES ($1, $2, $3, $4) ON CONFLICT (recording_id) DO NOTHING`,
       [
@@ -73,7 +80,8 @@ export async function establishFixtureAdmission(
         JSON.stringify(files.rows[0]!.inventory),
       ],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recording_admissions (recording_id, source_manifest_sha256, outcome, job_id,
          ingest_permission_id, permission_ref, capture_format, rgb_profile, capture_config_sha256,
          close_status, clock_domains, declared_files, calibration_file_ids, counts, channel_count, simulation)

@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { randomUUID } from "node:crypto";
 import {
   validateBytes,
@@ -361,7 +362,8 @@ export function jobHandlers(deps: () => JobsDeps) {
               // Either arrival order converges here: the evidence may be the
               // last fact an already verified result was waiting for.
               await advanceQuietly(d, jobId);
-              const held = await d.pool.query(
+              const held = await executeSql(
+                d.pool,
                 "SELECT 1 FROM dispatch_admission WHERE slot = 1 AND job_id = $1",
                 [jobId],
               );

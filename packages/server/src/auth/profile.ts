@@ -1,7 +1,10 @@
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { CLIENT_HEADER } from "./guard.js";
 import { parseDisplayName, DISPLAY_NAME_MESSAGES } from "./display-name.js";
 import { errorResponse, successResponse } from "./http.js";
 import { authRuntime, withHuman, type AuthRuntime } from "./runtime.js";
+import { user } from "./schema.js";
 
 /** The only value the browser console sends in X-StateAction-Client. */
 export const WEB_CLIENT = "web";
@@ -146,16 +149,11 @@ export function profileRoute(
           );
 
         try {
-          const { rows } = await runtime.pool.query<{
-            id: string;
-            email: string;
-            name: string;
-          }>(
-            `UPDATE "user" SET "name" = $1, "updatedAt" = CURRENT_TIMESTAMP
-               WHERE "id" = $2 RETURNING "id", "email", "name"`,
-            [parsed.value, principal.userId],
-          );
-          const row = rows[0];
+          const [row] = await drizzle(runtime.pool)
+            .update(user)
+            .set({ name: parsed.value, updatedAt: sql`CURRENT_TIMESTAMP` })
+            .where(eq(user.id, principal.userId))
+            .returning({ id: user.id, email: user.email, name: user.name });
           if (!row)
             return errorResponse(
               "unauthenticated",

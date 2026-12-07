@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type { CompiledGraph, RecipeV1 } from "@stateaction/contracts";
 import defaultGraph from "../../../../recipes/compiled/egocentric_default.json" with { type: "json" };
 import minimalGraph from "../../../../examples/compiled/minimal_stub.json" with { type: "json" };
@@ -64,8 +65,7 @@ const STAFF_RECIPE_JOBS = `WITH staff AS (
   SELECT catalog_has_role($1, 'staff') AS ok
 ), usage_jobs AS (
   SELECT j.id AS job_id, r.id AS recording_id, j.recipe, (g.job_id IS NOT NULL) AS has_graph, r.started_at, j.created_at,
-    coalesce(g.recipe_ref, j.recipe ->> 'recipeId', i.originating_recipe_ref ->> 'recipeId',
-      i.originating_recipe_ref ->> 'workflowId') AS recipe_id,
+    recipe_identity.recipe_id,
     (j.state = 'succeeded' AND j.result_manifest_sha256 IS NOT NULL) AS result_available,
     (j.id = r.current_job_id OR c.live_job_id = j.id OR c.selected_job_id = j.id) AS current,
     CASE WHEN j.state = 'succeeded' AND j.derived_from_job_id IS NULL AND costs.cost_complete AND c.end_ts_ns > c.start_ts_ns
@@ -76,21 +76,32 @@ const STAFF_RECIPE_JOBS = `WITH staff AS (
   LEFT JOIN job_recipe_graph_definitions g ON g.job_id = j.id
   LEFT JOIN review_clips c ON c.id = j.clip_id
   LEFT JOIN cached_processing_imports i ON i.job_id = j.id AND i.manifest_sha256 = j.result_manifest_sha256
+  CROSS JOIN LATERAL (
+    SELECT coalesce(g.recipe_ref, j.recipe ->> 'recipeId',
+      i.originating_recipe_ref ->> 'recipeId',
+      i.originating_recipe_ref ->> 'workflowId') AS recipe_id
+  ) recipe_identity
   ${JOB_COST_LATERAL}
   WHERE (SELECT ok FROM staff) AND (g.recipe_ref IS NOT NULL OR j.recipe IS NOT NULL OR i.originating_recipe_ref IS NOT NULL)
-    AND ($2::text IS NULL OR coalesce(g.recipe_ref, j.recipe ->> 'recipeId', i.originating_recipe_ref ->> 'recipeId',
-      i.originating_recipe_ref ->> 'workflowId') = $2)
-), recipe_usage AS (
-  SELECT * FROM usage_jobs
-  UNION ALL
-  SELECT NULL, r.id,
+    AND ($2::text IS NULL OR recipe_identity.recipe_id = $2)
+), selected_profiles AS (
+  SELECT NULL::uuid AS job_id, r.id AS recording_id,
     CASE WHEN p.recipe ->> 'schemaVersion' = '1' AND jsonb_typeof(p.recipe -> 'stages') = 'array'
-      THEN p.recipe END,
-    false,
-    r.started_at, p.matched_at, p.recipe_id, false, false, NULL, NULL
+      THEN p.recipe END AS recipe,
+    false AS has_graph, r.started_at, p.matched_at AS created_at, p.recipe_id,
+    false AS result_available, false AS current,
+    NULL::numeric AS measured_seconds, NULL::numeric AS cost_usd
   FROM recording_capture_profiles p JOIN recordings r ON r.id = p.recording_id AND r.deleted_at IS NULL
   WHERE (SELECT ok FROM staff) AND p.state = 'selected' AND ($2::text IS NULL OR p.recipe_id = $2)
     AND NOT EXISTS (SELECT 1 FROM usage_jobs j WHERE j.recording_id = r.id AND j.recipe_id = p.recipe_id)
+), recipe_usage AS (
+  SELECT job_id, recording_id, recipe, has_graph, started_at, created_at, recipe_id,
+    result_available, current, measured_seconds, cost_usd
+  FROM usage_jobs
+  UNION ALL
+  SELECT job_id, recording_id, recipe, has_graph, started_at, created_at, recipe_id,
+    result_available, current, measured_seconds, cost_usd
+  FROM selected_profiles
 ), totals AS (
   SELECT recipe_id, count(DISTINCT recording_id)::int AS recording_count,
     count(measured_seconds)::int AS estimate_job_count,
@@ -139,7 +150,8 @@ function catalogEntry(
 }
 
 export async function listRecipeCatalog(pool: Queryable, staff: string) {
-  const { rows } = await pool.query<TotalsRow | { recipe_id: null }>(
+  const { rows } = await executeSql<TotalsRow | { recipe_id: null }>(
+    pool,
     `${STAFF_RECIPE_JOBS}
      SELECT totals.* FROM staff LEFT JOIN totals ON true WHERE staff.ok`,
     [staff, null],
@@ -171,7 +183,8 @@ export async function getRecipeDefinition(
   staff: string,
   id: string,
 ): Promise<RecipeDefinition | null> {
-  const { rows } = await pool.query<UsageRow>(
+  const { rows } = await executeSql<UsageRow>(
+    pool,
     `${STAFF_RECIPE_JOBS}, representative AS (
       SELECT DISTINCT ON (recording_id) recording_id, started_at,
         CASE WHEN recipe IS NOT NULL OR has_graph OR recipe_id = '${DOCUMENTED_WORKFLOW}' THEN job_id END AS job_id, recipe,

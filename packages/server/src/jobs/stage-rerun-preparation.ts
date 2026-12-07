@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type { ModalRerunBinding, Stage } from "@stateaction/contracts";
 import {
   ObjectHashError,
@@ -24,7 +25,7 @@ export async function prepareStageRerun(
   jobId: string,
   owner: string,
 ): Promise<RerunPreparation> {
-  const planResult = await deps.pool.query<{
+  const planResult = await executeSql<{
     derived_from_job_id: string | null;
     plan: StageRerunPlan | null;
     state: string;
@@ -32,6 +33,7 @@ export async function prepareStageRerun(
     execution_deadline: Date | null;
     owns_lease: boolean;
   }>(
+    deps.pool,
     `SELECT j.derived_from_job_id, p.plan, j.state, j.submission_intent_at, j.execution_deadline,
             coalesce(j.controller_lease_owner = $2 AND j.controller_lease_expires_at > now(), false) AS owns_lease
      FROM jobs j LEFT JOIN job_rerun_plans p ON p.job_id = j.id WHERE j.id = $1`,
@@ -62,7 +64,8 @@ export async function prepareStageRerun(
     );
   }
   await boundedRun(deps.pool, (tx) =>
-    tx.query(
+    executeSql(
+      tx,
       graph
         ? "SELECT job_graph_reserve_copies($1, $2)"
         : "SELECT job_rerun_reserve_copies($1, $2)",
@@ -71,7 +74,7 @@ export async function prepareStageRerun(
   );
   const {
     rows: [copy],
-  } = await deps.pool.query<{
+  } = await executeSql<{
     file_id: string;
     source_key: string;
     target_key: string;
@@ -83,6 +86,7 @@ export async function prepareStageRerun(
     provider_part_tags: string[];
     target_ready: boolean;
   }>(
+    deps.pool,
     `SELECT c.file_id, src.object_key AS source_key, dst.object_key AS target_key,
             c.size_bytes::text, c.sha256, c.copy_revision, c.source_checked,
             c.provider_upload_id, c.provider_part_tags, c.target_ready
@@ -95,7 +99,10 @@ export async function prepareStageRerun(
   if (!copy) {
     if (graph)
       await boundedRun(deps.pool, (tx) =>
-        tx.query("SELECT job_graph_finish_copies($1, $2)", [jobId, owner]),
+        executeSql(tx, "SELECT job_graph_finish_copies($1, $2)", [
+          jobId,
+          owner,
+        ]),
       );
     return ready();
   }
@@ -112,7 +119,8 @@ export async function prepareStageRerun(
       deps.pool,
       async (tx) =>
         (
-          await tx.query<{ updated: boolean }>(
+          await executeSql<{ updated: boolean }>(
+            tx,
             "SELECT job_rerun_copy_progress($1, $2, $3, $4, $5, $6, $7, $8) AS updated",
             [
               jobId,
@@ -130,7 +138,8 @@ export async function prepareStageRerun(
   const requireLease = async () => {
     const {
       rows: [row],
-    } = await deps.pool.query<{ ok: boolean }>(
+    } = await executeSql<{ ok: boolean }>(
+      deps.pool,
       "SELECT job_rerun_preparation_ok($1, $2) AS ok",
       [jobId, owner],
     );
@@ -141,10 +150,13 @@ export async function prepareStageRerun(
     reason: "reuse_unavailable" | "copy_digest_mismatch",
   ) => {
     await boundedRun(deps.pool, async (tx) => {
-      await tx.query("SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE", [jobId]);
+      await executeSql(tx, "SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE", [
+        jobId,
+      ]);
       const {
         rows: [current],
-      } = await tx.query<{ ok: boolean }>(
+      } = await executeSql<{ ok: boolean }>(
+        tx,
         "SELECT job_rerun_preparation_ok($1, $2) AS ok",
         [jobId, owner],
       );
@@ -153,12 +165,14 @@ export async function prepareStageRerun(
           "forbidden",
           "Rerun preparation lease changed",
         );
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO job_execution_evidence (job_id, kind, recorded_by, detail)
          VALUES ($1, 'pre_submission_rejected', $2, jsonb_build_object('reason', $3::text))`,
         [jobId, owner, reason],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         "UPDATE jobs SET state = 'failed', error_code = $2, finished_at = now() WHERE id = $1",
         [jobId, reason],
       );
@@ -218,7 +232,8 @@ export async function prepareStageRerun(
   await boundedRun(deps.pool, async (tx) => {
     const {
       rows: [row],
-    } = await tx.query<{ ok: boolean }>(
+    } = await executeSql<{ ok: boolean }>(
+      tx,
       "SELECT job_rerun_complete_copy($1, $2, $3) AS ok",
       [jobId, owner, copy.file_id],
     );

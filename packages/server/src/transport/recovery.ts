@@ -18,6 +18,8 @@ import {
   type TransportDeps,
   type UploadPlan,
 } from "./service.js";
+import { executeSql } from "../database.js";
+import { claimTransport, releaseTransportClaim } from "./claims.js";
 
 /**
  * SA-21 recovery layer: complete, reconcile, cancel and restart.
@@ -60,28 +62,15 @@ async function withClaim<T>(
 ): Promise<T> {
   const token = randomUUID();
   const lease = deps.transitionLeaseMs ?? DEFAULT_TRANSITION_LEASE_MS;
-  const claimed = await deps.pool.query(
-    `INSERT INTO file_transport_claims (file_id, transport_epoch, claim_token, expires_at)
-     VALUES ($1, $2, $3, now() + ($4 || ' milliseconds')::interval)
-     ON CONFLICT (file_id) DO UPDATE
-       SET transport_epoch = EXCLUDED.transport_epoch, claim_token = EXCLUDED.claim_token,
-           expires_at = EXCLUDED.expires_at
-       WHERE file_transport_claims.expires_at < now()
-          OR file_transport_claims.transport_epoch <> EXCLUDED.transport_epoch
-     RETURNING claim_token`,
-    [file.id, file.transport_epoch, token, String(lease)],
-  );
-  if (!claimed.rowCount)
+  const claimed = await claimTransport(deps.pool, file, token, lease);
+  if (!claimed)
     throw conflict("Another transport transition is in progress; retry");
   try {
     return await work(token);
   } finally {
-    await deps.pool
-      .query(
-        "DELETE FROM file_transport_claims WHERE file_id = $1 AND claim_token = $2",
-        [file.id, token],
-      )
-      .catch(() => undefined);
+    await releaseTransportClaim(deps.pool, file.id, token).catch(
+      () => undefined,
+    );
   }
 }
 
@@ -152,7 +141,8 @@ async function verifyParts(
   }
   const journal = new Map(
     (
-      await deps.pool.query<{ part_number: number; etag: string }>(
+      await executeSql<{ part_number: number; etag: string }>(
+        deps.pool,
         `SELECT part_number, etag FROM file_part_receipts
          WHERE file_id = $1 AND transport_epoch = $2`,
         [file.id, file.transport_epoch],
@@ -210,7 +200,8 @@ async function syncJournal(
   if (!picks.length) return 0;
   const have = new Map(
     (
-      await deps.pool.query<{ part_number: number; etag: string }>(
+      await executeSql<{ part_number: number; etag: string }>(
+        deps.pool,
         `SELECT part_number, etag FROM file_part_receipts
          WHERE file_id = $1 AND transport_epoch = $2`,
         [file.id, file.transport_epoch],
@@ -226,7 +217,8 @@ async function syncJournal(
       });
       assertWritable(locked, file.transport_epoch, nowOf(deps));
       assertSameTransport(file, locked);
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO file_part_receipts (file_id, transport_epoch, part_number, etag, size_bytes, corroborated_at)
          SELECT $1, $2, t.n, t.e, t.s, now()
          FROM unnest($3::int[], $4::text[], $5::bigint[]) AS t(n, e, s)
@@ -254,7 +246,8 @@ async function moveState(
   to: string,
 ): Promise<boolean> {
   try {
-    const res = await deps.pool.query(
+    const res = await executeSql(
+      deps.pool,
       `UPDATE files SET state = $4
        WHERE id = $1 AND transport_epoch = $2 AND provider_upload_id IS NOT DISTINCT FROM $5
          AND state = ANY($3)`,
@@ -315,7 +308,8 @@ async function finalizeFromObject(
         if (locked.state === "completed" || locked.state === "verified") return;
         if (locked.state !== "uploading" && locked.state !== "completing")
           throw conflict(`File is ${locked.state}`);
-        await tx.query(
+        await executeSql(
+          tx,
           `UPDATE files SET state = 'completed', observed_size_bytes = $2, completed_at = now()
            WHERE id = $1`,
           [file.id, String(object.sizeBytes)],
@@ -548,9 +542,11 @@ export async function cancelTransport(
         throw conflict("Stale transport epoch");
       if (locked.state !== "reserved" && locked.state !== "uploading")
         throw conflict(`File is ${locked.state} and cannot be cancelled`);
-      await tx.query("UPDATE files SET state = 'cancelled' WHERE id = $1", [
-        file.id,
-      ]);
+      await executeSql(
+        tx,
+        "UPDATE files SET state = 'cancelled' WHERE id = $1",
+        [file.id],
+      );
     }),
   );
   await cleanup(deps, file);
@@ -686,7 +682,8 @@ async function restartLocked(
       assertSameTransport(file, locked);
       if (locked.state !== "uploading" && locked.state !== "completing")
         throw conflict(`File is ${locked.state} and cannot be restarted`);
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE files SET transport_epoch = transport_epoch + 1, object_key = $2,
            provider_upload_id = NULL, state = 'reserved', transport_expires_at = NULL
          WHERE id = $1`,

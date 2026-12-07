@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type pg from "pg";
+import { executeSql } from "../database.js";
 import { acceptProcessingResult, type ClipInput } from "../catalog/catalog.js";
 import { APP_DB_ROLE } from "../migrations.js";
 
@@ -20,12 +21,13 @@ export async function fixtureRunJob(
   jobId: string,
   options: { deadlineSeconds?: number; maxOutputFiles?: number } = {},
 ): Promise<{ nonce: string; capabilityToken: string; bootstrapToken: string }> {
-  const holder = await db.query<{
+  const holder = await executeSql<{
     job_id: string | null;
     state: string | null;
     backend: string | null;
     ref: string | null;
   }>(
+    db,
     `SELECT a.job_id, j.state, j.execution_backend AS backend, j.execution_call_id AS ref
      FROM dispatch_admission a LEFT JOIN jobs j ON j.id = a.job_id WHERE a.slot = 1`,
   );
@@ -42,21 +44,23 @@ export async function fixtureRunJob(
         `Admission slot is held by non-fixture job ${held.job_id} (${held.state}); use a fresh database`,
       );
     if (!["succeeded", "failed", "cancelled"].includes(held.state ?? ""))
-      await db.query(
+      await executeSql(
+        db,
         "UPDATE jobs SET state = $2, finished_at = now() WHERE id = $1",
         [
           held.job_id,
           held.state === "cancel_requested" ? "cancelled" : "failed",
         ],
       );
-    await db.query(
+    await executeSql(
+      db,
       `INSERT INTO job_execution_evidence (job_id, kind, execution_ref, recorded_by)
        VALUES ($1, 'local_child_reaped', $2, 'fixture') ON CONFLICT DO NOTHING`,
       [held.job_id, held.ref],
     );
   }
   const job = (
-    await db.query<{
+    await executeSql<{
       source_manifest_sha256: string;
       profile_revision: string;
       recording_id: string;
@@ -64,6 +68,7 @@ export async function fixtureRunJob(
       rgb_profile: string;
       simulation: unknown;
     }>(
+      db,
       `SELECT j.source_manifest_sha256, j.profile_revision, j.recording_id,
               j.kind, r.rgb_profile, r.simulation
        FROM jobs j JOIN recordings r ON r.id = j.recording_id WHERE j.id = $1`,
@@ -96,7 +101,8 @@ export async function fixtureRunJob(
           },
         }
       : base;
-  await db.query(
+  await executeSql(
+    db,
     `INSERT INTO job_inputs (job_id, source_manifest_sha256, profile_revision, execution_backend,
        code_revision, image_spec_sha256, model_sha256, config_sha256, max_output_files,
        max_output_bytes, max_control_document_bytes, task_input, task_input_sha256)
@@ -114,7 +120,8 @@ export async function fixtureRunJob(
       options.maxOutputFiles ?? 512,
     ],
   );
-  await db.query(
+  await executeSql(
+    db,
     "UPDATE dispatch_admission SET job_id = $1, admitted_at = now() WHERE slot = 1 AND job_id IS NULL",
     [jobId],
   );
@@ -122,7 +129,8 @@ export async function fixtureRunJob(
   const capabilityToken = `sa_svc_${randomBytes(32).toString("base64url")}`;
   const nonce = randomBytes(32).toString("base64url");
   const deadline = options.deadlineSeconds ?? 3600;
-  await db.query(
+  await executeSql(
+    db,
     `UPDATE jobs SET state = 'submitting', admitted_at = now(), dispatch_key = 'job:' || id::text,
        execution_backend = 'local', execution_deadline = now() + make_interval(secs => $2),
        submission_intent_at = now(), submission_intent_owner = 'fixture',
@@ -130,14 +138,17 @@ export async function fixtureRunJob(
      WHERE id = $1`,
     [jobId, deadline, sha(bootstrapToken)],
   );
-  await db.query(
+  await executeSql(
+    db,
     `UPDATE jobs SET state = 'running', claimed_at = now(), invocation_nonce = $2,
        execution_call_id = $3, capability_token_sha256 = $4 WHERE id = $1`,
     [jobId, nonce, `fixture-${randomUUID()}`, sha(capabilityToken)],
   );
-  await db.query("UPDATE recordings SET status = 'processing' WHERE id = $1", [
-    job.recording_id,
-  ]);
+  await executeSql(
+    db,
+    "UPDATE recordings SET status = 'processing' WHERE id = $1",
+    [job.recording_id],
+  );
   return { nonce, capabilityToken, bootstrapToken };
 }
 
@@ -150,7 +161,8 @@ export async function fixtureRunJob(
  * single slot occupied.
  */
 export async function fixtureReapJob(db: Db, jobId: string): Promise<void> {
-  await db.query(
+  await executeSql(
+    db,
     `INSERT INTO job_execution_evidence (job_id, kind, execution_ref, recorded_by)
      SELECT id, 'local_child_reaped', execution_call_id, 'fixture' FROM jobs
      WHERE id = $1 AND execution_backend = 'local' AND execution_call_id LIKE 'fixture-%'
@@ -189,17 +201,19 @@ type FixtureResult = {
  * acceptance service.
  */
 async function assertFixtureOwner(owner: Db, jobId: string) {
-  const who = await owner.query<{ role: string }>(
+  const who = await executeSql<{ role: string }>(
+    owner,
     "SELECT current_user::text AS role",
   );
   if (who.rows[0]?.role === APP_DB_ROLE)
     throw new Error("fixture acceptance needs the owner credential");
   const job = (
-    await owner.query<{
+    await executeSql<{
       state: string;
       invocation_nonce: string | null;
       ok: boolean;
     }>(
+      owner,
       `SELECT state, invocation_nonce,
               (execution_backend = 'local' AND execution_call_id LIKE 'fixture-%') AS ok
        FROM jobs WHERE id = $1`,
@@ -232,13 +246,15 @@ export async function fixtureCloseOutputs(
     ...(input.extraSlots ?? []).map(([f, s]) => [f, s] as [string, string]),
   );
   for (const [fileId, slot] of slots)
-    await owner.query(
+    await executeSql(
+      owner,
       `INSERT INTO job_output_slots (job_id, slot, file_id, request_digest)
        VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
       [input.jobId, slot, fileId, sha(`fixture-slot:${slot}`)],
     );
   const stats = (
-    await owner.query<{ files: number; bytes: string; clips: number }>(
+    await executeSql<{ files: number; bytes: string; clips: number }>(
+      owner,
       `SELECT count(*)::int AS files, coalesce(sum(f.size_bytes), 0)::text AS bytes,
               count(DISTINCT substr(s.slot, 7, 3)) FILTER (WHERE s.slot LIKE 'clips/%')::int AS clips
        FROM files f LEFT JOIN job_output_slots s ON s.file_id = f.id AND s.job_id = f.job_id
@@ -246,7 +262,8 @@ export async function fixtureCloseOutputs(
       [input.jobId],
     )
   ).rows[0]!;
-  await owner.query(
+  await executeSql(
+    owner,
     `INSERT INTO job_output_closures
        (job_id, invocation_nonce, outcome, file_count, clip_count, total_bytes, manifest_file_id, inventory_sha256)
      VALUES ($1, $2, 'succeeded', $3, $4, $5, $6, $7) ON CONFLICT (job_id) DO NOTHING`,
@@ -275,7 +292,8 @@ export async function fixtureAcceptResult(
   const job = await assertFixtureOwner(owner, input.jobId);
   if (job.state === "result_pending") {
     const closure = (
-      await owner.query<{ inventory_sha256: string; clip_count: number }>(
+      await executeSql<{ inventory_sha256: string; clip_count: number }>(
+        owner,
         "SELECT inventory_sha256, clip_count FROM job_output_closures WHERE job_id = $1",
         [input.jobId],
       )
@@ -284,7 +302,8 @@ export async function fixtureAcceptResult(
       throw new Error(
         "fixtureCloseOutputs must close the inventory while the job is running",
       );
-    await owner.query(
+    await executeSql(
+      owner,
       `INSERT INTO job_result_candidates
          (job_id, invocation_nonce, manifest_file_id, manifest_sha256, inventory_sha256,
           outcome, clip_count, error_code, summary)
@@ -303,18 +322,21 @@ export async function fixtureAcceptResult(
         }),
       ],
     );
-    await owner.query(
+    await executeSql(
+      owner,
       `INSERT INTO job_output_verifications (file_id, job_id, inventory_sha256, size_bytes, sha256)
        SELECT f.id, f.job_id, $2, f.size_bytes, f.sha256 FROM files f
        WHERE f.job_id = $1 AND f.purpose = 'output' ON CONFLICT DO NOTHING`,
       [input.jobId, closure.inventory_sha256],
     );
-    await owner.query(
+    await executeSql(
+      owner,
       `UPDATE job_result_candidates SET status = 'verified', clip_plan = '[]'::jsonb, verified_checks = '[]'::jsonb, verified_at = now()
        WHERE job_id = $1 AND status = 'provisional'`,
       [input.jobId],
     );
-    await owner.query(
+    await executeSql(
+      owner,
       `INSERT INTO job_execution_evidence (job_id, kind, execution_ref, recorded_by)
        SELECT id, 'local_child_reaped', execution_call_id, 'fixture' FROM jobs
        WHERE id = $1 ON CONFLICT DO NOTHING`,

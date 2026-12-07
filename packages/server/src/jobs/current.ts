@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type pg from "pg";
 import { TransportError } from "../transport/errors.js";
 
@@ -55,12 +56,12 @@ export async function assertJobCurrent(
   jobId: string,
   nonce: string | null = null,
 ): Promise<CurrentJob> {
-  const { rows } = await db.query<{
+  const { rows } = await executeSql<{
     id: string;
     recording_id: string;
     invocation_nonce: string;
     execution_deadline: Date;
-  }>(JOB_CURRENT_SQL, [jobId, nonce]);
+  }>(db, JOB_CURRENT_SQL, [jobId, nonce]);
   const row = rows[0];
   // Stale, cancelled, expired, revoked or replaced attempts all look alike.
   if (!row) throw new TransportError("forbidden", "Job is not current");
@@ -90,12 +91,12 @@ export async function assertJobOutputOpen(
   jobId: string,
   nonce: string | null = null,
 ): Promise<CurrentJob> {
-  const { rows } = await db.query<{
+  const { rows } = await executeSql<{
     id: string;
     recording_id: string;
     invocation_nonce: string;
     execution_deadline: Date;
-  }>(JOB_OUTPUT_OPEN_SQL, [jobId, nonce]);
+  }>(db, JOB_OUTPUT_OPEN_SQL, [jobId, nonce]);
   const row = rows[0];
   if (!row) throw new TransportError("forbidden", "Job outputs are not open");
   return {

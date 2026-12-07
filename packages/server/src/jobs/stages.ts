@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import {
@@ -101,7 +102,8 @@ export async function startParallelRecipe(
   owner: string,
 ): Promise<boolean> {
   return run(pool, async (tx) => {
-    const { rows } = await tx.query<{ enabled: boolean }>(
+    const { rows } = await executeSql<{ enabled: boolean }>(
+      tx,
       "SELECT job_start_parallel_recipe($1, $2) AS enabled",
       [uuid(jobId, "jobId"), pattern(owner, OWNER, "owner")],
     );
@@ -139,12 +141,12 @@ export async function issueStageClaim(
   const stage = stageOf(input.stage);
   const token = `sa_svc_${randomBytes(32).toString("base64url")}`;
   return run(deps.pool, async (tx) => {
-    const { rows } = await tx.query<{
+    const { rows } = await executeSql<{
       outcome: "issued" | "already_issued";
       start_deadline: Date | null;
       execution_deadline: Date;
       execution_backend: "local" | "modal";
-    }>("SELECT * FROM job_stage_issue_claim($1, $2, $3, $4, $5)", [
+    }>(tx, "SELECT * FROM job_stage_issue_claim($1, $2, $3, $4, $5)", [
       jobId,
       owner,
       stage,
@@ -156,10 +158,11 @@ export async function issueStageClaim(
       return { state: "already_recorded" } as const;
     const {
       rows: [facts],
-    } = await tx.query<{
+    } = await executeSql<{
       task_input: Record<string, unknown>;
       start_deadline: Date;
     }>(
+      tx,
       `SELECT i.task_input, c.start_deadline FROM job_inputs i
        JOIN job_stage_claims c ON c.job_id = i.job_id AND c.stage = $2
        WHERE i.job_id = $1`,
@@ -234,13 +237,13 @@ export async function claimStage(
   const executor = parseExecutor(input.executor);
   const capability = `sa_svc_${randomBytes(32).toString("base64url")}`;
   return run(deps.pool, async (tx) => {
-    const { rows } = await tx.query<{
+    const { rows } = await executeSql<{
       stage: Stage;
       start_deadline: Date;
       execution_deadline: Date;
       recording_id: string;
       source_manifest_sha256: string;
-    }>("SELECT * FROM job_stage_take_claim($1, $2, $3, $4, $5, $6)", [
+    }>(tx, "SELECT * FROM job_stage_take_claim($1, $2, $3, $4, $5, $6)", [
       jobId,
       hashServiceToken(input.bootstrapToken),
       nonce,
@@ -249,10 +252,10 @@ export async function claimStage(
       hashServiceToken(capability),
     ]);
     const won = rows[0]!;
-    const now = (await tx.query<{ now: Date }>("SELECT now() AS now")).rows[0]!
-      .now;
+    const now = (await executeSql<{ now: Date }>(tx, "SELECT now() AS now"))
+      .rows[0]!.now;
     const cfg = (
-      await tx.query<{
+      await executeSql<{
         code_revision: string;
         image_spec_sha256: string;
         model_sha256: string;
@@ -261,6 +264,7 @@ export async function claimStage(
         max_output_bytes: string;
         max_control_document_bytes: number;
       }>(
+        tx,
         `SELECT code_revision, image_spec_sha256, model_sha256, config_sha256, max_output_files,
            max_output_bytes::text, max_control_document_bytes FROM job_inputs WHERE job_id = $1`,
         [jobId],
@@ -269,7 +273,8 @@ export async function claimStage(
     if (!cfg)
       throw new TransportError("conflict", "Job has no persisted inputs");
     const files = (
-      await tx.query<InputRow>(
+      await executeSql<InputRow>(
+        tx,
         `SELECT id, role, size_bytes::text, sha256, object_key FROM files
          WHERE recording_id = $1 AND purpose = 'source' AND state IN ('completed', 'verified')
          ORDER BY id`,
@@ -331,7 +336,8 @@ export async function recordStageHeartbeat(
     (input.phase === "captioning" && input.stage !== "caption")
   )
     throw invalid("phase is not valid for this stage");
-  const { rows } = await deps.pool.query<{ deadline: Date | null }>(
+  const { rows } = await executeSql<{ deadline: Date | null }>(
+    deps.pool,
     "SELECT job_stage_heartbeat($1, $2, $3, $4, $5::bigint, $6::bigint) AS deadline",
     [
       jobId,
@@ -401,7 +407,8 @@ export async function recordStageRun(
     receiptSha = requestSha256(input.receipt);
   }
   return run(deps.pool, async (tx) => {
-    const { rows } = await tx.query<{ recorded: boolean }>(
+    const { rows } = await executeSql<{ recorded: boolean }>(
+      tx,
       "SELECT job_stage_record_run($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9) AS recorded",
       [
         jobId,
@@ -440,7 +447,8 @@ export async function readStageOutput(
   const fileId = uuid(input.fileId, "fileId");
   if (input.stage !== "caption")
     throw forbidden("Only the caption stage reads job outputs");
-  const current = await deps.pool.query<{ execution_deadline: Date }>(
+  const current = await executeSql<{ execution_deadline: Date }>(
+    deps.pool,
     `SELECT c.execution_deadline FROM (${JOB_CURRENT_SQL}) c
      WHERE EXISTS (SELECT 1 FROM job_stage_claims s WHERE s.job_id = c.id AND s.stage = 'caption'
                      AND s.claimed_at IS NOT NULL)
@@ -449,9 +457,8 @@ export async function readStageOutput(
     [jobId, null],
   );
   if (!current.rows[0]) throw forbidden("Stage is not current");
-  const { rows } = await deps.pool.query<
-    InputRow & { producer_job_id: string }
-  >(
+  const { rows } = await executeSql<InputRow & { producer_job_id: string }>(
+    deps.pool,
     `SELECT f.id, f.role, f.size_bytes::text, f.sha256, f.object_key,
             coalesce(c.original_job_id, f.job_id) AS producer_job_id
      FROM files f LEFT JOIN job_rerun_copies c ON c.file_id = f.id AND c.job_id = f.job_id AND c.sha256 = f.sha256
@@ -515,13 +522,14 @@ export async function getPriorStages(
 ): Promise<{ schemaVersion: 1; jobId: string; stages: PriorStageRow[] }> {
   uuid(jobId, "jobId");
   await getJobRecipe(deps, jobId);
-  const { rows } = await deps.pool.query<{
+  const { rows } = await executeSql<{
     stage: "segment" | "caption";
     state: StageRunState;
     error_code: string | null;
     counts: Record<string, number>;
     outputs: PriorStageRow["outputs"];
   }>(
+    deps.pool,
     `SELECT r.stage, r.state, r.error_code, r.counts,
             coalesce(jsonb_agg(jsonb_build_object('fileId', f.id::text, 'role', f.role,
                        'slot', s.slot, 'sizeBytes', f.size_bytes::text, 'sha256', f.sha256)
@@ -556,7 +564,8 @@ export async function getJobRecipe(
   jobId: string,
 ): Promise<RecipeV1> {
   uuid(jobId, "jobId");
-  const { rows } = await deps.pool.query<{ recipe: RecipeV1 | null }>(
+  const { rows } = await executeSql<{ recipe: RecipeV1 | null }>(
+    deps.pool,
     "SELECT recipe FROM jobs WHERE id = $1",
     [jobId],
   );
@@ -598,7 +607,7 @@ export async function getDagRun(
 ): Promise<DagRunV1> {
   uuid(jobId, "jobId");
   const job = (
-    await deps.pool.query<{
+    await executeSql<{
       id: string;
       recording_id: string;
       state: string;
@@ -606,6 +615,7 @@ export async function getDagRun(
       recipe_sha256: string | null;
       now: Date;
     }>(
+      deps.pool,
       "SELECT id, recording_id, state, recipe, recipe_sha256, now() AS now FROM jobs WHERE id = $1",
       [jobId],
     )
@@ -614,7 +624,8 @@ export async function getDagRun(
     throw new TransportError("not_found", "Job has no recipe run");
   const runs = new Map(
     (
-      await deps.pool.query<RunRow>(
+      await executeSql<RunRow>(
+        deps.pool,
         // The stage call is the claiming worker's, else the spawn's (as job_stage_call): a
         // controller on another host adopts it and never spawns again (SA-91).
         `SELECT r.stage, r.state, r.module,
@@ -699,7 +710,8 @@ export async function promoteRecipeEvidence(
   jobId: string,
   recordedBy: string,
 ): Promise<boolean> {
-  const written = await tx.query(
+  const written = await executeSql(
+    tx,
     `INSERT INTO job_execution_evidence (job_id, kind, execution_ref, detail, recorded_by)
      SELECT e.job_id, e.kind, e.execution_ref, e.detail, $2
      FROM job_stage_evidence e
@@ -746,12 +758,14 @@ export async function getDagRunWithLineage(
     },
     { rows: reuse },
   ] = await Promise.all([
-    deps.pool.query<{ parent: string | null; execute: Stage[] | null }>(
+    executeSql<{ parent: string | null; execute: Stage[] | null }>(
+      deps.pool,
       `SELECT j.derived_from_job_id AS parent, p.plan -> 'execute' AS execute
        FROM jobs j LEFT JOIN job_rerun_plans p ON p.job_id = j.id WHERE j.id = $1`,
       [jobId],
     ),
-    deps.pool.query<DagRunWithLineage["reuse"][number]>(
+    executeSql<DagRunWithLineage["reuse"][number]>(
+      deps.pool,
       `SELECT x.stage, x.state, x.source_job_id AS "sourceJobId", x.execution_job_id AS "executionJobId",
               x.receipt_sha256 AS "receiptSha256", r.receipt, x.error_code AS "errorCode",
               x.import_job_id AS "importJobId", i.manifest_sha256 AS "importManifestSha256",

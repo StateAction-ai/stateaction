@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { assertJobOutputOpen } from "../jobs/current.js";
 import { TransportError } from "./errors.js";
+import { executeSql } from "../database.js";
 
 /**
  * Who is calling, as resolved by the (later) route layer. The service never
@@ -66,7 +67,8 @@ export async function assertOwnerAuthority(
   authority: Extract<Authority, { kind: "owner" }>,
   recordingId: string,
 ): Promise<void> {
-  const { rows } = await db.query<{ ok: boolean }>(
+  const { rows } = await executeSql<{ ok: boolean }>(
+    db,
     `SELECT EXISTS (
        SELECT 1 FROM recordings r
        JOIN "session" s ON s."userId" = r.owner_user_id AND s.id = $2 AND s."expiresAt" > now()
@@ -99,7 +101,8 @@ export async function assertJobAuthority(
   try {
     const current = await assertJobOutputOpen(db, authority.jobId);
     if (authority.nodeId) {
-      const { rowCount } = await db.query(
+      const { rowCount } = await executeSql(
+        db,
         `SELECT 1 FROM job_recipe_node_claims c
          WHERE c.job_id = $1 AND c.node_id = $2 AND c.claimed_at IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM job_recipe_node_evidence e
@@ -109,7 +112,8 @@ export async function assertJobAuthority(
       if (!rowCount) throw forbidden();
     }
     if (authority.sealLeaseOwner !== undefined) {
-      const { rowCount } = await db.query(
+      const { rowCount } = await executeSql(
+        db,
         `SELECT 1 FROM jobs WHERE id = $1
            AND controller_lease_owner = $2 AND controller_lease_expires_at > now()
            AND ((recipe_parallel AND job_recipe_stages_settled(id))
@@ -135,7 +139,8 @@ export async function assertResultSlotAuthority(
   if (slot === PREPARED_RECIPE_SLOT && authority.stage !== "hand_pose")
     throw forbidden();
   if (slot === RESULT_MANIFEST_SLOT && authority.sealLeaseOwner === undefined) {
-    const { rows } = await db.query<{ recipe_parallel: boolean }>(
+    const { rows } = await executeSql<{ recipe_parallel: boolean }>(
+      db,
       "SELECT recipe_parallel OR EXISTS (SELECT 1 FROM job_recipe_graphs WHERE job_id = jobs.id) AS recipe_parallel FROM jobs WHERE id = $1",
       [authority.jobId],
     );
@@ -154,7 +159,8 @@ export async function authorizeFile(
   authority: Authority,
   options: { lock?: boolean } = {},
 ): Promise<FileRow> {
-  const { rows } = await db.query<FileRow>(
+  const { rows } = await executeSql<FileRow>(
+    db,
     `SELECT ${FILE_COLUMNS} FROM files f WHERE f.id = $1${options.lock ? " FOR UPDATE" : ""}`,
     [fileId],
   );
@@ -169,7 +175,8 @@ export async function authorizeFile(
     if (authority.nodeId) {
       const {
         rows: [output],
-      } = await db.query<{ slot: string }>(
+      } = await executeSql<{ slot: string }>(
+        db,
         "SELECT slot FROM job_output_slots WHERE job_id = $1 AND file_id = $2",
         [authority.jobId, file.id],
       );
@@ -179,7 +186,8 @@ export async function authorizeFile(
     if (file.role === "result_manifest")
       await assertResultSlotAuthority(db, authority, RESULT_MANIFEST_SLOT);
     if (file.role === "diagnostic_blob" && authority.stage !== "hand_pose") {
-      const { rowCount } = await db.query(
+      const { rowCount } = await executeSql(
+        db,
         "SELECT 1 FROM job_output_slots WHERE job_id = $1 AND file_id = $2 AND slot = $3",
         [authority.jobId, file.id, PREPARED_RECIPE_SLOT],
       );

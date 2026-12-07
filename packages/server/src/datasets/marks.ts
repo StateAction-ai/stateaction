@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { sha256Hex } from "@stateaction/contracts";
 import type {
   SegmentMark,
@@ -44,7 +45,8 @@ export function storedSegmentIds(
   return async ({ jobId, segmentsSha256 }) => {
     const hit = cache.get(`${jobId}:${segmentsSha256}`);
     if (hit) return hit;
-    const { rows } = await pool.query<{ object_key: string; size: string }>(
+    const { rows } = await executeSql<{ object_key: string; size: string }>(
+      pool,
       `SELECT object_key, size_bytes::text AS size FROM files
        WHERE job_id = $1 AND role = 'segments_json' AND purpose = 'output'
          AND sha256 = $2 AND state IN ('completed', 'verified')
@@ -99,13 +101,14 @@ async function currentAccepted(
   recordingId: string,
   viewJobId?: string,
 ): Promise<{ found: boolean; accepted: Accepted | null }> {
-  const { rows } = await db.query<{
+  const { rows } = await executeSql<{
     job_id: string | null;
     manifest_sha: string | null;
     segment_count: number | null;
     sha: string | null;
     file_id: string | null;
   }>(
+    db,
     `SELECT j.id AS job_id, j.result_manifest_sha256 AS manifest_sha, j.segment_count, f.sha256 AS sha, f.id AS file_id
      FROM recordings r
      LEFT JOIN jobs j ON j.id = coalesce($2::uuid, recording_selected_job(r.id), r.current_job_id) AND j.recording_id = r.id
@@ -221,7 +224,7 @@ export async function recordSegmentMark(
     await requireRole(pool, input.reviewerUserId, "staff");
     // A replayed markId returns the stored mark even after the accepted result
     // changed (the mark is immutable); a changed body is an idempotency conflict.
-    const stored = (await pool.query<MarkRow>(BY_ID, [c.markId])).rows[0];
+    const stored = (await executeSql<MarkRow>(pool, BY_ID, [c.markId])).rows[0];
     if (stored) return replayOf(stored);
     const viewJobId = input.clipSelection ? c.jobId : undefined;
     const { found, accepted } = await currentAccepted(
@@ -246,31 +249,39 @@ export async function recordSegmentMark(
 
     const appended = inTransaction(pool, async (tx) => {
       await tx.query("SET LOCAL lock_timeout = '5s'");
-      await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
-        recordingId,
-      ]);
-      const prior = (await tx.query<MarkRow>(BY_ID, [c.markId])).rows[0];
+      await executeSql(
+        tx,
+        "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE",
+        [recordingId],
+      );
+      const prior = (await executeSql<MarkRow>(tx, BY_ID, [c.markId])).rows[0];
       if (prior) return replayOf(prior);
       if (input.clipSelection)
-        await tx.query("SELECT require_review_clip_result($1, $2, $3, $4)", [
-          input.clipSelection.clipId,
-          c.jobId,
-          accepted.resultManifestSha256,
-          input.clipSelection.revision,
-        ]);
+        await executeSql(
+          tx,
+          "SELECT require_review_clip_result($1, $2, $3, $4)",
+          [
+            input.clipSelection.clipId,
+            c.jobId,
+            accepted.resultManifestSha256,
+            input.clipSelection.revision,
+          ],
+        );
       const current = await currentAccepted(tx, recordingId, viewJobId);
       if (
         current.accepted?.jobId !== c.jobId ||
         current.accepted?.segmentsSha256 !== c.segmentsSha256
       )
         throw new CatalogError("conflict", "Segment result identity changed");
-      const latest = await tx.query<{ revision: number | null }>(
+      const latest = await executeSql<{ revision: number | null }>(
+        tx,
         "SELECT max(revision) AS revision FROM segment_marks WHERE job_id = $1 AND segment_id = $2",
         [c.jobId, segmentId],
       );
       if ((latest.rows[0]?.revision ?? 0) !== c.expectedRevision)
         throw new CatalogError("conflict", "Stale mark revision");
-      const inserted = await tx.query<MarkRow>(
+      const inserted = await executeSql<MarkRow>(
+        tx,
         `INSERT INTO segment_marks
            (id, job_id, segments_sha256, segments_file_id, segment_id, revision,
             reviewer_user_id, verdict, issue_type, note)
@@ -298,7 +309,8 @@ export async function recordSegmentMark(
       // primary key (both surface as a conflict). It is a replay of the winner when the stored request matches.
       const failure = toCatalogError(error) as CatalogError;
       if (failure.code !== "conflict") throw error;
-      const winner = (await pool.query<MarkRow>(BY_ID, [c.markId])).rows[0];
+      const winner = (await executeSql<MarkRow>(pool, BY_ID, [c.markId]))
+        .rows[0];
       if (!winner) throw error;
       return replayOf(winner);
     }
@@ -350,7 +362,8 @@ export async function getSegmentMarks(
     if (!found) throw new CatalogError("not_found", "Recording not found");
     const marks = accepted
       ? (
-          await tx.query<MarkRow>(
+          await executeSql<MarkRow>(
+            tx,
             effectiveSegmentMarksSql("$1::uuid", "$2", COLUMNS, "$3::boolean"),
             [
               accepted.jobId,

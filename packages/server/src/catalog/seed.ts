@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import {
   fixtureAcceptResult,
   fixtureCloseOutputs,
@@ -91,11 +92,12 @@ export async function seedLocalCatalog(
   owner: pg.Pool,
   options: { password?: string } = {},
 ): Promise<SeedReport> {
-  const exists = await owner.query('SELECT 1 FROM "user" WHERE id = $1', [
+  const exists = await executeSql(owner, 'SELECT 1 FROM "user" WHERE id = $1', [
     SEED.users.staff.id,
   ]);
   if (exists.rowCount) {
-    const complete = await owner.query(
+    const complete = await executeSql(
+      owner,
       "SELECT 1 FROM dataset_access WHERE dataset_id = $1 AND user_id = $2",
       [SEED.datasets.shared.id, SEED.users.customer.id],
     );
@@ -107,16 +109,19 @@ export async function seedLocalCatalog(
   }
   const users = Object.values(SEED.users);
   for (const u of users) {
-    await owner.query(
+    await executeSql(
+      owner,
       `INSERT INTO "user" (id, name, email, "emailVerified") VALUES ($1, $2, $3, true)`,
       [u.id, u.name, u.email],
     );
-    await owner.query(
+    await executeSql(
+      owner,
       "INSERT INTO access (user_id, role, enabled, granted_by) VALUES ($1, $2, true, 'local-seed')",
       [u.id, u.role],
     );
     if (options.password)
-      await owner.query(
+      await executeSql(
+        owner,
         `INSERT INTO account (id, "accountId", "providerId", "userId", password, "updatedAt")
          VALUES ($1, $2, 'credential', $2, $3, now())`,
         [
@@ -196,7 +201,8 @@ export async function seedLocalCatalog(
   ) => {
     const id = seedUuid("2", Object.keys(outputs).length + 1);
     outputs[key] = id;
-    await owner.query(
+    await executeSql(
+      owner,
       `INSERT INTO files (id, recording_id, job_id, purpose, role, size_bytes, sha256, object_key, part_size_bytes, part_count)
        VALUES ($1, $2, $3, 'output', $4, $5, $6, $7, 67108864, 1)`,
       [
@@ -277,9 +283,11 @@ export async function seedLocalCatalog(
     manifestFileId: outputs.result!,
     clips,
   });
-  await owner.query("UPDATE jobs SET state = 'result_pending' WHERE id = $1", [
-    jobId,
-  ]);
+  await executeSql(
+    owner,
+    "UPDATE jobs SET state = 'result_pending' WHERE id = $1",
+    [jobId],
+  );
   await fixtureAcceptResult(owner, owner, {
     jobId,
     manifestFileId: outputs.result!,

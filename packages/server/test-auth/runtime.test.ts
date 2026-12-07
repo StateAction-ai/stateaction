@@ -15,6 +15,7 @@ import {
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { format } from "node:util";
 import type { AddressInfo } from "node:net";
 import pg from "pg";
 import { authConfig } from "../src/auth/config.js";
@@ -263,7 +264,7 @@ before(async () => {
     AUTH_TEST_ACCESS_FIXTURE: fixture,
   });
   runtime = createAuthRuntime(config);
-  await migrateAuthSchema(runtime.auth);
+  await migrateAuthSchema(runtime.auth, runtime.pool);
   users = await seedTestIdentities(runtime.auth, PASSWORD, fixture);
   sql = new pg.Pool({ connectionString: db.url, max: 2 });
 });
@@ -277,6 +278,25 @@ after(async () => {
 });
 
 describe("Better Auth local email/password runtime", () => {
+  test("a failed session query never logs the bound session token", async (t) => {
+    const jar = await signIn("collector");
+    const token = decodeURIComponent(jar.session!).split(".")[0]!;
+    assert.ok(token);
+    const logged: string[] = [];
+    t.mock.method(console, "error", (...args: unknown[]) => {
+      logged.push(format(...args));
+    });
+    const query = t.mock.method(runtime.pool, "query", async () => {
+      throw new Error("test database unavailable");
+    });
+    const response = await call("/api/auth/get-session", { jar });
+    assert.equal(response.status, 500);
+    assert.equal(query.mock.callCount(), 1);
+    assert.match(logged.join("\n"), /Authentication database query failed/);
+    assert.ok(!logged.some((message) => message.includes(token)));
+    assert.ok(!(await response.text()).includes(token));
+  });
+
   test("unauthenticated identity lookup is 401 and never cacheable", async () => {
     const response = await call("/api/v1/me");
     assert.equal(response.status, 401);

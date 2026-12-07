@@ -35,6 +35,7 @@ import {
   publicVideoCanaryFromEnv,
   type PublicVideoCanary,
 } from "./public-video-canary.js";
+import { executeSql } from "../database.js";
 
 type Tx = pg.PoolClient;
 
@@ -188,7 +189,7 @@ async function recordingView(
   recordingId: string,
   ownerUserId: string,
 ): Promise<RecordingView | undefined> {
-  const { rows } = await q.query<{
+  const { rows } = await executeSql<{
     id: string;
     client_recording_id: string;
     owner_user_id: string;
@@ -198,6 +199,7 @@ async function recordingView(
     simulation: SimulationProvenance | null;
     admitted_simulation: SimulationProvenance | null;
   }>(
+    q,
     `SELECT r.id, r.client_recording_id, r.owner_user_id, r.status, ${TS.replace("%s", "r.created_at")} AS created,
             r.rgb_profile, r.simulation, a.simulation AS admitted_simulation
      FROM recordings r LEFT JOIN recording_admissions a ON a.recording_id = r.id AND a.outcome = 'admitted'
@@ -206,7 +208,7 @@ async function recordingView(
   );
   const r = rows[0];
   if (!r) return undefined;
-  const files = await q.query<{
+  const files = await executeSql<{
     id: string;
     role: InventoryFile["role"];
     size_bytes: string;
@@ -214,6 +216,7 @@ async function recordingView(
     required: boolean;
     state: Recording["files"][number]["state"];
   }>(
+    q,
     `SELECT id, role, size_bytes::text, sha256, required, state FROM files
      WHERE recording_id = $1 AND purpose = 'source' ORDER BY created_at, id LIMIT 2000`,
     [recordingId],
@@ -342,11 +345,12 @@ export async function registerRecording(
   const newId = deps.newId ?? randomUUID;
   return inTransaction(deps.pool, async (tx) => {
     const replay = async () => {
-      const { rows } = await tx.query<{
+      const { rows } = await executeSql<{
         id: string;
         digest: string | null;
         ref: string;
       }>(
+        tx,
         `SELECT r.id, g.request_sha256 AS digest, g.permission_ref AS ref FROM recordings r
          LEFT JOIN recording_registrations g ON g.recording_id = r.id
          WHERE r.owner_user_id = $1 AND r.client_recording_id = $2`,
@@ -366,13 +370,19 @@ export async function registerRecording(
     };
     const existing = await replay();
     if (existing) return existing;
-    const role = await tx.query<{ ok: boolean }>(
+    const role = await executeSql<{ ok: boolean }>(
+      tx,
       "SELECT catalog_has_role($1, 'collector') AS ok",
       [owner],
     );
     if (!role.rows[0]?.ok)
       throw new CatalogError("forbidden", "Requires an enabled collector role");
-    const permission = await tx.query<{ id: string; ref: string; ok: boolean }>(
+    const permission = await executeSql<{
+      id: string;
+      ref: string;
+      ok: boolean;
+    }>(
+      tx,
       `SELECT id, permission_ref AS ref, ingest_permission_ok(id, owner_user_id, false) AS ok
        FROM ingest_permissions WHERE owner_user_id = $1 AND status = 'active'`,
       [owner],
@@ -384,7 +394,8 @@ export async function registerRecording(
         "Collection permission has not been recorded for this collector",
       );
     const recordingId = newId();
-    const inserted = await tx.query<{ id: string }>(
+    const inserted = await executeSql<{ id: string }>(
+      tx,
       `INSERT INTO recordings (id, owner_user_id, client_recording_id, capture_format, rgb_profile, started_at, device, simulation)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (owner_user_id, client_recording_id) DO NOTHING RETURNING id`,
@@ -407,7 +418,8 @@ export async function registerRecording(
     );
     // A concurrent identical registration committed first: resolve by key.
     if (!inserted.rows[0]) return (await replay())!;
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recording_registrations (recording_id, owner_user_id, request_sha256, ingest_permission_id, permission_ref)
        VALUES ($1, $2, $3, $4, $5)`,
       [recordingId, owner, digest, approval.id, approval.ref],
@@ -442,11 +454,12 @@ async function prereadManifest(
   completingFileId?: string,
 ): Promise<ManifestBytes | undefined> {
   // Only a closed (or now-completing) manifest transport is ever read.
-  const { rows } = await deps.pool.query<{
+  const { rows } = await executeSql<{
     id: string;
     object_key: string;
     transport_epoch: number;
   }>(
+    deps.pool,
     `SELECT id, object_key, transport_epoch FROM files
      WHERE recording_id = $1 AND purpose = 'source' AND role = 'source_manifest'
        AND ($2::uuid IS NULL OR id = $2)
@@ -487,7 +500,7 @@ export async function admitInTransaction(
   manifest: ManifestBytes | undefined,
   selection?: RecipeSelection,
 ): Promise<AdmissionState> {
-  const { rows } = await tx.query<{
+  const { rows } = await executeSql<{
     owner_user_id: string;
     client_recording_id: string;
     capture_format: string;
@@ -507,16 +520,21 @@ export async function admitInTransaction(
     selected_recipe_id: string | null;
     selected_by: string | null;
   }>(
-    `SELECT r.owner_user_id, r.client_recording_id, r.capture_format, r.device, r.rgb_profile, r.simulation,
-            r.source_manifest_file_id AS manifest_file_id, r.source_manifest_sha256 AS manifest_sha,
-            g.ingest_permission_id, g.permission_ref, s.recording_id IS NOT NULL AS sealed, s.inventory,
-            a.outcome, a.rejection_code, a.job_id, cp.reason AS capture_hold,
-            cp.recipe_id AS selected_recipe_id, cp.selected_by
+    tx,
+    `SELECT r.owner_user_id, r.client_recording_id, r.capture_format, r.device,
+            r.rgb_profile, r.simulation,
+            r.source_manifest_file_id AS manifest_file_id,
+            r.source_manifest_sha256 AS manifest_sha,
+            registration.ingest_permission_id, registration.permission_ref,
+            seal.recording_id IS NOT NULL AS sealed, seal.inventory,
+            admission.outcome, admission.rejection_code, admission.job_id,
+            capture.reason AS capture_hold, capture.recipe_id AS selected_recipe_id,
+            capture.selected_by
      FROM recordings r
-     JOIN recording_registrations g ON g.recording_id = r.id
-     LEFT JOIN recording_seals s ON s.recording_id = r.id
-     LEFT JOIN recording_admissions a ON a.recording_id = r.id
-     LEFT JOIN recording_capture_profiles cp ON cp.recording_id = r.id
+     JOIN recording_registrations registration ON registration.recording_id = r.id
+     LEFT JOIN recording_seals seal ON seal.recording_id = r.id
+     LEFT JOIN recording_admissions admission ON admission.recording_id = r.id
+     LEFT JOIN recording_capture_profiles capture ON capture.recording_id = r.id
      WHERE r.id = $1 AND r.deleted_at IS NULL`,
     [recordingId],
   );
@@ -550,7 +568,8 @@ export async function admitInTransaction(
     return { state: "rejected", code: r.rejection_code! };
   if (!r.sealed || !r.manifest_file_id || !r.manifest_sha || !r.inventory)
     return { state: "awaiting_seal" };
-  const pending = await tx.query<{ id: string }>(
+  const pending = await executeSql<{ id: string }>(
+    tx,
     `SELECT id FROM files WHERE recording_id = $1 AND purpose = 'source' AND required
        AND state NOT IN ('cancelled', 'failed', 'expired', 'completed', 'verified') ORDER BY id`,
     [recordingId],
@@ -560,11 +579,12 @@ export async function admitInTransaction(
       state: "awaiting_uploads",
       pendingFileIds: pending.rows.map((p) => p.id),
     };
-  const file = await tx.query<{
+  const file = await executeSql<{
     object_key: string;
     transport_epoch: number;
     observed: string;
   }>(
+    tx,
     `SELECT object_key, transport_epoch, observed_size_bytes::text AS observed FROM files
      WHERE id = $1 AND state IN ('completed', 'verified')`,
     [r.manifest_file_id],
@@ -580,7 +600,8 @@ export async function admitInTransaction(
   )
     return { state: "awaiting_manifest_bytes" };
   // Lock order step 3: the approval row FOR SHARE serializes with revocation.
-  const permitted = await tx.query<{ ok: boolean }>(
+  const permitted = await executeSql<{ ok: boolean }>(
+    tx,
     "SELECT ingest_permission_ok($1, $2, true) AS ok",
     [r.ingest_permission_id, r.owner_user_id],
   );
@@ -620,14 +641,17 @@ export async function admitInTransaction(
   if (!check.ok && check.code === "profile_unsupported")
     return { state: "deferred", code: "profile_unsupported" };
   if (!check.ok) {
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recording_admissions (recording_id, source_manifest_sha256, outcome, rejection_code)
        VALUES ($1, $2, 'rejected', $3)`,
       [recordingId, r.manifest_sha, check.code],
     );
-    await tx.query("UPDATE recordings SET status = 'failed' WHERE id = $1", [
-      recordingId,
-    ]);
+    await executeSql(
+      tx,
+      "UPDATE recordings SET status = 'failed' WHERE id = $1",
+      [recordingId],
+    );
     return { state: "rejected", code: check.code };
   }
   const e = check.evidence;
@@ -677,7 +701,8 @@ export async function admitInTransaction(
         "The capture source no longer supports recipe selection",
       );
     const selectedRecipe = held ? undefined : recipe;
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recording_capture_profiles (recording_id, source_manifest_sha256, state, reason,
          code, capture_source_id, allowed_recipe_ids, recipe_id, recipe_sha256, recipe, selected_by, evidence)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
@@ -715,7 +740,8 @@ export async function admitInTransaction(
   }
   const jobId = (deps.newId ?? randomUUID)();
   // Evidence first: the jobs trigger requires the admitted row naming this job.
-  await tx.query(
+  await executeSql(
+    tx,
     `INSERT INTO recording_admissions (recording_id, source_manifest_sha256, outcome, job_id,
        ingest_permission_id, permission_ref, capture_format, rgb_profile, capture_config_sha256,
        close_status, clock_domains, declared_files, calibration_file_ids, counts, channel_count, simulation)
@@ -738,13 +764,15 @@ export async function admitInTransaction(
       e.simulation === null ? null : JSON.stringify(e.simulation),
     ],
   );
-  await tx.query(
+  await executeSql(
+    tx,
     `INSERT INTO jobs (id, kind, recording_id, source_manifest_sha256, profile_revision)
      VALUES ($1, CASE WHEN EXISTS (SELECT 1 FROM clip_plans WHERE recording_id = $2
                 AND plan_job_id IS NULL) THEN 'process_recording' ELSE 'clip_plan' END, $2, $3, $4)`,
     [jobId, recordingId, r.manifest_sha, deps.config.processingProfileRevision],
   );
-  await tx.query(
+  await executeSql(
+    tx,
     "UPDATE recordings SET current_job_id = $2, status = 'uploaded' WHERE id = $1",
     [recordingId, jobId],
   );
@@ -752,7 +780,8 @@ export async function admitInTransaction(
 }
 
 async function lockOwnedRecording(tx: Tx, recordingId: string, owner: string) {
-  const { rows } = await tx.query<{ manifest: string | null }>(
+  const { rows } = await executeSql<{ manifest: string | null }>(
+    tx,
     `SELECT source_manifest_file_id AS manifest FROM recordings
      WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NULL FOR UPDATE`,
     [recordingId, owner],
@@ -833,7 +862,8 @@ export async function sealRecordingInventory(
     manifestFileId,
     async (tx) => {
       const recording = await lockOwnedRecording(tx, id, owner);
-      const prior = await tx.query<{ digest: string }>(
+      const prior = await executeSql<{ digest: string }>(
+        tx,
         "SELECT request_sha256 AS digest FROM recording_seals WHERE recording_id = $1",
         [id],
       );
@@ -845,7 +875,8 @@ export async function sealRecordingInventory(
           );
         return { replayed: true };
       }
-      const registered = await tx.query(
+      const registered = await executeSql(
+        tx,
         "SELECT 1 FROM recording_registrations WHERE recording_id = $1",
         [id],
       );
@@ -856,13 +887,14 @@ export async function sealRecordingInventory(
         );
       if (recording.manifest !== null)
         throw new CatalogError("conflict", "Recording is already sealed");
-      const live = await tx.query<{
+      const live = await executeSql<{
         id: string;
         role: string;
         size_bytes: string;
         sha256: string;
         required: boolean;
       }>(
+        tx,
         `SELECT id, role, size_bytes::text, sha256, required FROM files
        WHERE recording_id = $1 AND purpose = 'source' AND state NOT IN ('cancelled', 'failed', 'expired')
        ORDER BY id`,
@@ -885,12 +917,14 @@ export async function sealRecordingInventory(
           "conflict",
           "Seal does not match the reserved live source inventory",
         );
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE recordings r SET status = 'sealed', source_manifest_file_id = f.id, source_manifest_sha256 = f.sha256
        FROM files f WHERE r.id = $1 AND f.id = $2 AND f.recording_id = r.id`,
         [id, manifestFileId],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO recording_seals (recording_id, request_sha256, source_manifest_sha256, inventory)
        VALUES ($1, $2, (SELECT source_manifest_sha256 FROM recordings WHERE id = $1), $3)`,
         [id, digest, JSON.stringify(seal)],
@@ -947,12 +981,13 @@ export async function recordSourceCompletion(
     undefined,
     async (tx) => {
       await lockOwnedRecording(tx, id, owner);
-      const { rows } = await tx.query<{
+      const { rows } = await executeSql<{
         state: string;
         epoch: number;
         size: string;
         observed: string | null;
       }>(
+        tx,
         `SELECT state, transport_epoch AS epoch, size_bytes::text AS size, observed_size_bytes::text AS observed
        FROM files WHERE id = $1 AND recording_id = $2 AND purpose = 'source' FOR UPDATE`,
         [input.fileId, id],
@@ -970,7 +1005,8 @@ export async function recordSourceCompletion(
         return { replayed: true };
       if (!["reserved", "uploading", "completing"].includes(file.state))
         throw new CatalogError("conflict", "File transport is closed");
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE files SET state = 'completed', observed_size_bytes = $2, completed_at = now() WHERE id = $1`,
         [input.fileId, input.observedSizeBytes],
       );
@@ -991,7 +1027,8 @@ export async function admitRecording(
 ): Promise<AdmissionState> {
   const id = recordingUuid(recordingId);
   const { admission } = await withAdmission(deps, id, undefined, async (tx) => {
-    const { rowCount } = await tx.query(
+    const { rowCount } = await executeSql(
+      tx,
       "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE",
       [id],
     );
@@ -1020,7 +1057,8 @@ export async function selectRecordingCaptureRecipe(
     undefined,
     async (tx) => {
       await requireRole(tx, staffUserId, "staff");
-      const result = await tx.query(
+      const result = await executeSql(
+        tx,
         "SELECT 1 FROM recordings WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
         [id],
       );

@@ -1,4 +1,5 @@
 import type { Queryable } from "../catalog/catalog.js";
+import { executeSql } from "../database.js";
 
 export type VerifiedReviewSearch = {
   segmentsSha256: string | null;
@@ -39,7 +40,8 @@ export async function indexAcceptedReviewAnnotations(
   manifestSha256: string,
   search: VerifiedReviewSearch,
 ): Promise<void> {
-  const inserted = await tx.query(
+  const inserted = await executeSql(
+    tx,
     `INSERT INTO review_result_search
        (job_id, result_manifest_sha256, segments_sha256, segments_clock_domain, no_hand_detected)
      SELECT id, result_manifest_sha256, $3, $4, $5
@@ -54,7 +56,8 @@ export async function indexAcceptedReviewAnnotations(
     ],
   );
   if (!inserted.rowCount || !search.segments.length) return;
-  await tx.query(
+  await executeSql(
+    tx,
     `INSERT INTO review_caption_search
        (job_id, result_manifest_sha256, segments_sha256, segment_id, start_ts_ns, original_text, original_label)
      SELECT $1, $2, $3, s."segmentId", s."startTsNs", s.text, s.label

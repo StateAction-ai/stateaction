@@ -1,4 +1,8 @@
 import "server-only";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { executeSql } from "../database.js";
+import { jobStageRuns } from "./schema.js";
 import type { CachedImport } from "../cached-import.js";
 import { publicVideoCanaryFromEnv } from "../admission/public-video-canary.js";
 import { authRuntime, type AuthRuntime } from "../auth/runtime.js";
@@ -185,7 +189,8 @@ export function pipelineReads(get: () => AuthRuntime = authRuntime) {
       staffUserId: string,
       jobId: string,
     ): Promise<CachedImport | null> => {
-      const { rows } = await get().pool.query<{ evidence: CachedImport }>(
+      const { rows } = await executeSql<{ evidence: CachedImport }>(
+        get().pool,
         `SELECT i.evidence FROM cached_processing_imports i
          JOIN jobs j ON j.id = i.job_id AND j.state = 'succeeded'
          JOIN recordings r ON r.id = j.recording_id AND r.deleted_at IS NULL
@@ -203,7 +208,7 @@ export function pipelineReads(get: () => AuthRuntime = authRuntime) {
       const pool = get().pool;
       const {
         rows: [snapshot],
-      } = await pool.query<{
+      } = await executeSql<{
         recipe: RecipeV1;
         recipe_sha256: string;
         source_manifest_sha256: string;
@@ -218,6 +223,7 @@ export function pipelineReads(get: () => AuthRuntime = authRuntime) {
         caption_count: number | null;
         caption_failed_count: number | null;
       }>(
+        pool,
         `SELECT j.recipe, j.recipe_sha256, j.source_manifest_sha256, j.recording_id, r.started_at,
                 j.recipe_parallel, j.submission_intent_at IS NOT NULL AS submitted,
                 c.closed_at, c.outcome, j.segment_count, j.failed_window_count,
@@ -242,15 +248,22 @@ export function pipelineReads(get: () => AuthRuntime = authRuntime) {
         : {};
       const unknownReasons: Partial<Record<Stage, string>> = {};
       if (run?.stages.some((stage) => stage.state === "submit_unknown")) {
-        const { rows } = await pool.query<{
-          stage: Stage;
-          unknown_reason: string;
-        }>(
-          `SELECT stage, unknown_reason FROM job_stage_runs
-           WHERE job_id = $1 AND unknown_reason IS NOT NULL`,
-          [jobId],
-        );
-        for (const row of rows) unknownReasons[row.stage] = row.unknown_reason;
+        const rows = await drizzle(pool)
+          .select({
+            stage: jobStageRuns.stage,
+            unknownReason: jobStageRuns.unknownReason,
+          })
+          .from(jobStageRuns)
+          .where(
+            and(
+              eq(jobStageRuns.jobId, jobId),
+              isNotNull(jobStageRuns.unknownReason),
+            ),
+          );
+        for (const row of rows) {
+          if (row.unknownReason !== null)
+            unknownReasons[row.stage] = row.unknownReason;
+        }
       }
       return {
         recipe: snapshot.recipe,

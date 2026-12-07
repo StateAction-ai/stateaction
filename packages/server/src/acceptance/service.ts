@@ -57,6 +57,7 @@ import {
   type PresenceSpan,
   type VerifiedReviewSearch,
 } from "./review-search.js";
+import { executeSql } from "../database.js";
 
 type Tx = pg.PoolClient;
 
@@ -192,11 +193,14 @@ async function closeOutputsInTransaction(
 ): Promise<OutputClosure> {
   const jobId = uuid(input.jobId, "jobId");
   const nonce = nonceOf(input.invocationNonce);
-  const locked = await tx.query("SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE", [
-    jobId,
-  ]);
+  const locked = await executeSql(
+    tx,
+    "SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE",
+    [jobId],
+  );
   if (!locked.rows[0]) throw new TransportError("not_found", "Job not found");
-  const existing = await tx.query<ClosureRow>(
+  const existing = await executeSql<ClosureRow>(
+    tx,
     `SELECT ${CLOSURE_COLUMNS} FROM job_output_closures WHERE job_id = $1`,
     [jobId],
   );
@@ -208,14 +212,15 @@ async function closeOutputsInTransaction(
       throw conflict("Output inventory is already closed differently");
     return closureView(existing.rows[0]);
   }
-  const open = await tx.query(JOB_OUTPUT_OPEN_SQL, [jobId, nonce]);
+  const open = await executeSql(tx, JOB_OUTPUT_OPEN_SQL, [jobId, nonce]);
   if (!open.rows[0]) throw forbidden();
-  const stats = await tx.query<{
+  const stats = await executeSql<{
     files: number;
     bytes: string;
     clips: number;
     manifest: string | null;
   }>(
+    tx,
     `SELECT count(*)::int AS files, coalesce(sum(f.size_bytes), 0)::text AS bytes,
               CASE WHEN EXISTS (SELECT 1 FROM job_recipe_graphs WHERE job_id = $1)
                   THEN count(*) FILTER (WHERE f.role = 'clip_mp4')::int
@@ -228,7 +233,8 @@ async function closeOutputsInTransaction(
   const s = stats.rows[0]!;
   if (!s.manifest || s.files < 1)
     throw conflict("A completed result manifest output is required");
-  const inserted = await tx.query<ClosureRow>(
+  const inserted = await executeSql<ClosureRow>(
+    tx,
     `INSERT INTO job_output_closures
          (job_id, invocation_nonce, outcome, file_count, clip_count, total_bytes, manifest_file_id, inventory_sha256)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -330,12 +336,14 @@ async function submitCandidateInTransaction(
 ): Promise<ResultAck> {
   const jobId = uuid(body.jobId, "jobId");
   const nonce = nonceOf(body.invocationNonce);
-  const job = await tx.query<{ state: string }>(
+  const job = await executeSql<{ state: string }>(
+    tx,
     "SELECT state FROM jobs WHERE id = $1 FOR UPDATE",
     [jobId],
   );
   if (!job.rows[0]) throw new TransportError("not_found", "Job not found");
-  const existing = await tx.query<CandidateRow>(
+  const existing = await executeSql<CandidateRow>(
+    tx,
     `SELECT ${CANDIDATE_COLUMNS} FROM job_result_candidates WHERE job_id = $1`,
     [jobId],
   );
@@ -350,20 +358,22 @@ async function submitCandidateInTransaction(
       throw conflict("A different result candidate was already received");
     return ackOf(jobId, c, job.rows[0].state);
   }
-  const current = await tx.query(JOB_CURRENT_SQL, [jobId, nonce]);
+  const current = await executeSql(tx, JOB_CURRENT_SQL, [jobId, nonce]);
   if (!current.rows[0]) throw forbidden();
   // The finite grace runs from the exact terminal-evidence timestamp and is
   // never reset: a candidate after it is refused even if reconcile has not
   // yet failed the job. (A candidate received before it stays eligible no
   // matter how long verification then takes.)
-  const late = await tx.query(
+  const late = await executeSql(
+    tx,
     `SELECT 1 FROM job_execution_evidence
        WHERE job_id = $1 AND now() > recorded_at + make_interval(secs => $2)`,
     [jobId, config.graceSeconds],
   );
   if (late.rows[0])
     throw forbidden("Result grace after execution ended elapsed");
-  const closure = await tx.query<ClosureRow>(
+  const closure = await executeSql<ClosureRow>(
+    tx,
     `SELECT ${CLOSURE_COLUMNS} FROM job_output_closures WHERE job_id = $1`,
     [jobId],
   );
@@ -377,12 +387,14 @@ async function submitCandidateInTransaction(
     throw conflict(
       "Close the output inventory for this manifest and outcome first",
     );
-  await tx.query(
+  await executeSql(
+    tx,
     "UPDATE jobs SET state = 'result_pending' WHERE id = $1 AND state = 'running'",
     [jobId],
   );
   const outcome = body.summary.outcome;
-  const inserted = await tx.query<CandidateRow>(
+  const inserted = await executeSql<CandidateRow>(
+    tx,
     `INSERT INTO job_result_candidates
          (job_id, invocation_nonce, manifest_file_id, manifest_sha256, inventory_sha256,
           outcome, clip_count, error_code, summary)
@@ -410,11 +422,13 @@ export async function sealGraphRecipe(
   owner: string,
 ): Promise<boolean> {
   const finished = await run(deps.pool, async (tx) => {
-    await tx.query(
+    await executeSql(
+      tx,
       "SELECT r.id FROM recordings r JOIN jobs j ON j.recording_id = r.id WHERE j.id = $1 FOR UPDATE OF r",
       [jobId],
     );
-    const { rows } = await tx.query<{ state: string; reason: string | null }>(
+    const { rows } = await executeSql<{ state: string; reason: string | null }>(
+      tx,
       `SELECT j.state,
          CASE
            WHEN j.state = 'cancel_requested' THEN 'cancel_requested'
@@ -452,14 +466,16 @@ export async function sealGraphRecipe(
       ].includes(job.state)
     )
       return false;
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO job_execution_evidence (job_id,kind,detail,recorded_by)
        VALUES ($1,'graph_nodes_terminal',jsonb_build_object('reason',$3::text),$2)
        ON CONFLICT (job_id) DO NOTHING`,
       [jobId, owner, job.reason],
     );
     const cancelled = job.reason === "cancel_requested";
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE jobs SET state = $2, error_code = $3, finished_at = now() WHERE id = $1",
       [
         jobId,
@@ -472,7 +488,8 @@ export async function sealGraphRecipe(
   if (finished) return true;
   const {
     rows: [prior],
-  } = await deps.pool.query<{ status: string }>(
+  } = await executeSql<{ status: string }>(
+    deps.pool,
     "SELECT status FROM job_result_candidates WHERE job_id = $1 AND EXISTS (SELECT 1 FROM job_graph_seals WHERE job_id = $1)",
     [jobId],
   );
@@ -482,7 +499,8 @@ export async function sealGraphRecipe(
   }
   const {
     rows: [seal],
-  } = await deps.pool.query<{ nonce: string }>(
+  } = await executeSql<{ nonce: string }>(
+    deps.pool,
     "SELECT job_graph_seal($1,$2,$3) AS nonce",
     [jobId, owner, randomBytes(32).toString("base64url")],
   );
@@ -501,7 +519,8 @@ export async function sealGraphRecipe(
     bytes,
   );
   await run(deps.pool, async (tx) => {
-    const lease = await tx.query(
+    const lease = await executeSql(
+      tx,
       "SELECT 1 FROM jobs WHERE id = $1 AND controller_lease_owner = $2 AND controller_lease_expires_at > clock_timestamp() FOR UPDATE",
       [jobId, owner],
     );
@@ -523,7 +542,8 @@ export async function sealGraphRecipe(
         errorCode: null,
       },
     });
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO job_execution_evidence (job_id,kind,detail,recorded_by)
        VALUES ($1,'graph_nodes_terminal','{}'::jsonb,$2) ON CONFLICT (job_id) DO NOTHING`,
       [jobId, owner],
@@ -535,8 +555,14 @@ export async function sealGraphRecipe(
 
 // ------------------------------------------------------------ parallel recipes
 
-/** The draft is a completed, immutable hand-pose output. Its final bytes are
- * deterministic because the controller joins only terminal stage rows. */
+const RECIPE_MANIFEST_JOB_PREDICATE = `
+  j.id = $1
+  AND j.recipe_parallel
+  AND j.state = 'running'
+  AND j.controller_lease_owner = $2
+  AND j.controller_lease_expires_at > now()
+  AND job_recipe_stages_settled(j.id)`;
+
 async function publishPreparedManifest(
   deps: AcceptanceDeps,
   transport: TransportDeps,
@@ -544,7 +570,7 @@ async function publishPreparedManifest(
   owner: string,
 ): Promise<void> {
   const draft = (
-    await deps.pool.query<{
+    await executeSql<{
       id: string;
       object_key: string;
       sha256: string;
@@ -555,6 +581,7 @@ async function publishPreparedManifest(
       stage_state: string;
       clip_task: boolean;
     }>(
+      deps.pool,
       `SELECT f.id, f.object_key, f.sha256, f.size_bytes::text, s.slot,
               job_seal_nonce(j.id) AS nonce, j.recipe_sha256, r.state AS stage_state,
               i.task_input -> 'schemaVersion' = '4'::jsonb AS clip_task
@@ -563,9 +590,7 @@ async function publishPreparedManifest(
        JOIN job_stage_runs r ON r.job_id = j.id AND r.stage = 'hand_pose' AND r.state IN ('succeeded', 'failed')
        JOIN job_output_slots s ON s.job_id = j.id AND s.slot = $3
        JOIN files f ON f.id = s.file_id AND f.state = 'completed' AND f.role = 'diagnostic_blob'
-       WHERE j.id = $1 AND j.recipe_parallel AND j.state = 'running'
-         AND j.controller_lease_owner = $2 AND j.controller_lease_expires_at > now()
-         AND job_recipe_stages_settled(j.id)`,
+       WHERE ${RECIPE_MANIFEST_JOB_PREDICATE}`,
       [jobId, owner, PREPARED_RECIPE_SLOT],
     )
   ).rows[0];
@@ -738,7 +763,7 @@ async function composeReusedHandManifest(
 ): Promise<Buffer | undefined> {
   const {
     rows: [source],
-  } = await deps.pool.query<{
+  } = await executeSql<{
     parent_job_id: string;
     original_job_id: string;
     original_sha256: string;
@@ -749,6 +774,7 @@ async function composeReusedHandManifest(
     recipe_sha256: string;
     clip_task: boolean;
   }>(
+    deps.pool,
     `SELECT p.id AS parent_job_id, r.execution_job_id AS original_job_id,
             o.result_manifest_sha256 AS original_sha256,
             f.object_key, f.sha256, f.size_bytes::text, job_seal_nonce(j.id) AS nonce, j.recipe_sha256,
@@ -760,9 +786,7 @@ async function composeReusedHandManifest(
      JOIN jobs o ON o.id = r.execution_job_id AND o.state = 'succeeded'
        AND o.kind = j.kind AND o.clip_id IS NOT DISTINCT FROM j.clip_id
      JOIN files f ON f.id = p.result_manifest_file_id AND f.job_id = p.id AND f.state = 'verified'
-     WHERE j.id = $1 AND j.recipe_parallel AND j.state = 'running'
-       AND j.controller_lease_owner = $2 AND j.controller_lease_expires_at > now()
-       AND job_recipe_stages_settled(j.id)`,
+     WHERE ${RECIPE_MANIFEST_JOB_PREDICATE}`,
     [jobId, owner],
   );
   if (!source?.nonce || !source.original_sha256) return;
@@ -791,7 +815,7 @@ async function composeReusedHandManifest(
   const [recipe, prior, copies] = await Promise.all([
     getJobRecipe(deps, jobId),
     getPriorStages(deps, jobId),
-    deps.pool.query<{
+    executeSql<{
       source_file_id: string;
       file_id: string;
       role: string;
@@ -799,6 +823,7 @@ async function composeReusedHandManifest(
       size_bytes: string;
       sha256: string;
     }>(
+      deps.pool,
       `SELECT source_file_id, file_id, role, slot AS relative_path, size_bytes::text, sha256
        FROM job_rerun_copies WHERE job_id = $1 AND stage = 'hand_pose' ORDER BY slot`,
       [jobId],
@@ -898,7 +923,7 @@ export async function sealParallelRecipe(
   uuid(jobId, "jobId");
   await publishPreparedManifest(deps, transport, jobId, owner);
   const file = (
-    await deps.pool.query<{
+    await executeSql<{
       id: string;
       object_key: string;
       sha256: string;
@@ -909,6 +934,7 @@ export async function sealParallelRecipe(
       reused: boolean;
       clip_task: boolean;
     }>(
+      deps.pool,
       `SELECT f.id, f.object_key, f.sha256, f.size_bytes::text,
               job_seal_nonce(j.id) AS invocation_nonce, r.state, r.error_code, (r.source_job_id IS NOT NULL) AS reused,
               i.task_input -> 'schemaVersion' = '4'::jsonb AS clip_task
@@ -916,9 +942,7 @@ export async function sealParallelRecipe(
        JOIN job_inputs i ON i.job_id = j.id
        JOIN job_effective_stage_runs r ON r.job_id = j.id AND r.stage = 'hand_pose'
        JOIN files f ON f.job_id = j.id AND f.role = 'result_manifest' AND f.state = 'completed'
-       WHERE j.id = $1 AND j.recipe_parallel AND j.state = 'running'
-         AND j.controller_lease_owner = $2 AND j.controller_lease_expires_at > now()
-         AND job_recipe_stages_settled(j.id)`,
+       WHERE ${RECIPE_MANIFEST_JOB_PREDICATE}`,
       [uuid(jobId, "jobId"), owner],
     )
   ).rows[0];
@@ -970,11 +994,12 @@ export async function sealParallelRecipe(
   return run(deps.pool, async (tx) => {
     const {
       rows: [job],
-    } = await tx.query<{
+    } = await executeSql<{
       state: string;
       ended: boolean;
       has_candidate: boolean;
     }>(
+      tx,
       `SELECT state, EXISTS (SELECT 1 FROM job_execution_evidence WHERE job_id = jobs.id) AS ended,
                      EXISTS (SELECT 1 FROM job_result_candidates WHERE job_id = jobs.id) AS has_candidate
        FROM jobs WHERE id = $1 AND recipe_parallel AND controller_lease_owner = $2
@@ -1035,17 +1060,20 @@ type State = {
 };
 
 async function loadState(pool: pg.Pool, jobId: string): Promise<State | null> {
-  const job = await pool.query<State["job"]>(
+  const job = await executeSql<State["job"]>(
+    pool,
     "SELECT id, recording_id, kind, state, execution_deadline FROM jobs WHERE id = $1",
     [jobId],
   );
   if (!job.rows[0]) return null;
   const [cand, ev] = await Promise.all([
-    pool.query<CandidateRow>(
+    executeSql<CandidateRow>(
+      pool,
       `SELECT ${CANDIDATE_COLUMNS} FROM job_result_candidates WHERE job_id = $1`,
       [jobId],
     ),
-    pool.query<{ recorded_at: Date }>(
+    executeSql<{ recorded_at: Date }>(
+      pool,
       "SELECT recorded_at FROM job_execution_evidence WHERE job_id = $1",
       [jobId],
     ),
@@ -1105,17 +1133,30 @@ async function verifyCandidate(
   const sliceEnd = Date.now() + config.verifySliceMs;
   if (Date.now() > wall) return reject("verification_timeout");
   const files = (
-    await pool.query<OutputRow & { node_verified: boolean }>(
-      `SELECT f.id, f.role, f.size_bytes::text, f.sha256, f.object_key, s.slot,
-              (v.file_id IS NOT NULL) AS verified, (g.file_id IS NOT NULL) AS node_verified,
-              c.original_job_id
-       FROM files f
-       JOIN job_output_slots s ON s.file_id = f.id AND s.job_id = f.job_id
-       LEFT JOIN job_output_verifications v ON v.file_id = f.id AND v.inventory_sha256 = $2
-       LEFT JOIN job_graph_file_verifications g ON g.file_id = f.id AND g.job_id = f.job_id
-         AND g.sha256 = f.sha256 AND g.size_bytes = f.size_bytes
-       LEFT JOIN job_rerun_copies c ON c.job_id = f.job_id AND c.file_id = f.id AND c.sha256 = f.sha256
-       WHERE f.job_id = $1 AND f.purpose = 'output' AND graph_output_in_inventory($1,f.id,f.role) ORDER BY s.slot`,
+    await executeSql<OutputRow & { node_verified: boolean }>(
+      pool,
+      `WITH closed_outputs AS (
+         SELECT f.id, f.job_id, f.role, f.size_bytes, f.sha256, f.object_key, slot.slot
+         FROM files f
+         JOIN job_output_slots slot ON slot.file_id = f.id AND slot.job_id = f.job_id
+         WHERE f.job_id = $1 AND f.purpose = 'output'
+           AND graph_output_in_inventory($1, f.id, f.role)
+       )
+       SELECT output.id, output.role, output.size_bytes::text, output.sha256,
+              output.object_key, output.slot,
+              candidate_proof.file_id IS NOT NULL AS verified,
+              node_proof.file_id IS NOT NULL AS node_verified,
+              reused_output.original_job_id
+       FROM closed_outputs output
+       LEFT JOIN job_output_verifications candidate_proof
+         ON candidate_proof.file_id = output.id AND candidate_proof.inventory_sha256 = $2
+       LEFT JOIN job_graph_file_verifications node_proof
+         ON node_proof.file_id = output.id AND node_proof.job_id = output.job_id
+         AND node_proof.sha256 = output.sha256 AND node_proof.size_bytes = output.size_bytes
+       LEFT JOIN job_rerun_copies reused_output
+         ON reused_output.job_id = output.job_id AND reused_output.file_id = output.id
+         AND reused_output.sha256 = output.sha256
+       ORDER BY output.slot`,
       [st.job.id, cand.inventory_sha256],
     )
   ).rows;
@@ -1138,7 +1179,7 @@ async function verifyCandidate(
     return reject("verification_budget_exceeded");
 
   const inputs = (
-    await pool.query<{
+    await executeSql<{
       source_manifest_sha256: string;
       profile_revision: string;
       code_revision: string;
@@ -1147,7 +1188,13 @@ async function verifyCandidate(
       config_sha256: string;
       task_input: Record<string, unknown>;
       max_control_document_bytes: number;
-    }>("SELECT * FROM job_inputs WHERE job_id = $1", [st.job.id])
+    }>(
+      pool,
+      `SELECT source_manifest_sha256, profile_revision, code_revision, image_spec_sha256,
+            model_sha256, config_sha256, task_input, max_control_document_bytes
+     FROM job_inputs WHERE job_id = $1`,
+      [st.job.id],
+    )
   ).rows[0];
   if (!inputs) return reject("job_inputs_missing");
 
@@ -1175,7 +1222,7 @@ async function verifyCandidate(
   const sealing = recipe !== null && cand.outcome === "succeeded";
   const handOrigin = sealing
     ? (
-        await pool.query<
+        await executeSql<
           HandOrigin & {
             code_revision: string;
             image_spec_sha256: string;
@@ -1183,6 +1230,7 @@ async function verifyCandidate(
             config_sha256: string;
           }
         >(
+          pool,
           `SELECT j.id AS job_id, j.result_manifest_sha256 AS manifest_sha256,
             i.code_revision, i.image_spec_sha256, i.model_sha256, i.config_sha256
      FROM job_stage_reuse r JOIN jobs j ON j.id = r.execution_job_id
@@ -1243,10 +1291,11 @@ async function verifyCandidate(
         : files.length === 1;
     const {
       rows: [admission],
-    } = await pool.query<{
+    } = await executeSql<{
       frames: string;
       clock_domains: string[];
     }>(
+      pool,
       `SELECT counts ->> 'video_frames' AS frames, clock_domains
        FROM recording_admissions
        WHERE recording_id = $1 AND source_manifest_sha256 = $2 AND outcome = 'admitted'`,
@@ -1286,12 +1335,13 @@ async function verifyCandidate(
       return reject("manifest_provenance_mismatch");
   }
   const sources: SourceFile[] = (
-    await pool.query<{
+    await executeSql<{
       id: string;
       role: string;
       size_bytes: string;
       sha256: string;
     }>(
+      pool,
       `SELECT id, role, size_bytes::text, sha256 FROM files
        WHERE recording_id = $1 AND purpose = 'source' AND state IN ('completed', 'verified')`,
       [st.job.recording_id],
@@ -1365,7 +1415,8 @@ async function verifyCandidate(
       captionFailedCount: null,
     };
   }
-  const taken = await pool.query(
+  const taken = await executeSql(
+    pool,
     "SELECT 1 FROM clips WHERE id = ANY($1::uuid[]) LIMIT 1",
     [checked.clipPlan.map((c) => c.clipId)],
   );
@@ -1400,14 +1451,16 @@ async function verifyCandidate(
         return transientOrExpired();
       }
     }
-    await pool.query(
+    await executeSql(
+      pool,
       `INSERT INTO job_output_verifications (file_id, job_id, inventory_sha256, size_bytes, sha256)
        VALUES ($1, $2, $3, $4, $5) ON CONFLICT (file_id) DO NOTHING`,
       [f.id, st.job.id, cand.inventory_sha256, f.size_bytes, f.sha256],
     );
   }
   await run(pool, async (tx) => {
-    await tx.query(
+    await executeSql(
+      tx,
       `UPDATE job_result_candidates SET status = 'verified', clip_plan = $2, verified_checks = $3,
          verified_counts = $4::jsonb, verified_clip_plan = $5::jsonb, verified_at = now(),
          verified_review_search = $6::jsonb
@@ -1436,13 +1489,13 @@ async function recipeFacts(
   jobId: string,
 ): Promise<NonNullable<ManifestFacts["recipe"]> | null> {
   const job = (
-    await pool.query<{
+    await executeSql<{
       recipe: {
         recipeId: string;
         stages: { stage: string; enabled: boolean; module: string }[];
       } | null;
       recipe_sha256: string | null;
-    }>("SELECT recipe, recipe_sha256 FROM jobs WHERE id = $1", [jobId])
+    }>(pool, "SELECT recipe, recipe_sha256 FROM jobs WHERE id = $1", [jobId])
   ).rows[0];
   if (!job?.recipe || !job.recipe_sha256) return null;
   // SA-91: a stage's files are every completed output of the job its slot
@@ -1450,11 +1503,12 @@ async function recipeFacts(
   // that ended without a receipt (crash, budget) still owns what it uploaded,
   // so its node can list them and the closed inventory stays fully claimed.
   const runs = (
-    await pool.query<{
+    await executeSql<{
       stage: string;
       state: string;
       file_ids: string[];
     }>(
+      pool,
       `SELECT r.stage, r.state,
               coalesce(array_agg(f.id::text ORDER BY f.id) FILTER (WHERE f.id IS NOT NULL),
                        '{}') AS file_ids
@@ -1653,20 +1707,23 @@ async function rejectAndFail(
   detail?: string,
 ): Promise<void> {
   await run(deps.pool, async (tx) => {
-    const r = await tx.query<{ recording_id: string }>(
+    const r = await executeSql<{ recording_id: string }>(
+      tx,
       "SELECT recording_id FROM jobs WHERE id = $1",
       [jobId],
     );
     if (!r.rows[0]) return;
-    await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
+    await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
       r.rows[0].recording_id,
     ]);
-    const job = await tx.query<{ state: string }>(
+    const job = await executeSql<{ state: string }>(
+      tx,
       "SELECT state FROM jobs WHERE id = $1 FOR UPDATE",
       [jobId],
     );
     if (job.rows[0]?.state !== "result_pending") return;
-    await tx.query(
+    await executeSql(
+      tx,
       `UPDATE job_result_candidates SET status = 'rejected', reason_code = $2, reason_detail = $3, decided_at = now()
        WHERE job_id = $1 AND status IN ('provisional', 'verified')`,
       [
@@ -1675,7 +1732,8 @@ async function rejectAndFail(
         JSON.stringify(detail ? { detail: detail.slice(0, 200) } : {}),
       ],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `UPDATE jobs SET state = 'failed', error_code = $2, error_message = $3, finished_at = now()
        WHERE id = $1`,
       [jobId, code, `Result rejected: ${code}`],
@@ -1698,17 +1756,19 @@ async function acceptVerified(
   jobId: string,
 ): Promise<Accept> {
   return run(deps.pool, async (tx): Promise<Accept> => {
-    const rec = await tx.query<{ recording_id: string }>(
+    const rec = await executeSql<{ recording_id: string }>(
+      tx,
       "SELECT recording_id FROM jobs WHERE id = $1",
       [jobId],
     );
     if (!rec.rows[0]) return "noop";
     const recordingId = rec.rows[0].recording_id;
-    await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
+    await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
       recordingId,
     ]);
     const job = (
-      await tx.query<{ state: string; kind: string; clip_id: string | null }>(
+      await executeSql<{ state: string; kind: string; clip_id: string | null }>(
+        tx,
         "SELECT state, kind, clip_id FROM jobs WHERE id = $1 FOR UPDATE",
         [jobId],
       )
@@ -1716,37 +1776,42 @@ async function acceptVerified(
     if (job.state === "succeeded") return "accepted";
     if (job.state !== "result_pending") return "noop";
     const cand = (
-      await tx.query<CandidateRow>(
+      await executeSql<CandidateRow>(
+        tx,
         `SELECT ${CANDIDATE_COLUMNS} FROM job_result_candidates WHERE job_id = $1 FOR UPDATE`,
         [jobId],
       )
     ).rows[0];
     if (!cand || cand.status !== "verified") return "noop";
-    const evidence = await tx.query(
+    const evidence = await executeSql(
+      tx,
       "SELECT 1 FROM job_execution_evidence WHERE job_id = $1",
       [jobId],
     );
     if (!evidence.rows[0]) return "waiting_evidence";
 
     const fail = async (code: string): Promise<Accept> => {
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE job_result_candidates SET status = 'rejected', reason_code = $2, reason_detail = '{}'::jsonb, decided_at = now()
          WHERE job_id = $1`,
         [jobId, code],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE jobs SET state = 'failed', error_code = $2, error_message = $3, finished_at = now() WHERE id = $1`,
         [jobId, code, `Result rejected: ${code}`],
       );
       return "rejected";
     };
-    const digest = await tx.query<{ d: string }>(
+    const digest = await executeSql<{ d: string }>(
+      tx,
       "SELECT job_output_inventory_digest($1) AS d",
       [jobId],
     );
     if (digest.rows[0]?.d !== cand.inventory_sha256)
       return fail("inventory_changed");
-    const live = await tx.query<{
+    const live = await executeSql<{
       pointer: boolean;
       live: boolean;
       processing: boolean;
@@ -1754,6 +1819,7 @@ async function acceptVerified(
       permission: boolean;
       in_time: boolean;
     }>(
+      tx,
       `SELECT job_is_current($1) AS pointer, r.deleted_at IS NULL AS live, r.status = 'processing' AS processing,
               catalog_has_role(r.owner_user_id, 'collector') AS role,
               EXISTS (SELECT 1 FROM recording_registrations g
@@ -1770,11 +1836,13 @@ async function acceptVerified(
     if (!l.in_time) return fail("deadline_exceeded");
 
     if (cand.outcome === "failed") {
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE files SET state = 'verified' WHERE id = $1 AND state = 'completed'`,
         [cand.manifest_file_id],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE jobs SET state = 'failed', error_code = $2, error_message = 'Worker reported a failed result',
            result_manifest_file_id = $3, result_manifest_sha256 = $4, finished_at = now() WHERE id = $1`,
         [
@@ -1784,7 +1852,8 @@ async function acceptVerified(
           cand.manifest_sha256,
         ],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         "UPDATE job_result_candidates SET status = 'accepted', decided_at = now() WHERE job_id = $1",
         [jobId],
       );
@@ -1795,7 +1864,8 @@ async function acceptVerified(
       Record<string, string | number>
     >;
     for (const c of plan)
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO clips (id, job_id, recording_id, ordinal, title, source_start_ns, source_end_ns,
            duration_ns, clock_domain, raster_width, raster_height, frame_count, rgb_mp4_file_id,
            hand_arrays_file_id, hand_observations_file_id, frame_map_file_id, thumbnail_file_id, viewer_rrd_file_id)
@@ -1821,11 +1891,13 @@ async function acceptVerified(
           c.viewerRrdFileId,
         ],
       );
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE files SET state = 'verified' WHERE job_id = $1 AND purpose = 'output' AND state = 'completed' AND graph_output_in_inventory($1,id,role)",
       [jobId],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `UPDATE files SET state = 'verified'
        WHERE recording_id = $1 AND purpose = 'source' AND role = 'source_mcap' AND state = 'completed'`,
       [recordingId],
@@ -1833,7 +1905,8 @@ async function acceptVerified(
     // Recipe jobs store the verified annotation counts with the success (the
     // database requires them to equal the candidate's verified counts).
     const n = cand.verified_counts;
-    await tx.query(
+    await executeSql(
+      tx,
       `UPDATE jobs SET state = 'succeeded', result_manifest_file_id = $2, result_manifest_sha256 = $3,
          segment_count = $4, failed_window_count = $5, caption_count = $6, caption_failed_count = $7,
          finished_at = now() WHERE id = $1`,
@@ -1847,7 +1920,8 @@ async function acceptVerified(
         n?.captionFailedCount ?? null,
       ],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE job_result_candidates SET status = 'accepted', decided_at = now(), verified_review_search = NULL WHERE job_id = $1",
       [jobId],
     );
@@ -1862,7 +1936,8 @@ async function acceptVerified(
       const plan = cand.verified_clip_plan!;
       // The admitted passthrough filter allows exactly one whole-source span.
       const span = plan.spans[0]!;
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO clip_plans (recording_id, version, plan_job_id, manifest_sha256,
                                 original_mp4_file_id, original_mp4_sha256, frame_count, plan)
          SELECT j.recording_id, $2, j.id, j.result_manifest_sha256, f.id, f.sha256, $3, $4
@@ -1874,7 +1949,8 @@ async function acceptVerified(
          WHERE j.id = $1`,
         [jobId, plan.plan_version, plan.frame_count, JSON.stringify(plan)],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO review_clips (id, recording_id, plan_version, ordinal, start_ordinal, end_ordinal,
                                    first_source_frame_id, last_source_frame_id, start_ts_ns, end_ts_ns)
          VALUES ($1,$1,$2,0,$3,$4,$5,$6,$7,$8)`,
@@ -1890,27 +1966,31 @@ async function acceptVerified(
         ],
       );
       const clipJobId = randomUUID();
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO jobs (id, kind, recording_id, source_manifest_sha256, profile_revision, clip_id)
          SELECT $2, 'clip_pipeline', recording_id, source_manifest_sha256, profile_revision, recording_id
          FROM jobs WHERE id = $1`,
         [jobId, clipJobId],
       );
-      await tx.query("UPDATE review_clips SET live_job_id = $2 WHERE id = $1", [
-        recordingId,
-        clipJobId,
-      ]);
+      await executeSql(
+        tx,
+        "UPDATE review_clips SET live_job_id = $2 WHERE id = $1",
+        [recordingId, clipJobId],
+      );
       return "accepted";
     }
     if (job.kind === "clip_pipeline") {
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO clip_result_selections (clip_id, seq, job_id, reason, kind)
          SELECT c.id, 1 + coalesce(max(s.seq), 0), $1, 'Accepted result', 'auto'
          FROM review_clips c LEFT JOIN clip_result_selections s ON s.clip_id = c.id
          WHERE c.id = $2 GROUP BY c.id`,
         [jobId, job.clip_id],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE recordings r SET status = 'reviewable' WHERE r.id = $1 AND NOT EXISTS (
            SELECT 1 FROM review_clips c LEFT JOIN jobs j ON j.id = c.live_job_id
            WHERE c.recording_id = r.id AND j.state IS DISTINCT FROM 'succeeded'
@@ -1919,11 +1999,13 @@ async function acceptVerified(
       );
       return "accepted";
     }
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE recordings SET status = 'reviewable' WHERE id = $1 AND current_job_id = $2",
       [recordingId, jobId],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recording_result_selections (recording_id, seq, job_id, reason, kind)
        SELECT j.recording_id, coalesce(s.seq, 0) + 1, j.id, 'Accepted result', 'auto'
        FROM jobs j
@@ -1991,19 +2073,22 @@ async function settleMissingResult(
   )
     return;
   await run(deps.pool, async (tx) => {
-    await tx.query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
+    await executeSql(tx, "SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE", [
       st.job.recording_id,
     ]);
-    const job = await tx.query<{ state: string }>(
+    const job = await executeSql<{ state: string }>(
+      tx,
       "SELECT state FROM jobs WHERE id = $1 FOR UPDATE",
       [st.job.id],
     );
-    const cand = await tx.query(
+    const cand = await executeSql(
+      tx,
       "SELECT 1 FROM job_result_candidates WHERE job_id = $1",
       [st.job.id],
     );
     // Recheck state, candidate and evidence under the recording -> job locks.
-    const proof = await tx.query(
+    const proof = await executeSql(
+      tx,
       "SELECT 1 FROM job_execution_evidence WHERE job_id = $1",
       [st.job.id],
     );
@@ -2014,7 +2099,8 @@ async function settleMissingResult(
       !proof.rows[0]
     )
       return;
-    await tx.query(
+    await executeSql(
+      tx,
       `UPDATE jobs SET state = 'failed', error_code = 'worker_exited_without_result',
          error_message = 'The physical execution ended without reporting a result', finished_at = now()
        WHERE id = $1 AND state = $2`,
@@ -2064,7 +2150,8 @@ export async function repairResults(
   deps: AcceptanceDeps,
   limit = 5,
 ): Promise<number> {
-  const { rows } = await deps.pool.query<{ id: string }>(
+  const { rows } = await executeSql<{ id: string }>(
+    deps.pool,
     `SELECT j.id FROM jobs j
      WHERE j.state = 'result_pending'
         OR (j.state IN ('running', 'needs_attention')

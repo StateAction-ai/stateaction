@@ -4,11 +4,15 @@
 // own password hasher. This is not the SA-13 migrator, seed or access table.
 import { writeFile } from "node:fs/promises";
 import { getMigrations } from "better-auth/db/migration";
+import type { Pool } from "pg";
 import type { Auth } from "../src/auth/instance.js";
 import type { AccessGrant } from "../src/auth/access.js";
 
-export async function migrateAuthSchema(auth: Auth): Promise<void> {
-  const { runMigrations } = await getMigrations(auth.options);
+export async function migrateAuthSchema(auth: Auth, pool: Pool): Promise<void> {
+  const { runMigrations } = await getMigrations({
+    ...auth.options,
+    database: pool,
+  });
   await runMigrations();
 }
 

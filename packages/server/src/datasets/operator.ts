@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type pg from "pg";
 import { inTransaction, uuid } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
@@ -64,7 +65,8 @@ export async function recordSharingPermission(
 ): Promise<{ permissionId: string }> {
   const permissionId = randomUUID();
   await inTransaction(owner, async (tx) => {
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO dataset_sharing_permissions
          (id, permission_ref, dataset_id, recipient_user_id, covers_external_inspection,
           evidence_ref, recorded_by)
@@ -101,14 +103,16 @@ export async function clearClips(
   if (clipIds.length > 500)
     throw new CatalogError("invalid_request", "At most 500 clips per call");
   return inTransaction(owner, async (tx) => {
-    const { rows } = await tx.query<{ id: string; dataset_id: string }>(
+    const { rows } = await executeSql<{ id: string; dataset_id: string }>(
+      tx,
       "SELECT id, dataset_id FROM dataset_sharing_permissions WHERE permission_ref = $1",
       [ref(input.permissionRef)],
     );
     const permission = rows[0];
     if (!permission)
       throw new CatalogError("not_found", "Sharing permission not found");
-    const target = await tx.query<{ id: string }>(
+    const target = await executeSql<{ id: string }>(
+      tx,
       input.allCurrentMembers
         ? `SELECT dc.clip_id AS id FROM dataset_clips dc
            WHERE dc.dataset_id = $1 AND catalog_latest_decision(dc.clip_id) = 'approved'
@@ -124,7 +128,8 @@ export async function clearClips(
     // The guard takes each clip lock and the evidence lock (lock order 1 -> 3).
     let cleared = 0;
     for (const { id } of target.rows) {
-      const result = await tx.query(
+      const result = await executeSql(
+        tx,
         `INSERT INTO dataset_sharing_clearances (permission_id, clip_id, cleared_by)
          VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
         [permission.id, id, text(input.clearedBy, "clearedBy", 200)],
@@ -167,7 +172,8 @@ export async function clearReviewClips(
     await tx.query("SET LOCAL lock_timeout = '5s'");
     const {
       rows: [permission],
-    } = await tx.query<{ id: string; dataset_id: string }>(
+    } = await executeSql<{ id: string; dataset_id: string }>(
+      tx,
       "SELECT id, dataset_id FROM dataset_sharing_permissions WHERE permission_ref = $1 AND status = 'active'",
       [permissionRef],
     );
@@ -177,14 +183,16 @@ export async function clearReviewClips(
         "Active sharing permission is required",
       );
     const { rows: targets } = results
-      ? await tx.query<ReviewResult & { clipId: string }>(
+      ? await executeSql<ReviewResult & { clipId: string }>(
+          tx,
           `SELECT pins.* FROM jsonb_to_recordset($1::jsonb) AS pins(
               "clipId" uuid, "jobId" uuid, "resultManifestSha256" text, "selectionRevision" integer)
             LEFT JOIN review_clips c ON c.id = pins."clipId"
             ORDER BY c.recording_id, pins."clipId"`,
           [JSON.stringify(results)],
         )
-      : await tx.query<ReviewResult & { clipId: string }>(
+      : await executeSql<ReviewResult & { clipId: string }>(
+          tx,
           `SELECT m.clip_id AS "clipId", m.job_id AS "jobId",
               m.result_manifest_sha256 AS "resultManifestSha256", m.selection_revision AS "selectionRevision"
             FROM dataset_review_clips m
@@ -206,7 +214,8 @@ export async function clearReviewClips(
       await requireSelectedResult(tx, target.clipId, target);
     let cleared = 0;
     for (const target of targets) {
-      const result = await tx.query(
+      const result = await executeSql(
+        tx,
         `INSERT INTO dataset_review_clip_clearances
            (clip_id, job_id, result_manifest_sha256, selection_revision, permission_id, cleared_by)
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
@@ -227,10 +236,11 @@ export async function grantDatasetAccess(
   input: { permissionRef: string; actorUserId: string },
 ): Promise<{ datasetId: string; recipientUserId: string }> {
   return inTransaction(owner, async (tx) => {
-    const { rows } = await tx.query<{
+    const { rows } = await executeSql<{
       dataset_id: string;
       recipient_user_id: string;
     }>(
+      tx,
       `SELECT dataset_id, recipient_user_id FROM dataset_sharing_permissions
        WHERE permission_ref = $1`,
       [ref(input.permissionRef)],
@@ -238,12 +248,16 @@ export async function grantDatasetAccess(
     const permission = rows[0];
     if (!permission)
       throw new CatalogError("not_found", "Sharing permission not found");
-    await tx.query("SELECT catalog_set_dataset_access($1, $2, true, $3, $4)", [
-      permission.dataset_id,
-      permission.recipient_user_id,
-      input.actorUserId,
-      input.permissionRef,
-    ]);
+    await executeSql(
+      tx,
+      "SELECT catalog_set_dataset_access($1, $2, true, $3, $4)",
+      [
+        permission.dataset_id,
+        permission.recipient_user_id,
+        input.actorUserId,
+        input.permissionRef,
+      ],
+    );
     return {
       datasetId: permission.dataset_id,
       recipientUserId: permission.recipient_user_id,
@@ -256,7 +270,8 @@ export async function disableDatasetAccess(
   input: { datasetId: string; userId: string; actorUserId: string },
 ): Promise<void> {
   await inTransaction(owner, async (tx) => {
-    await tx.query(
+    await executeSql(
+      tx,
       "SELECT catalog_set_dataset_access($1, $2, false, $3, 'disabled')",
       [uuid(input.datasetId, "datasetId"), input.userId, input.actorUserId],
     );
@@ -269,7 +284,8 @@ export async function revokeSharingPermission(
   input: { permissionRef: string; revokedBy: string; reason: string },
 ): Promise<{ revoked: boolean }> {
   return inTransaction(owner, async (tx) => {
-    const { rowCount } = await tx.query(
+    const { rowCount } = await executeSql(
+      tx,
       `UPDATE dataset_sharing_permissions
        SET status = 'revoked', revoked_by = $2, revocation_reason = $3, revoked_at = now()
        WHERE permission_ref = $1 AND status = 'active'`,
@@ -287,7 +303,7 @@ export async function listSharingPermissions(
   owner: pg.Pool,
   datasetId: string,
 ): Promise<SharingPermission[]> {
-  const { rows } = await owner.query<{
+  const { rows } = await executeSql<{
     permission_ref: string;
     dataset_id: string;
     recipient_user_id: string;
@@ -296,6 +312,7 @@ export async function listSharingPermissions(
     recorded_by: string;
     cleared: string;
   }>(
+    owner,
     `SELECT p.permission_ref, p.dataset_id, p.recipient_user_id, p.status, p.evidence_ref,
             p.recorded_by,
             (SELECT count(*) FROM dataset_sharing_clearances c WHERE c.permission_id = p.id)::text AS cleared

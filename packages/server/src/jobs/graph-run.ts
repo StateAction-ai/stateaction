@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import { randomBytes } from "node:crypto";
 import {
   readNodeReceipt,
@@ -42,41 +43,53 @@ export async function readGraphRun(
   deps: Pick<JobsDeps, "pool">,
   jobId: string,
 ) {
-  const { rows } = await deps.pool.query(
-    `SELECT g.graph, i.task_input AS task, nodes.document -> $1::text AS nodes,
-            coalesce(nodes.document -> g.parent_job_id::text, '{}'::jsonb) AS "parentNodes"
-     FROM job_recipe_graphs g
-     JOIN job_inputs i USING (job_id)
-     CROSS JOIN LATERAL (
-       SELECT jsonb_object_agg(doc.job_id::text, doc.entries) AS document FROM (
-         SELECT n.job_id, jsonb_object_agg(n.node_id, jsonb_build_object(
+  const { rows } = await executeSql(
+    deps.pool,
+    `WITH selected_run AS (
+       SELECT g.job_id, g.parent_job_id, g.graph, i.task_input
+       FROM job_recipe_graphs g
+       JOIN job_inputs i USING (job_id)
+       WHERE g.job_id = ($1::text)::uuid
+     ),
+     node_documents AS (
+       SELECT n.job_id, n.node_id,
+         jsonb_build_object(
            'state', coalesce(r.state, CASE
-              WHEN c.submission_started_at IS NOT NULL THEN 'outstanding'
-              WHEN c.job_id IS NOT NULL THEN 'issued'
-              ELSE 'pending' END),
-           'executionRef', c.execution_ref, 'binding', n.binding,
+             WHEN c.submission_started_at IS NOT NULL THEN 'outstanding'
+             WHEN c.job_id IS NOT NULL THEN 'issued'
+             ELSE 'pending'
+           END),
+           'executionRef', c.execution_ref,
+           'binding', n.binding,
            'budgetSeconds', n.budget_seconds,
            'startDeadline', to_char(c.start_deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
            'startedAt', to_char(c.submission_started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
            'claimedAt', to_char(c.claimed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
            'verifiedOutputs', coalesce(outputs.inventory, '[]'::jsonb)
-         )) AS entries
-         FROM job_recipe_nodes n
-         LEFT JOIN job_recipe_node_claims c USING (job_id,node_id)
-         LEFT JOIN job_recipe_node_results r USING (job_id,node_id)
-         CROSS JOIN LATERAL (
-           SELECT jsonb_agg(jsonb_build_object(
-             'port', o.port, 'artifactType', o.artifact_type, 'fileId', o.file_id,
-             'sha256', o.sha256, 'sizeBytes', o.size_bytes::text
-           ) ORDER BY o.port,o.file_id) AS inventory
-           FROM job_recipe_node_outputs o
-           WHERE o.job_id = n.job_id AND o.node_id = n.node_id
-         ) outputs
-         WHERE n.job_id IN (g.job_id, g.parent_job_id)
-         GROUP BY n.job_id
-       ) doc
-     ) nodes
-     WHERE g.job_id = $1::uuid`,
+         ) AS document
+       FROM selected_run run
+       JOIN job_recipe_nodes n ON n.job_id IN (run.job_id, run.parent_job_id)
+       LEFT JOIN job_recipe_node_claims c ON c.job_id = n.job_id AND c.node_id = n.node_id
+       LEFT JOIN job_recipe_node_results r ON r.job_id = n.job_id AND r.node_id = n.node_id
+       CROSS JOIN LATERAL (
+         SELECT jsonb_agg(jsonb_build_object(
+           'port', o.port, 'artifactType', o.artifact_type, 'fileId', o.file_id,
+           'sha256', o.sha256, 'sizeBytes', o.size_bytes::text
+         ) ORDER BY o.port, o.file_id) AS inventory
+         FROM job_recipe_node_outputs o
+         WHERE o.job_id = n.job_id AND o.node_id = n.node_id
+       ) outputs
+     ),
+     run_nodes AS (
+       SELECT job_id, jsonb_object_agg(node_id, document) AS nodes
+       FROM node_documents
+       GROUP BY job_id
+     )
+     SELECT run.graph, run.task_input AS task, current_nodes.nodes,
+            coalesce(parent_nodes.nodes, '{}'::jsonb) AS "parentNodes"
+     FROM selected_run run
+     LEFT JOIN run_nodes current_nodes ON current_nodes.job_id::text = $1::text
+     LEFT JOIN run_nodes parent_nodes ON parent_nodes.job_id = run.parent_job_id`,
     [jobId],
   );
   if (!rows[0]) throw new TransportError("not_found", "Job graph not found");
@@ -96,7 +109,8 @@ export async function applyGraphAction(
       if (input.action === "issue_node_claim") {
         const {
           rows: [node],
-        } = await tx.query<{ binding: Record<string, unknown> }>(
+        } = await executeSql<{ binding: Record<string, unknown> }>(
+          tx,
           "SELECT binding FROM job_recipe_nodes WHERE job_id = $1 AND node_id = $2",
           [jobId, nodeId],
         );
@@ -105,11 +119,11 @@ export async function applyGraphAction(
         const token = "sa_svc_" + randomBytes(32).toString("base64url");
         const {
           rows: [grant],
-        } = await tx.query<{
+        } = await executeSql<{
           issued: boolean;
           start_deadline: Date;
           execution_deadline: Date;
-        }>("SELECT * FROM job_graph_issue_claim($1,$2,$3,$4,$5,$6)", [
+        }>(tx, "SELECT * FROM job_graph_issue_claim($1,$2,$3,$4,$5,$6)", [
           jobId,
           nodeId,
           owner,
@@ -126,28 +140,33 @@ export async function applyGraphAction(
         };
       }
       if (input.action === "begin_node_submission") {
-        const { rows } = await tx.query<{ state: string }>(
+        const { rows } = await executeSql<{ state: string }>(
+          tx,
           "SELECT job_graph_begin_submission($1,$2,$3) AS state",
           [jobId, nodeId, owner],
         );
         return rows[0];
       }
       if (input.action === "record_node_call") {
-        await tx.query("SELECT job_graph_bind_call($1,$2,$3,$4)", [
+        await executeSql(tx, "SELECT job_graph_bind_call($1,$2,$3,$4)", [
           jobId,
           nodeId,
           owner,
           input.executionRef,
         ]);
       } else {
-        await tx.query("SELECT job_graph_record_terminal($1,$2,$3,$4,$5,$6)", [
-          jobId,
-          nodeId,
-          owner,
-          input.kind,
-          input.executionRef,
-          input.observed,
-        ]);
+        await executeSql(
+          tx,
+          "SELECT job_graph_record_terminal($1,$2,$3,$4,$5,$6)",
+          [
+            jobId,
+            nodeId,
+            owner,
+            input.kind,
+            input.executionRef,
+            input.observed,
+          ],
+        );
       }
       return { state: "recorded" };
     });
@@ -188,7 +207,7 @@ export async function claimGraphNode(
     return await inTransaction(deps.pool, async (tx) => {
       const {
         rows: [pinned],
-      } = await tx.query<{
+      } = await executeSql<{
         graph: CompiledGraph;
         task: Record<string, unknown>;
         binding: Record<string, unknown>;
@@ -196,6 +215,7 @@ export async function claimGraphNode(
         execution_deadline: Date;
         parent_job_id: string | null;
       }>(
+        tx,
         `SELECT g.graph, i.task_input AS task, n.binding, n.spec -> 'inputs' AS inputs,
              j.execution_deadline, g.parent_job_id
          FROM job_recipe_graphs g JOIN jobs j ON j.id = g.job_id
@@ -206,15 +226,19 @@ export async function claimGraphNode(
       );
       if (!pinned || requestSha256(pinned.binding) !== input.bindingSha256)
         throw new TransportError("not_found", "Node bootstrap is unavailable");
-      await tx.query("SELECT job_graph_take_claim($1,$2,$3,$4,$5,$6,$7)", [
-        jobId,
-        input.nodeId,
-        hashServiceToken(bootstrapToken),
-        input.invocationNonce,
-        input.backend,
-        input.executionRef,
-        hashServiceToken(uploadToken),
-      ]);
+      await executeSql(
+        tx,
+        "SELECT job_graph_take_claim($1,$2,$3,$4,$5,$6,$7)",
+        [
+          jobId,
+          input.nodeId,
+          hashServiceToken(bootstrapToken),
+          input.invocationNonce,
+          input.backend,
+          input.executionRef,
+          hashServiceToken(uploadToken),
+        ],
+      );
       const seconds = Math.min(
         deps.config.readUrlSeconds,
         Math.floor((pinned.execution_deadline.getTime() - Date.now()) / 1000),
@@ -229,7 +253,8 @@ export async function claimGraphNode(
       });
       const {
         rows: [source],
-      } = await tx.query<NodeInputFile>(
+      } = await executeSql<NodeInputFile>(
+        tx,
         `SELECT f.id, f.sha256, f.size_bytes::text, f.object_key
          FROM jobs j JOIN recording_admissions a ON a.recording_id = j.recording_id
            AND a.source_manifest_sha256 = j.source_manifest_sha256 AND a.outcome = 'admitted'
@@ -252,9 +277,10 @@ export async function claimGraphNode(
         producerId: string,
         port: string,
       ) {
-        const { rows } = await tx.query<
+        const { rows } = await executeSql<
           NodeInputFile & { logical_file: string }
         >(
+          tx,
           `SELECT f.id, o.sha256, o.size_bytes::text, f.object_key,
              files.key AS logical_file
            FROM job_recipe_node_outputs o JOIN files f ON f.id = o.file_id
@@ -370,7 +396,7 @@ async function recordNodeResult(
   }
   const {
     rows: [facts],
-  } = await deps.pool.query<{
+  } = await executeSql<{
     spec: { producers: string[] };
     binding: Record<string, unknown>;
     parent_job_id: string | null;
@@ -379,6 +405,7 @@ async function recordNodeResult(
     execution_deadline: Date;
     expired: boolean;
   }>(
+    deps.pool,
     `SELECT n.spec, n.binding, g.parent_job_id, i.task_input -> 'clip' as clip,
             j.execution_deadline, j.state, j.execution_deadline <= clock_timestamp() AS expired
      FROM job_recipe_nodes n JOIN jobs j ON j.id = n.job_id
@@ -402,9 +429,10 @@ async function recordNodeResult(
   )
     throw new TransportError("conflict", "Node output inventory is incomplete");
 
-  const { rows } = await deps.pool.query<
+  const { rows } = await executeSql<
     NodeInputFile & { slot: string; verified: boolean }
   >(
+    deps.pool,
     `SELECT f.id, f.object_key, f.size_bytes::text, f.sha256, s.slot,
             (v.file_id IS NOT NULL) AS verified
      FROM files f JOIN job_output_slots s ON s.job_id = f.job_id AND s.file_id = f.id
@@ -473,7 +501,8 @@ async function recordNodeResult(
     const {
       rows: [proof],
     } = await inTransaction(deps.pool, (tx) =>
-      tx.query<{ recorded: boolean }>(
+      executeSql<{ recorded: boolean }>(
+        tx,
         "SELECT job_graph_verify_file($1,$2,$3,$4,$5,$6,$7) AS recorded",
         [jobId, nodeId, owner, file.fileId, file.name, actual.sha256, size],
       ),
@@ -482,7 +511,8 @@ async function recordNodeResult(
   }
   if (Date.now() >= sliceEnd) return { state: "verifying" };
 
-  const inputs = await deps.pool.query(
+  const inputs = await executeSql(
+    deps.pool,
     `SELECT o.node_id, o.port, o.sha256, o.artifact_type
      FROM job_recipe_node_outputs o
      WHERE o.job_id IN ($1,$2::uuid) AND o.node_id IN (
@@ -520,16 +550,20 @@ async function settleNode(
 ) {
   const { state, errorCode } = input;
   await inTransaction(deps.pool, async (tx) => {
-    await tx.query("SELECT job_graph_record_result($1,$2,$3,$4,$5,$6,$7,$8)", [
-      jobId,
-      input.nodeId,
-      input.owner,
-      state,
-      errorCode,
-      state === "succeeded" ? input.receipt : null,
-      JSON.stringify(state === "succeeded" ? verified : []),
-      state === "succeeded" ? fingerprint : null,
-    ]);
+    await executeSql(
+      tx,
+      "SELECT job_graph_record_result($1,$2,$3,$4,$5,$6,$7,$8)",
+      [
+        jobId,
+        input.nodeId,
+        input.owner,
+        state,
+        errorCode,
+        state === "succeeded" ? input.receipt : null,
+        JSON.stringify(state === "succeeded" ? verified : []),
+        state === "succeeded" ? fingerprint : null,
+      ],
+    );
   });
   return { state: "recorded" };
 }

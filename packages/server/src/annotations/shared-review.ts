@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import type { ClipViewerChunk } from "@stateaction/contracts";
 import { listEffectiveCaptionOverrides } from "../datasets/corrections.js";
 import {
@@ -40,7 +41,8 @@ export async function loadSharedClipSource(
       loadBoundClipAnnotations(deps, binding),
       getDatasetReviewClip(deps.pool, input),
       listEffectiveCaptionOverrides(deps.pool, binding),
-      deps.pool.query<ClipViewerChunk>(
+      executeSql<ClipViewerChunk>(
+        deps.pool,
         `SELECT id AS "chunkId", source_start_ns::text AS "startNs", source_end_ns::text AS "endNs"
          FROM clips WHERE job_id = $1 AND recording_id = $2 ORDER BY ordinal`,
         [binding.jobId, binding.recordingId],

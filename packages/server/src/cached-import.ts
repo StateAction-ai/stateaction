@@ -25,6 +25,7 @@ import {
   type ClipInput,
 } from "./catalog/catalog.js";
 import type { ServerConfig } from "./config.js";
+import { executeSql } from "./database.js";
 
 type CachedRecipeReference = {
   kind: "recipe";
@@ -491,7 +492,8 @@ export async function importCachedProcessing(options: {
     "Source manifest identity mismatch",
   );
   const staff = (
-    await pool.query<{ id: string }>(
+    await executeSql<{ id: string }>(
+      pool,
       `SELECT id FROM "user" WHERE lower(email) = lower($1) AND catalog_has_role(id, 'staff')`,
       [staffEmail],
     )
@@ -503,7 +505,8 @@ export async function importCachedProcessing(options: {
   const staffId = staff[0]!.id;
   const existingImport = async (db: Pick<pg.Pool, "query">) => {
     const existing = (
-      await db.query<{ hash: string; state: string }>(
+      await executeSql<{ hash: string; state: string }>(
+        db,
         `SELECT i.manifest_sha256 AS hash, j.state FROM cached_processing_imports i
        JOIN jobs j ON j.id = i.job_id WHERE i.job_id = $1`,
         [jobId],
@@ -514,7 +517,8 @@ export async function importCachedProcessing(options: {
         (existing.hash === manifestHash && existing.state === "succeeded"),
       "Job ID already identifies a different import",
     );
-    const collisions = await db.query(
+    const collisions = await executeSql(
+      db,
       "SELECT 1 FROM jobs WHERE id = $1 UNION ALL SELECT 1 FROM recordings WHERE id = $2",
       [jobId, recordingId],
     );
@@ -567,22 +571,27 @@ export async function importCachedProcessing(options: {
   await existingImport(pool);
   await uploadVerified(config, client, files);
   const replayed = await inTransaction(pool, async (tx) => {
-    await tx.query("SELECT pg_advisory_xact_lock(746014, hashtext($1))", [
+    await executeSql(tx, "SELECT pg_advisory_xact_lock(746014, hashtext($1))", [
       jobId,
     ]);
     await requireRole(tx, staffId, "staff");
     const existing = await existingImport(tx);
     if (existing) {
-      const stored = await tx.query<{
+      const stored = await executeSql<{
         slot: string;
         sha256: string;
         object_key: string;
       }>(
-        `SELECT coalesce(s.slot, CASE f.role WHEN 'source_mcap' THEN 'source.mcap'
+        tx,
+        `SELECT coalesce(output.slot, CASE file.role
+                  WHEN 'source_mcap' THEN 'source.mcap'
                   WHEN 'source_manifest' THEN 'source-manifest.json'
-                  WHEN 'recorder_metadata' THEN 'diagnostics/hand_pose/source-conversion.json' END) AS slot, f.sha256, f.object_key
-         FROM files f LEFT JOIN job_output_slots s ON s.file_id = f.id
-         WHERE f.recording_id = $1 AND f.state = 'verified'`,
+                  WHEN 'recorder_metadata' THEN 'diagnostics/hand_pose/source-conversion.json'
+                END) AS slot,
+                file.sha256, file.object_key
+         FROM files file
+         LEFT JOIN job_output_slots output ON output.file_id = file.id
+         WHERE file.recording_id = $1 AND file.state = 'verified'`,
         [recordingId],
       );
       assert(
@@ -603,18 +612,21 @@ export async function importCachedProcessing(options: {
       return true;
     }
 
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO "user" (id, name, email, "emailVerified")
        VALUES ($1, 'Imported from cached results', 'cached-import@stateaction.invalid', false)
        ON CONFLICT (id) DO NOTHING`,
       [IMPORT_COLLECTOR],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO access (user_id, role, granted_by) VALUES ($1, 'collector', $2)
        ON CONFLICT (user_id, role) DO NOTHING`,
       [IMPORT_COLLECTOR, staffId],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recordings
          (id, owner_user_id, client_recording_id, capture_format, rgb_profile, started_at, device, simulation, imported_from_cache)
        VALUES ($1, $2, $1, 'stateaction.capture.v1', 'h264_mcap_simulation_v1', now(), $3, $4, true)`,
@@ -626,7 +638,8 @@ export async function importCachedProcessing(options: {
       ],
     );
     const storeRow = async (file: ImportFile) => {
-      await tx.query(
+      await executeSql(
+        tx,
         `INSERT INTO files
            (id, recording_id, job_id, purpose, role, size_bytes, sha256, object_key, part_size_bytes,
             part_count, client_upload_id, request_digest)
@@ -644,13 +657,15 @@ export async function importCachedProcessing(options: {
           file.purpose === "source" ? file.sha256 : null,
         ],
       );
-      await tx.query(
+      await executeSql(
+        tx,
         `UPDATE files SET state = 'verified', observed_size_bytes = size_bytes, completed_at = now()
          WHERE id = $1`,
         [file.id],
       );
       if (file.purpose === "output")
-        await tx.query(
+        await executeSql(
+          tx,
           "INSERT INTO job_output_slots (job_id, slot, file_id, request_digest) VALUES ($1,$2,$3,$4)",
           [
             jobId,
@@ -669,26 +684,32 @@ export async function importCachedProcessing(options: {
     };
     for (const file of files.filter((f) => f.purpose === "source"))
       await storeRow(file);
-    await tx.query(
+    await executeSql(
+      tx,
       `UPDATE recordings SET status = 'sealed', source_manifest_file_id = $2, source_manifest_sha256 = $3
        WHERE id = $1`,
       [recordingId, source.id, source.sha256],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO jobs (id, kind, recording_id, profile_revision, source_manifest_sha256)
        VALUES ($1, 'cached_import', $2, 'cached-import-v1', $3)`,
       [jobId, recordingId, source.sha256],
     );
-    await tx.query(
+    await executeSql(
+      tx,
       "UPDATE recordings SET current_job_id = $2, status = 'processing' WHERE id = $1",
       [recordingId, jobId],
     );
-    await tx.query("UPDATE jobs SET state = 'result_pending' WHERE id = $1", [
-      jobId,
-    ]);
+    await executeSql(
+      tx,
+      "UPDATE jobs SET state = 'result_pending' WHERE id = $1",
+      [jobId],
+    );
     for (const file of files.filter((f) => f.purpose === "output"))
       await storeRow(file);
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO cached_processing_imports
          (job_id, manifest_file_id, manifest_sha256, inventory_sha256, clip_count, evidence, imported_by, originating_recipe_ref)
        VALUES ($1,$2,$3,job_output_inventory_digest($1),$4,$5,$6,$7)`,
@@ -715,7 +736,8 @@ export async function importCachedProcessing(options: {
       manifestHash,
       checked.search,
     );
-    await tx.query(
+    await executeSql(
+      tx,
       `INSERT INTO recording_result_selections (recording_id, seq, job_id, reason, kind)
        VALUES ($1, 1, $2, 'First accepted cached result', 'auto')`,
       [recordingId, jobId],
@@ -724,7 +746,8 @@ export async function importCachedProcessing(options: {
   });
   if (options.approve) {
     const datasetId = stableId(`${jobId}:dataset`);
-    const existingDataset = await pool.query(
+    const existingDataset = await executeSql(
+      pool,
       "SELECT 1 FROM datasets WHERE id = $1",
       [datasetId],
     );
@@ -737,14 +760,16 @@ export async function importCachedProcessing(options: {
     for (const clip of clips) {
       const reviewId = stableId(`${clip.clipId}:review`);
       const status = (
-        await pool.query<{ revision: number; id: string }>(
+        await executeSql<{ revision: number; id: string }>(
+          pool,
           "SELECT revision, id FROM reviews WHERE clip_id = $1 ORDER BY revision DESC LIMIT 1",
           [clip.clipId],
         )
       ).rows[0];
       if (status) continue;
       const dataset = (
-        await pool.query<{ revision: number }>(
+        await executeSql<{ revision: number }>(
+          pool,
           "SELECT revision FROM datasets WHERE id = $1",
           [datasetId],
         )

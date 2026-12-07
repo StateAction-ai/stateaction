@@ -1,3 +1,4 @@
+import { executeSql } from "../database.js";
 import pg from "pg";
 
 export function operatorDatabaseUrl(env = process.env): string {
@@ -24,7 +25,8 @@ export async function modalRecoveryBootstrapHash(
   db: Pick<pg.Pool, "query">,
   { jobId, runRef, stage }: ModalRecoveryIdentity,
 ): Promise<string> {
-  const { rows } = await db.query<{ digest: string | null }>(
+  const { rows } = await executeSql<{ digest: string | null }>(
+    db,
     `SELECT CASE WHEN $3::text IS NULL THEN j.bootstrap_token_sha256
                   ELSE c.bootstrap_token_sha256 END AS digest
      FROM jobs j
