@@ -1,4 +1,4 @@
-"""Portable reader for SA-31 clip artifacts. Standard library + numpy only (no Lance, no Rerun).
+"""Portable reader for SA-31 clip artifacts. Binary frame maps and hand observations use stateaction_contracts.
 
     from stateaction_processing.artifact_reader import open_result
 
@@ -8,7 +8,7 @@
         a = clip.arrays()                               # dict of the eight contract NPZ arrays
         rows = clip.frame_map()                         # exact ids, native clock + timestamp, PTS
         t = clip.timestamps()                           # int64 arrays: source_pts, clip_pts, timestamp_ns
-        clip.verify_roundtrip()                         # NPZ == hand-observations JSON == frame map
+        clip.verify_roundtrip()                         # NPZ == hand observations == frame map
 
 `open_result` refuses a directory without `result-manifest.json` (provisional output), any listed
 file whose size or SHA-256 differs, any unlisted file, and (when `stateaction_contracts` is
@@ -287,6 +287,46 @@ def _contract_check(contract: str, data: bytes, *, required: bool) -> bool:
     return True
 
 
+def _frame_map_document(data: bytes) -> dict[str, Any]:
+    if data.lstrip(b" \t\r\n").startswith(b"{"):
+        document: dict[str, Any] = json.loads(data)
+        return document
+    try:
+        from stateaction_contracts.frame_map import decode_frame_map
+    except ImportError as exc:
+        raise ArtifactError(
+            "E_CONTRACT_VALIDATORS_UNAVAILABLE", "artifacts.frame-map.v1"
+        ) from exc
+    try:
+        document = decode_frame_map(data)
+    except ValueError as exc:
+        raise ArtifactError("E_CONTRACT_VIOLATION", "artifacts.frame-map.v1") from exc
+    if not isinstance(document, dict):
+        raise ArtifactError("E_CONTRACT_VIOLATION", "artifacts.frame-map.v1")
+    return document
+
+
+def _hand_observations_document(data: bytes) -> dict[str, Any]:
+    if data.lstrip(b" \t\r\n").startswith(b"{"):
+        document: dict[str, Any] = json.loads(data)
+        return document
+    try:
+        from stateaction_contracts.hand_observations import decode_hand_observations
+    except ImportError as exc:
+        raise ArtifactError(
+            "E_CONTRACT_VALIDATORS_UNAVAILABLE", "artifacts.hand-observations.v1"
+        ) from exc
+    try:
+        value = decode_hand_observations(data)
+    except ValueError as exc:
+        raise ArtifactError(
+            "E_CONTRACT_VIOLATION", "artifacts.hand-observations.v1"
+        ) from exc
+    if not isinstance(value, dict):
+        raise ArtifactError("E_CONTRACT_VIOLATION", "artifacts.hand-observations.v1")
+    return value
+
+
 @dataclass(frozen=True)
 class Clip:
     root: Path
@@ -356,7 +396,9 @@ class Clip:
         return out
 
     def frame_map_document(self) -> dict[str, Any]:
-        doc = json.loads(self._read_output("frame_map_json", _MAX_SIDECAR_BYTES))
+        doc = _frame_map_document(
+            self._read_output("frame_map_json", _MAX_SIDECAR_BYTES)
+        )
         job_id, clip_id = self._producer or (self.job_id, self.clip_id)
         _req(
             doc["clip_id"] == clip_id
@@ -364,7 +406,7 @@ class Clip:
             and doc["frame_count"] == self.frame_count == len(doc["rows"]),
             "E_FRAME_MAP_IDENTITY",
         )
-        return doc  # type: ignore[no-any-return]
+        return doc
 
     def frame_map(self) -> list[dict[str, Any]]:
         return list(self.frame_map_document()["rows"])
@@ -387,7 +429,7 @@ class Clip:
         }
 
     def hand_observations(self) -> dict[str, Any]:
-        doc = json.loads(
+        doc = _hand_observations_document(
             self._read_output("hand_observations_json", _MAX_SIDECAR_BYTES)
         )
         job_id, clip_id = self._producer or (self.job_id, self.clip_id)
@@ -397,10 +439,10 @@ class Clip:
             and doc["frame_count"] == self.frame_count,
             "E_HAND_JSON_IDENTITY",
         )
-        return doc  # type: ignore[no-any-return]
+        return doc
 
     def verify_roundtrip(self) -> dict[str, int]:
-        """NPZ arrays, hand-observations JSON and frame map must describe the same frames."""
+        """NPZ arrays, hand observations and frame map must describe the same frames."""
         a = self.arrays()
         t = self.timestamps()
         rows = self.frame_map()
@@ -558,7 +600,20 @@ def open_result(
         missing_code="E_MANIFEST_MISSING_PROVISIONAL",
     ) as file:
         data = _read_bounded(file, MANIFEST_NAME, _MAX_MANIFEST_BYTES)
-    manifest = json.loads(data)
+    legacy_json = data.lstrip(b" \t\r\n").startswith(b"{")
+    if legacy_json:
+        manifest = json.loads(data)
+    else:
+        try:
+            from .artifact_result_protobuf import decode_graph_result
+
+            manifest = decode_graph_result(data)
+        except ImportError:
+            raise ArtifactError(
+                "E_CONTRACT_VALIDATORS_UNAVAILABLE", "graph result"
+            ) from None
+        except ValueError:
+            raise ArtifactError("E_CONTRACT_VIOLATION", "graph result") from None
     schema = manifest.get("schema") if isinstance(manifest, dict) else None
     if schema == "stateaction.processing_result.v1":
         manifest_contract = "artifacts.processing-result.v1"
@@ -578,7 +633,9 @@ def open_result(
         manifest_contract = "artifacts.processing-result.v8"
     else:
         raise ArtifactError("E_CONTRACT_VIOLATION", "processing-result schema")
-    validated = _contract_check(manifest_contract, data, required=require_contracts)
+    validated = not legacy_json or _contract_check(
+        manifest_contract, data, required=require_contracts
+    )
     listed = {o["relative_path"]: o for o in manifest["outputs"]}
     sidecar_limits = {
         "frame_map_json": _MAX_SIDECAR_BYTES,
@@ -611,7 +668,17 @@ def open_result(
         with _open_file(base, rel) as file:
             if contract is not None and validated:
                 sidecar = _read_bounded(file, rel, _MAX_SIDECAR_BYTES, identity)
-                _contract_check(contract, sidecar, required=require_contracts)
+                if contract == "artifacts.frame-map.v1" and not sidecar.lstrip(
+                    b" \t\r\n"
+                ).startswith(b"{"):
+                    _frame_map_document(sidecar)
+                elif (
+                    contract == "artifacts.hand-observations.v1"
+                    and not sidecar.lstrip(b" \t\r\n").startswith(b"{")
+                ):
+                    _hand_observations_document(sidecar)
+                else:
+                    _contract_check(contract, sidecar, required=require_contracts)
             else:
                 _verify_file(file, rel, identity)
         by_id[file_id] = (base / rel, identity)

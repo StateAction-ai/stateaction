@@ -1,0 +1,273 @@
+syntax = "proto3";
+
+package stateaction.jobs;
+
+import "compiled_graph.proto";
+import "google/protobuf/struct.proto";
+
+message GraphClaim {
+  string node_id = 1;
+  string invocation_nonce = 2;
+  string execution_ref = 3;
+  string backend = 4;
+  string binding_sha256 = 5;
+}
+
+message GraphGrant {
+  reserved 3;
+  reserved "graph";
+
+  string request_id = 1;
+  GraphTask task = 2;
+  // The resolved binding retains the canonical JSON value domain.
+  google.protobuf.Struct binding = 4;
+  GraphInputFile source = 5;
+  // Absence projects to a null clipPlan in the logical grant.
+  GraphInputFile clip_plan = 6;
+  map<string, GraphProducerFiles> producer_files = 7;
+  string deadline = 8;
+  string upload_token = 9;
+  CompiledRecipeGraph compiled_graph = 10;
+}
+
+message GraphTask {
+  uint32 schema_version = 1;
+  string job_id = 2;
+  string target_id = 3;
+  string profile_revision = 4;
+  string kind = 5;
+  string source_manifest_sha256 = 6;
+  string rgb_profile = 7;
+  GraphSimulation simulation = 8;
+  string recipe_sha256 = 9;
+  GraphTaskClip clip = 10;
+  string recipe_ref = 11;
+  uint32 source_seconds = 12;
+}
+
+message GraphSimulation {
+  string qualification = 1;
+  string mapped_timeline_semantics = 2;
+  optional bool production_qualified = 3;
+  GraphProvenance provenance = 4;
+}
+
+message GraphProvenance {
+  GraphProvenanceSource camera = 1;
+  GraphProvenanceSource encoder = 2;
+  GraphProvenanceSource clock = 3;
+}
+
+message GraphProvenanceSource {
+  string status = 1;
+  optional string label = 2;
+}
+
+message GraphTaskClip {
+  string id = 1;
+  uint32 plan_version = 2;
+  string plan_sha256 = 3;
+  GraphClipRange source_range = 4;
+}
+
+message GraphClipRange {
+  string kind = 1;
+  optional uint32 start_ordinal = 2;
+  uint32 end_ordinal = 3;
+  optional uint64 first_source_frame_id = 4;
+  optional uint64 last_source_frame_id = 5;
+  optional uint64 start_ts_ns = 6;
+  optional uint64 end_ts_ns = 7;
+}
+
+message GraphInputFile {
+  string file_id = 1;
+  string sha256 = 2;
+  uint64 size_bytes = 3;
+  string read_url = 4;
+}
+
+message GraphProducerFiles {
+  map<string, GraphInputFile> files = 1;
+}
+
+message GraphControlCommand {
+  string owner = 1;
+  oneof command {
+    GraphIssueNodeClaim issue_node_claim = 2;
+    GraphBeginNodeSubmission begin_node_submission = 3;
+    GraphRecordNodeCall record_node_call = 4;
+    GraphRecordNodeTerminal record_node_terminal = 5;
+    GraphRecordNodeResult record_node_result = 6;
+    GraphJobAction prepare_graph = 7;
+    GraphJobAction seal_graph = 8;
+  }
+}
+
+message GraphIssueNodeClaim {
+  string node_id = 1;
+  string binding_sha256 = 2;
+}
+
+message GraphBeginNodeSubmission {
+  string node_id = 1;
+}
+
+message GraphRecordNodeCall {
+  string node_id = 1;
+  string execution_ref = 2;
+}
+
+message GraphRecordNodeTerminal {
+  string node_id = 1;
+  string execution_ref = 2;
+  string kind = 3;
+  // Open terminal evidence from local reaping or provider reconciliation.
+  google.protobuf.Struct observed = 4;
+}
+
+message GraphRecordNodeResult {
+  string node_id = 1;
+  string state = 2;
+  optional string error_code = 3;
+  // Exact NodeReceipt or historical UTF-8 JSON bytes. Omission represents null.
+  optional bytes receipt = 4;
+  repeated GraphResultFile files = 5;
+}
+
+message GraphResultFile {
+  string port = 1;
+  string logical_file = 2;
+  string name = 3;
+  string file_id = 4;
+}
+
+message GraphJobAction {}
+
+message GraphControlResult {
+  string request_id = 1;
+  oneof result {
+    GraphIssuedClaim issued = 2;
+    string state = 3;
+  }
+}
+
+message GraphIssuedClaim {
+  string bootstrap_token = 1;
+  string start_deadline = 2;
+  string execution_deadline = 3;
+}
+
+message GraphRun {
+  reserved 3;
+  reserved "graph";
+
+  string request_id = 1;
+  GraphTask task = 2;
+  map<string, GraphRunNode> nodes = 4;
+  map<string, GraphRunNode> parent_nodes = 5;
+  CompiledRecipeGraph compiled_graph = 6;
+}
+
+message GraphRunNode {
+  string state = 1;
+  optional string execution_ref = 2;
+  optional string start_deadline = 3;
+  optional string started_at = 4;
+  optional string claimed_at = 5;
+  google.protobuf.Struct binding = 6;
+  uint32 budget_seconds = 7;
+  repeated GraphVerifiedOutput verified_outputs = 8;
+}
+
+message GraphVerifiedOutput {
+  string port = 1;
+  string artifact_type = 2;
+  string file_id = 3;
+  string sha256 = 4;
+  uint64 size_bytes = 5;
+}
+
+message JobStatus {
+  string request_id = 1;
+  string job_id = 2;
+  string kind = 3;
+  string target_id = 4;
+  string state = 5;
+  optional string previous_job_id = 6;
+  string created_at = 7;
+  string updated_at = 8;
+  optional string execution_backend = 9;
+  optional string code_revision = 10;
+  optional string execution_ref = 11;
+  optional string start_deadline = 12;
+  optional string execution_deadline = 13;
+}
+
+message ControllerCommand {
+  oneof command {
+    ControllerRecordWorkflowRun record_workflow_run = 1;
+    ControllerClaimLease claim_lease = 2;
+    ControllerRenewLease renew_lease = 3;
+  }
+}
+
+message ControllerRecordWorkflowRun {
+  string run_ref = 1;
+}
+
+message ControllerClaimLease {
+  string run_ref = 1;
+  string owner = 2;
+}
+
+message ControllerRenewLease {
+  string owner = 1;
+}
+
+message ControllerReply {
+  string request_id = 1;
+  oneof reply {
+    bool recorded = 2;
+    ControllerClaimLeaseReply claim_lease = 3;
+    ControllerRenewLeaseReply renew_lease = 4;
+  }
+}
+
+message ControllerClaimLeaseReply {
+  oneof outcome {
+    string expires_at = 1;
+    string reason = 2;
+  }
+}
+
+message ControllerRenewLeaseReply {
+  optional string expires_at = 1;
+}
+
+message ReconcileResult {
+  string request_id = 1;
+  oneof admission {
+    ReconcileAdmitted admitted = 2;
+    ReconcileSlotBusy slot_busy = 3;
+    ReconcileIdle idle = 4;
+  }
+  repeated ReconcilePendingDispatch pending_dispatches = 5;
+}
+
+message ReconcileAdmitted {
+  string job_id = 1;
+  string dispatch_key = 2;
+  string execution_deadline = 3;
+}
+
+message ReconcileSlotBusy {
+  string holder_job_id = 1;
+}
+
+message ReconcileIdle {}
+
+message ReconcilePendingDispatch {
+  string job_id = 1;
+  string dispatch_key = 2;
+}

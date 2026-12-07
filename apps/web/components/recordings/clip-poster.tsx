@@ -1,19 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { privateSignal } from "../../lib/private-state";
-
-async function posterUrl(clipId: string): Promise<string> {
-  const response = await fetch(`/api/v2/review-clips/${clipId}/poster`, {
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.any([privateSignal(), AbortSignal.timeout(15_000)]),
-  });
-  if (!response.ok) throw new Error("Poster unavailable");
-  const { data } = (await response.json()) as { data?: { url?: unknown } };
-  if (typeof data?.url !== "string") throw new Error("Poster unavailable");
-  return data.url;
-}
+import { fetchPosterUrl } from "../../lib/review/video-url";
 
 export function ClipPoster({
   clipId,
@@ -32,7 +20,7 @@ export function ClipPoster({
       ([entry]) => {
         if (!entry?.isIntersecting) return;
         observe.disconnect();
-        void posterUrl(clipId).then(
+        void fetchPosterUrl(`/api/v2/review-clips/${clipId}/poster`).then(
           (url) => {
             if (current) setPreview(url);
           },

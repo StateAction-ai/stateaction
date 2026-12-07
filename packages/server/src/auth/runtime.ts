@@ -1,5 +1,8 @@
+import { create, toBinary } from "@bufbuild/protobuf";
+import { MeSchema } from "@stateaction/contracts";
 import pg from "pg";
 import { hostedDevProfile } from "../hosted-dev.js";
+import { acceptsProtobuf, PROTOBUF_MEDIA_TYPE } from "../protobuf-http.js";
 import {
   CatalogAccessStore,
   TestFixtureAccessStore,
@@ -182,20 +185,30 @@ export function meRoute(get: () => AuthRuntime = authRuntime) {
     withHuman(
       request,
       { allowInactive: true },
-      (principal, requestId, headers) =>
-        successResponse(
-          {
-            user: {
-              id: principal.userId,
-              email: principal.email,
-              name: principal.name,
-            },
-            access: principal.access,
-            session: { expiresAt: principal.expiresAt.toISOString() },
+      (principal, requestId, headers) => {
+        const identity = {
+          user: {
+            id: principal.userId,
+            email: principal.email,
+            name: principal.name,
           },
-          requestId,
-          headers,
-        ),
+          access: principal.access,
+          session: { expiresAt: principal.expiresAt.toISOString() },
+        };
+        let response: Response;
+        if (acceptsProtobuf(request)) {
+          withPrivateHeaders(headers);
+          headers.set("Content-Type", PROTOBUF_MEDIA_TYPE);
+          response = new Response(
+            toBinary(MeSchema, create(MeSchema, { requestId, ...identity })),
+            { headers },
+          );
+        } else {
+          response = successResponse(identity, requestId, headers);
+        }
+        response.headers.append("Vary", "Accept");
+        return response;
+      },
       get,
     );
 }

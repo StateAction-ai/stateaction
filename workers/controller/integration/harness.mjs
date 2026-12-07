@@ -29,6 +29,7 @@ const serverDir = fileURLToPath(
 );
 const serverRequire = createRequire(join(serverDir, "package.json"));
 const pg = serverRequire("pg");
+const { fromBinary, fromJson, toBinary } = serverRequire("@bufbuild/protobuf");
 const { DeleteObjectCommand, PutObjectCommand } =
   serverRequire("@aws-sdk/client-s3");
 const dist = (p) => import(new URL(`dist/${p}`, `file://${serverDir}`).href);
@@ -41,9 +42,10 @@ const { STATEACTION_MOBILE_CHANNELS } = await dist(
 const { s3ObjectReader } = await dist("admission/object-reader.js");
 const { admitNextJob } = await dist("jobs/service.js");
 const { processRecordingTaskInputV2 } = await dist("admission/job-input.js");
-const { requestSha256 } = await import(
-  new URL(`file://${serverRequire.resolve("@stateaction/contracts")}`).href
-);
+const { GraphResultManifestSchema, RecordingSourceSchema, requestSha256 } =
+  await import(
+    new URL(`file://${serverRequire.resolve("@stateaction/contracts")}`).href
+  );
 const { jobsConfigFromEnv } = await dist("jobs/config.js");
 const { issueControllerCapability } = await dist("jobs/credentials.js");
 const { storageClient } = await dist("storage.js");
@@ -275,41 +277,46 @@ async function buildWorld(db, s3, world, teardown, extraEnv) {
       required: true,
     }));
     const manifest = Buffer.from(
-      JSON.stringify({
-        schema: "stateaction.recording_source.v2",
-        recording_id: recordingId,
-        client_recording_id: clientRecordingId,
-        owner_user_id: principal.userId,
-        capture_format: "stateaction.capture.v1",
-        rgb_profile: "h264_mcap_v1",
-        capture_config_sha256: sha("fixture-capture"),
-        close_status: "closed_clean",
-        files: files.map((file) => ({
-          file_id: file.fileId,
-          role: file.role,
-          required: file.required,
-          size_bytes: file.sizeBytes,
-          sha256: file.sha256,
-        })),
-        clock_domains: ["unix", sourceFacts.clockDomain],
-        channels: STATEACTION_MOBILE_CHANNELS.map(
-          ([topic, schema_name, message_encoding]) => ({
-            topic,
-            schema_name,
-            message_encoding,
-            clock_domain: "unix",
-            message_count:
-              topic === "/camera/rgb/video" ? String(sourceFacts.frames) : "1",
-          }),
-        ),
-        counts: {
-          video_frames: String(sourceFacts.frames),
-          dropped_video_frames: "0",
-          motion_events: "0",
-        },
-        collection_permission_ref: collectionPermissionRef,
-        source_verification: "pending",
-      }),
+      toBinary(
+        RecordingSourceSchema,
+        fromJson(RecordingSourceSchema, {
+          kind: "stateaction.recording_source",
+          recording_id: recordingId,
+          client_recording_id: clientRecordingId,
+          owner_user_id: principal.userId,
+          capture_format: "stateaction.capture.v1",
+          rgb_profile: "h264_mcap_v1",
+          capture_config_sha256: sha("fixture-capture"),
+          close_status: "closed_clean",
+          files: files.map((file) => ({
+            file_id: file.fileId,
+            role: file.role,
+            required: file.required,
+            size_bytes: file.sizeBytes,
+            sha256: file.sha256,
+          })),
+          clock_domains: ["unix", sourceFacts.clockDomain],
+          channels: STATEACTION_MOBILE_CHANNELS.map(
+            ([topic, schema_name, message_encoding]) => ({
+              topic,
+              schema_name,
+              message_encoding,
+              clock_domain: "unix",
+              message_count:
+                topic === "/camera/rgb/video"
+                  ? String(sourceFacts.frames)
+                  : "1",
+            }),
+          ),
+          counts: {
+            video_frames: String(sourceFacts.frames),
+            dropped_video_frames: "0",
+            motion_events: "0",
+          },
+          collection_permission_ref: collectionPermissionRef,
+          source_verification: "pending",
+        }),
+      ),
     );
     const sourceManifestSha256 = sha(manifest);
     files.push({
@@ -533,6 +540,26 @@ async function buildWorld(db, s3, world, teardown, extraEnv) {
       }),
     );
   };
+  const readGraphManifest = async (jobId) => {
+    const {
+      rows: [file],
+    } = await owner.query(
+      `SELECT f.object_key, f.size_bytes, j.result_manifest_sha256
+       FROM jobs j JOIN files f ON f.id = j.result_manifest_file_id AND f.job_id = j.id
+       WHERE j.id = $1 AND j.state = 'succeeded' AND f.state = 'verified'`,
+      [jobId],
+    );
+    if (!file)
+      throw new Error("The accepted fixture result manifest is missing");
+    const reader = s3ObjectReader({ bucket: s3.bucket }, { client: storage });
+    const bytes = await reader.read(file.object_key, 1048576);
+    if (
+      String(bytes.byteLength) !== String(file.size_bytes) ||
+      sha(bytes) !== file.result_manifest_sha256
+    )
+      throw new Error("The accepted fixture result manifest bytes differ");
+    return fromBinary(GraphResultManifestSchema, bytes);
+  };
   return {
     origin,
     env,
@@ -566,6 +593,7 @@ async function buildWorld(db, s3, world, teardown, extraEnv) {
     admitWithRecipe,
     stageRows,
     row,
+    readGraphManifest,
     removeRetainedFixtureOutput,
     workflow,
     cron,

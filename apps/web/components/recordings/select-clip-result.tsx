@@ -1,9 +1,14 @@
 "use client";
 
+import {
+  decodeReviewResult,
+  encodeStaffOperation,
+  STAFF_OPERATION_MEDIA_TYPE,
+} from "@stateaction/contracts/staff-operations";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "../ui/button";
-import { postRecordingCommand } from "./commands";
+import { postRecordingProtobuf } from "./commands";
 
 export function SelectClipResult({
   clipId,
@@ -24,9 +29,14 @@ export function SelectClipResult({
     setBusy(true);
     setError(undefined);
     try {
-      await postRecordingCommand(
+      await postRecordingProtobuf(
         "/api/v2/review-clips/" + clipId + "/result-selection",
-        { jobId: runId, reason: reason.trim(), expectedSelectionSeq },
+        encodeStaffOperation({
+          case: "reviewResult",
+          value: { jobId: runId, reason: reason.trim(), expectedSelectionSeq },
+        }),
+        STAFF_OPERATION_MEDIA_TYPE,
+        decodeReviewResult,
       );
       router.refresh();
     } catch (cause) {

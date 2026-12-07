@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 
 from stage_helpers import recipe, write_io_dir
+from stateaction_contracts.captions import read_captions
+from stateaction_contracts.segments import read_segments
 from test_stage_entry import run_dir
 
 
@@ -46,14 +48,14 @@ class ClipStageEntryTests(unittest.TestCase):
             self.assertEqual(code, 0, receipt)
             self.assertEqual(receipt["counts"]["frames"], 2)
             segments = (segment_dir / "segments.json").read_bytes()
-            segment_doc = json.loads(segments)
+            segment_doc = read_segments(segment_dir / "segments.json")
             self.assertEqual(segment_doc["rows"][0]["start"]["source_frame_id"], "2")
             write_io_dir(caption_dir, "caption", rec, segments_bytes=segments)
             pin_clip(caption_dir)
             code, receipt = run_dir(caption_dir)
             self.assertEqual(code, 0, receipt)
             self.assertIn("remux done frames=2", (caption_dir / "log.txt").read_text())
-            captions = json.loads((caption_dir / "captions.json").read_bytes())
+            captions = read_captions(caption_dir / "captions.json")
             self.assertEqual(
                 captions["rows"][0]["segment_id"], segment_doc["rows"][0]["segment_id"]
             )

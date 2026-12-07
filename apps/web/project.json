@@ -53,7 +53,11 @@
         }
       ],
       "options": {
-        "command": "node --test --test-concurrency=$(node ../../scripts/platform/test-workers.mjs web-auth-e2e) test-e2e/*.test.mjs",
+        "commands": [
+          "uv sync --project ../../workers/processing --locked",
+          "node --test --test-concurrency=$(node ../../scripts/platform/test-workers.mjs web-auth-e2e) test-e2e/*.test.mjs"
+        ],
+        "parallel": false,
         "cwd": "apps/web"
       },
       "parallelism": false,
@@ -66,6 +70,18 @@
         "{workspaceRoot}/scripts/platform/free-port.mjs",
         "{workspaceRoot}/scripts/platform/test-workers.json",
         "{workspaceRoot}/scripts/platform/test-workers.mjs",
+        "{workspaceRoot}/workers/processing/pyproject.toml",
+        "{workspaceRoot}/workers/processing/uv.lock",
+        "{workspaceRoot}/workers/processing/src/stateaction_processing/__init__.py",
+        "{workspaceRoot}/workers/processing/src/stateaction_processing/artifact_types.py",
+        "{workspaceRoot}/workers/processing/src/stateaction_processing/hand_pose_cpu_v1.py",
+        "{workspaceRoot}/workers/processing/src/stateaction_processing/run_job.py",
+        "{workspaceRoot}/packages/contracts/python/pyproject.toml",
+        "{workspaceRoot}/packages/contracts/python/src/stateaction_contracts/__init__.py",
+        "{workspaceRoot}/packages/contracts/python/src/stateaction_contracts/canonical.py",
+        "{workspaceRoot}/packages/contracts/python/src/stateaction_contracts/rules.py",
+        "{workspaceRoot}/packages/contracts/python/src/stateaction_contracts/upload_pb2.py",
+        "{workspaceRoot}/packages/contracts/python/src/stateaction_contracts/validate.py",
         "!{projectRoot}/**/*.md"
       ]
     }
@@ -91,7 +107,7 @@
           "npm:server-only",
           "npm:tailwind-merge",
           "npm:tailwindcss",
-          "npm:typescript"
+          "npm:typescript@5.9.3"
         ]
       }
     ]

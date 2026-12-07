@@ -4,9 +4,11 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
 import {
+  decodeHandPresence,
   parseContract,
   sha256Hex,
   validateBytes,
+  type ImportedHandPresence,
   type ProcessingResultV1,
 } from "@stateaction/contracts";
 import type pg from "pg";
@@ -528,6 +530,8 @@ export async function importCachedProcessing(options: {
     );
     return existing;
   };
+  const handFile = bySlot.get("hand-presence.json")!;
+  let handBytes: Uint8Array | undefined;
   const checked = await checkAnnotations(
     {
       reader: {
@@ -537,7 +541,9 @@ export async function importCachedProcessing(options: {
             file && Number(file.size_bytes) <= maxBytes,
             "Invalid annotation file bound",
           );
-          return readFile(file.path);
+          const bytes = await readFile(file.path);
+          if (file.id === handFile.id) handBytes = bytes;
+          return bytes;
         },
       },
     },
@@ -545,7 +551,7 @@ export async function importCachedProcessing(options: {
     {
       segments: bySlot.get("segments.json")!.id,
       captions: bySlot.get("captions.json")!.id,
-      handPresence: bySlot.get("hand-presence.json")!.id,
+      handPresence: handFile.id,
     },
     { jobId, recordingId, sourceManifestSha256: source.sha256 },
     "imported",
@@ -561,11 +567,12 @@ export async function importCachedProcessing(options: {
       checked.counts.captionFailedCount === manifest.counts.failedCaptions,
     "Accepted annotation counts differ from the import manifest",
   );
-  const presence = JSON.parse(
-    await readFile(bySlot.get("hand-presence.json")!.path, "utf8"),
-  );
+  assert(handBytes, "Verified hand presence is missing");
+  const presence = decodeHandPresence(handBytes, "artifacts.hand-presence.v2");
   assert(
-    presence.frame_count === manifest.counts.handPoseFrames,
+    presence.valid &&
+      (presence.value as ImportedHandPresence).frame_count ===
+        manifest.counts.handPoseFrames,
     "Hand presence frame count differs from the import manifest",
   );
   await existingImport(pool);

@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package stateaction.artifacts;
+
+message FrameMapTimeBase {
+  optional uint32 num = 1;
+  optional uint32 den = 2;
+}
+
+message FrameMapRaster {
+  optional uint32 width = 1;
+  optional uint32 height = 2;
+}
+
+message FrameMapCrop {
+  optional uint32 x = 1;
+  optional uint32 y = 2;
+  optional uint32 width = 3;
+  optional uint32 height = 4;
+}
+
+message FrameMapTransform {
+  optional uint32 rotation_degrees = 1;
+  optional bool mirrored = 2;
+  FrameMapCrop crop = 3;
+}
+
+message FrameMapRow {
+  optional uint32 frame_index = 1;
+  optional uint64 source_frame_id = 2;
+  string clock_domain = 3;
+  optional uint64 timestamp_ns = 4;
+  optional uint64 source_pts = 5;
+  optional uint64 clip_pts = 6;
+  FrameMapRaster raster = 7;
+  FrameMapTransform transform = 8;
+  optional bool timing_verified = 9;
+}
+
+message FrameMap {
+  // The stored discriminator is stateaction.frame_map.
+  string kind = 1;
+  string job_id = 2;
+  string clip_id = 3;
+  optional uint32 frame_count = 4;
+  FrameMapTimeBase time_base = 5;
+  repeated FrameMapRow rows = 6;
+}

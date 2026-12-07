@@ -548,23 +548,23 @@ void main() {
       final bytes = File(plan.manifestPath).readAsBytesSync();
       expect(sha256.convert(bytes).toString(), plan.manifestSha256);
       expect(bytes.length, plan.manifestSizeBytes);
-      final doc = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
-      expect(doc["owner_user_id"], ownerA);
-      expect(doc["collection_permission_ref"], "pilot-2026-11.r1");
-      expect(doc["recording_id"], recordingId);
-      expect(doc["capture_config_sha256"], configSha);
-      final files = (doc["files"]! as List).cast<Map<String, Object?>>();
-      expect(files.map((f) => f["role"]), [
+      final doc = RecordingSource.fromBuffer(bytes);
+      expect(doc.ownerUserId, ownerA);
+      expect(doc.collectionPermissionRef, "pilot-2026-11.r1");
+      expect(doc.recordingId, recordingId);
+      expect(doc.captureConfigSha256, configSha);
+      final files = doc.files;
+      expect(files.map((f) => f.role), [
         "source_mcap",
         "recorder_metadata",
         "calibration",
       ]);
-      expect(files.any((f) => f["role"] == "source_manifest"), isFalse);
+      expect(files.any((f) => f.role == "source_manifest"), isFalse);
       expect(
-        files.first["sha256"],
+        files.first.sha256,
         sha256.convert(mcap.readAsBytesSync()).toString(),
       );
-      expect(files.first["size_bytes"], "300000");
+      expect(files.first.sizeBytes.toString(), "300000");
       expect(plan.peakHashBufferBytes, 65536);
       final body = plan.sealBody["files"]! as List;
       expect(body.length, 4);

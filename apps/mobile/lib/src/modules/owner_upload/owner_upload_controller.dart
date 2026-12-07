@@ -656,10 +656,12 @@ class OwnerUploadController extends ChangeNotifier {
     final known = generation ?? _binder.ownerGenerationFor(run.owner);
     if (known == null) throw const _Stop(_signIn);
     _guard(run);
+    final planProtobuf = plan.planProtobuf;
     await _native.enqueue(
       ownerId: run.owner,
       ownerGeneration: known,
-      planJson: plan.json,
+      planJson: planProtobuf == null ? plan.json : null,
+      planProtobuf: planProtobuf,
       source: binding,
     );
   }

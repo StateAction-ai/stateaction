@@ -5,7 +5,9 @@ import {
   SIMULATION_RGB_PROFILE,
   requestSha256,
   sha256Hex,
-  validateBytes,
+  decodeCaptions,
+  decodeHandPresence,
+  decodeSegments,
   validateValue,
   type ParamMap,
   type Producer,
@@ -403,14 +405,19 @@ async function loadReuse(
   } catch {
     throw refused("reuse_unavailable");
   }
-  const validation = validateBytes(contract, bytes);
   if (
-    !validation.valid ||
     String(bytes.byteLength) !== primary.sizeBytes ||
     sha256Hex(bytes) !== primary.sha256
   ) {
     throw refused("reuse_unavailable");
   }
+  const validation =
+    stage === "segment"
+      ? decodeSegments(bytes)
+      : stage === "caption"
+        ? decodeCaptions(bytes)
+        : decodeHandPresence(bytes);
+  if (!validation.valid) throw refused("reuse_unavailable");
   const doc = validation.value as {
     job_id: string;
     recording_id: string;

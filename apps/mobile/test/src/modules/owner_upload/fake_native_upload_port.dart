@@ -1,6 +1,9 @@
 import "dart:async";
 import "dart:convert";
 
+import "dart:typed_data";
+
+import "package:stateaction_contracts/stateaction_contracts.dart";
 import "package:stera/src/modules/owner_upload/native_upload_port.dart";
 import "package:stateaction_recorder/stateaction_recorder.dart";
 
@@ -96,19 +99,29 @@ class FakeNativeUploadPort implements NativeUploadPort {
   Future<NativeUploadTask> enqueue({
     required String ownerId,
     required int ownerGeneration,
-    required String planJson,
+    String? planJson,
+    Uint8List? planProtobuf,
     required NativeSourceBinding source,
   }) async {
+    if ((planJson == null) == (planProtobuf == null)) {
+      throw const NativeUploadException("plan_invalid");
+    }
+    final plan =
+        (planProtobuf == null
+                ? jsonDecode(planJson!)
+                : UploadPlan.fromBuffer(planProtobuf).toProto3Json())
+            as Map<String, Object?>;
     calls.add("enqueue");
     enqueued.add({
       "owner": ownerId,
       "generation": ownerGeneration,
-      "plan": planJson,
+      "plan": jsonEncode(plan),
+      "planProtobuf": planProtobuf,
+      "planJson": planJson,
       "root": source.root,
       "relativePath": source.relativePath,
       "sha256": source.sha256,
     });
-    final plan = jsonDecode(planJson) as Map<String, Object?>;
     final task = NativeUploadTask(
       taskKey: "task-${plan["fileId"]}",
       ownerId: ownerId,

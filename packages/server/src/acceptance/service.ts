@@ -2,6 +2,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type pg from "pg";
 import {
   canonicalJson,
+  decodeCaptions,
+  decodeHandPresence,
+  decodeSegments,
   requestSha256,
   sha256Hex,
   validateBytes,
@@ -38,6 +41,7 @@ import {
   jobOutputFileLimit,
   type AcceptanceConfig,
 } from "./config.js";
+import { decodeClipPlanArtifact } from "./clip-plan-protobuf.js";
 import {
   checkManifest,
   summarizeChecks,
@@ -48,7 +52,9 @@ import {
 } from "./manifest.js";
 import {
   composeGraphManifest,
-  GRAPH_MANIFEST_CONTRACT,
+  decodeGraphManifest,
+  encodeGraphManifest,
+  graphManifestMatches,
 } from "./graph-manifest.js";
 import { ObjectHashError, type ObjectHasher } from "./storage.js";
 import {
@@ -415,6 +421,33 @@ async function submitCandidateInTransaction(
   return ackOf(jobId, inserted.rows[0]!, "result_pending");
 }
 
+/** Resume the exact JSON bytes if an older sealer already reserved them. */
+export async function graphManifestSealBytes(
+  pool: AcceptanceDeps["pool"],
+  jobId: string,
+  manifest: Awaited<ReturnType<typeof composeGraphManifest>>,
+): Promise<Buffer> {
+  // Finish any old reservation with the same bytes it was allocated for.
+  const legacyBytes = Buffer.from(JSON.stringify(manifest));
+  const legacySlot = await executeSql(
+    pool,
+    `SELECT 1 FROM job_output_slots s
+     JOIN files f ON f.id = s.file_id AND f.job_id = s.job_id
+     WHERE s.job_id = $1 AND s.slot = $2 AND f.size_bytes = $3 AND f.sha256 = $4`,
+    [jobId, RESULT_MANIFEST_SLOT, legacyBytes.length, sha256Hex(legacyBytes)],
+  );
+  if (legacySlot.rowCount) {
+    const verdict = decodeGraphManifest(legacyBytes);
+    if (!verdict.valid) {
+      const path = verdict.errors[0]?.path || "/";
+      throw conflict("Assembled graph manifest is invalid at " + path);
+    }
+  }
+  return legacySlot.rowCount
+    ? legacyBytes
+    : Buffer.from(encodeGraphManifest(manifest));
+}
+
 export async function sealGraphRecipe(
   deps: AcceptanceDeps,
   transport: TransportDeps,
@@ -506,12 +539,7 @@ export async function sealGraphRecipe(
   );
   if (!seal) throw forbidden("Graph cannot be sealed");
   const manifest = await composeGraphManifest(deps, jobId);
-  const bytes = Buffer.from(JSON.stringify(manifest));
-  const verdict = validateBytes(GRAPH_MANIFEST_CONTRACT, bytes);
-  if (!verdict.valid) {
-    const path = verdict.errors[0]?.path || "/";
-    throw conflict("Assembled graph manifest is invalid at " + path);
-  }
+  const bytes = await graphManifestSealBytes(deps.pool, jobId, manifest);
   const manifestFileId = await uploadServerManifest(
     transport,
     jobId,
@@ -1240,28 +1268,27 @@ async function verifyCandidate(
         )
       ).rows[0]
     : undefined;
-  const verdict = validateBytes(
-    graphJob
-      ? GRAPH_MANIFEST_CONTRACT
-      : planJob
-        ? "artifacts.clip-plan.v1"
-        : sealing
-          ? handOrigin
-            ? reusedHandManifestContract(inputs.task_input.schemaVersion === 4)
-            : recipeManifestContract(inputs.task_input.schemaVersion === 4)
-          : MANIFEST_CONTRACT,
-    bytes,
-  );
+  const verdict = graphJob
+    ? decodeGraphManifest(bytes)
+    : planJob
+      ? decodeClipPlanArtifact(bytes)
+      : validateBytes(
+          sealing
+            ? handOrigin
+              ? reusedHandManifestContract(
+                  inputs.task_input.schemaVersion === 4,
+                )
+              : recipeManifestContract(inputs.task_input.schemaVersion === 4)
+            : MANIFEST_CONTRACT,
+          bytes,
+        );
   if (!verdict.valid) return reject("manifest_contract_invalid", verdict.code);
 
   let graphHandNode: string | undefined;
   if (graphJob) {
     try {
       const assembled = await composeGraphManifest(deps, st.job.id);
-      if (
-        sha256Hex(Buffer.from(JSON.stringify(assembled))) !==
-        cand.manifest_sha256
-      )
+      if (!graphManifestMatches(assembled, bytes))
         return reject("graph_manifest_mismatch");
       if (assembled.scope === "clip") {
         graphHandNode = assembled.outputs
@@ -1593,7 +1620,23 @@ export async function checkAnnotations(
         code: "output_hash_mismatch",
         detail: file.slot,
       };
-    const verdict = validateBytes(contract, bytes);
+    let verdict;
+    switch (contract) {
+      case "artifacts.segments.v1":
+      case "artifacts.segments.v2":
+        verdict = decodeSegments(bytes, contract);
+        break;
+      case "artifacts.captions.v1":
+      case "artifacts.captions.v2":
+        verdict = decodeCaptions(bytes, contract);
+        break;
+      case "artifacts.hand-presence.v1":
+      case "artifacts.hand-presence.v2":
+        verdict = decodeHandPresence(bytes, contract);
+        break;
+      default:
+        verdict = validateBytes(contract, bytes);
+    }
     if (!verdict.valid)
       return {
         kind: "rejected",

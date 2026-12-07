@@ -1,7 +1,9 @@
+import { fromBinary, toJson } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, test } from "node:test";
-import { validateValue } from "@stateaction/contracts";
+import { JobStatusSchema, validateValue } from "@stateaction/contracts";
+import type { AuthRuntime } from "../src/auth/runtime.js";
 import { hashServiceToken } from "../src/auth/service.js";
 import {
   BootstrapCapabilityStore,
@@ -9,6 +11,7 @@ import {
   issueControllerCapability,
 } from "../src/jobs/credentials.js";
 import { assertJobCurrent } from "../src/jobs/current.js";
+import { jobRouteHandlers } from "../src/jobs/next.js";
 import {
   admitNextJob,
   claimControllerLease,
@@ -625,4 +628,115 @@ test("job status v2 projects the recorded execution identity and the immutable d
   assert.equal(claimed.executionRef, "child-status");
   assert.equal(claimed.executionDeadline, before.executionDeadline);
   assert.equal(claimed.startDeadline, before.startDeadline);
+});
+
+test("job status negotiates authenticated Protobuf without changing phase, lease or isolation", async () => {
+  const db = await scenario();
+  const { deps, jobId, bootstrap } = await submitted(db);
+  const queued = await queuedJob(db);
+  const routes = jobRouteHandlers(
+    () => ({ pool: db.app }) as AuthRuntime,
+    () => deps,
+  );
+  const makeToken = async (
+    kind: "workflow" | "cron",
+    scope: "jobs:status" | "jobs:repair",
+  ) =>
+    (
+      await issueControllerCapability(db.owner, {
+        kind,
+        scopes: [scope],
+        label: "fixture status",
+        ttlSeconds: 3600,
+      })
+    ).token;
+  const workflow = await makeToken("workflow", "jobs:status");
+  const cron = await makeToken("cron", "jobs:status");
+  const repair = await makeToken("cron", "jobs:repair");
+  const proto = "application/x-protobuf";
+  const get = (id: string, token?: string, accept = proto) =>
+    routes.status(
+      new Request("http://127.0.0.1/internal/v1/jobs/" + id, {
+        headers: { accept, ...(token && { authorization: "Bearer " + token }) },
+      }),
+      id,
+    );
+  const binary = async (id: string, token: string) => {
+    const response = await get(id, token);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), proto);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    const status = fromBinary(
+      JobStatusSchema,
+      new Uint8Array(await response.arrayBuffer()),
+    );
+    assert.ok(/^[0-9a-f-]{36}$/.test(status.requestId));
+    return status;
+  };
+
+  for (const [response, expected] of [
+    [await get(jobId), 401],
+    [await get(jobId, repair), 403],
+    [await get("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", workflow), 404],
+  ] as const) {
+    assert.equal(response.status, expected);
+    assert.match(
+      response.headers.get("content-type") ?? "",
+      /^application\/json/,
+    );
+    const { error } = await response.json();
+    assert.equal(typeof error.code, "string");
+  }
+
+  const before = await jobRow(db, jobId);
+  const admitted = await binary(jobId, workflow);
+  assert.equal(admitted.jobId, jobId);
+  assert.equal(admitted.state, "submitting");
+  assert.equal(admitted.executionBackend, "local");
+  assert.equal(admitted.executionRef, undefined);
+  assert.equal(admitted.previousJobId, undefined);
+  assert.equal(admitted.codeRevision, undefined);
+  assert.ok(admitted.startDeadline && admitted.executionDeadline);
+  const waiting = await binary(queued.jobId, cron);
+  assert.equal(waiting.jobId, queued.jobId);
+  assert.equal(waiting.targetId, queued.recordingId);
+  assert.equal(waiting.state, "queued");
+  assert.equal(waiting.executionBackend, undefined);
+  assert.equal(waiting.executionDeadline, undefined);
+  assert.deepEqual(await jobRow(db, jobId), before);
+
+  const legacy = await get(
+    jobId,
+    workflow,
+    "application/json, " + proto + ";q=0",
+  );
+  assert.equal(legacy.status, 200);
+  assert.match(legacy.headers.get("content-type") ?? "", /^application\/json/);
+  const { data } = await legacy.json();
+  const emitted = toJson(JobStatusSchema, admitted);
+  assert.ok(emitted && typeof emitted === "object" && "requestId" in emitted);
+  const { requestId: _, ...fields } = emitted;
+  assert.deepEqual(data, {
+    previousJobId: null,
+    executionRef: null,
+    ...fields,
+  });
+
+  const grant = await claimWorker(
+    deps,
+    claimInput(jobId, bootstrap, "child-binary-status"),
+  );
+  const workerToken = (grant.capability as { token: string }).token;
+  const worker = await get(jobId, workerToken);
+  assert.equal(worker.status, 401);
+  assert.match(worker.headers.get("content-type") ?? "", /^application\/json/);
+  const adopted = await binary(jobId, cron);
+  assert.equal(adopted.state, "running");
+  assert.equal(adopted.executionRef, "child-binary-status");
+  assert.equal(adopted.startDeadline, admitted.startDeadline);
+  assert.equal(adopted.executionDeadline, admitted.executionDeadline);
+  assert.equal(
+    (await jobRow(db, jobId)).controller_lease_owner,
+    before.controller_lease_owner,
+  );
 });

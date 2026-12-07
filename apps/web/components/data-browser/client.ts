@@ -1,14 +1,15 @@
 "use client";
 
-import { clientHeaders } from "../../app/client-header";
-import { privateSignal } from "../../lib/private-state";
+import { DATASET_BROWSER_MEDIA_TYPE } from "@stateaction/contracts/dataset-browser";
+import { clientHeaders } from "../../app/client-header.ts";
+import { privateSignal } from "../../lib/private-state.ts";
 
 export class BrowserApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -52,25 +53,50 @@ export async function browserApi<T>(
   options: {
     method?: "POST" | "PATCH" | "DELETE";
     body?: unknown;
+    protobuf?: {
+      decode: (bytes: Uint8Array) => T;
+      body?: Uint8Array<ArrayBuffer>;
+    };
     signal?: AbortSignal;
   } = {},
 ): Promise<T> {
+  const protobuf = options.protobuf;
+  const headers = new Headers(clientHeaders);
+  if (protobuf)
+    headers.set("Accept", DATASET_BROWSER_MEDIA_TYPE + ", application/json");
+  if (protobuf?.body) headers.set("Content-Type", DATASET_BROWSER_MEDIA_TYPE);
+  const body =
+    protobuf?.body ??
+    (options.body === undefined ? undefined : JSON.stringify(options.body));
   const response = await fetch(path, {
     method: options.method ?? "GET",
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
-    headers: clientHeaders,
+    headers,
     signal: AbortSignal.any([
       privateSignal(),
       options.signal ?? new AbortController().signal,
       AbortSignal.timeout(20_000),
     ]),
-    ...(options.body === undefined
-      ? {}
-      : { body: JSON.stringify(options.body) }),
+    ...(body === undefined ? {} : { body }),
   });
   const bytes = await readBounded(response, 1024 * 1024);
+  if (
+    response.ok &&
+    protobuf &&
+    response.headers
+      .get("content-type")
+      ?.split(";", 1)[0]
+      ?.trim()
+      .toLowerCase() === DATASET_BROWSER_MEDIA_TYPE
+  ) {
+    try {
+      return protobuf.decode(bytes);
+    } catch {
+      throw new Error("The server returned an unreadable response.");
+    }
+  }
   let json: { data?: T; error?: { code?: unknown; message?: unknown } };
   try {
     json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));

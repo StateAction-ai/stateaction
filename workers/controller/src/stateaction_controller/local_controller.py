@@ -20,7 +20,7 @@ from .local_process import (
 )
 from .modal_controller import API_ERRORS, outcome
 from .modal_executor import bootstrap_bytes
-from .results import parse_receipt
+from .results import parse_graph_payload, parse_receipt
 
 
 async def run_local(controller, status, stage=None):
@@ -320,7 +320,7 @@ async def supervise(controller, journal, stage, child, unknown, *, graph=False):
         else None
     )
     if graph:
-        receipt = last_graph_result(store, journal)
+        receipt = parse_graph_payload(last_graph_result(store, journal))
     return {
         "outcome": "child_exited",
         "executionRef": ref,

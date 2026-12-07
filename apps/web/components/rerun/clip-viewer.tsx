@@ -4,6 +4,11 @@ import { Spinner } from "../ui/spinner";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  decodeMediaGrantSuccess,
+  encodeMediaGrantRequest,
+  MEDIA_GRANT_MEDIA_TYPE,
+} from "@stateaction/contracts/media-grant";
+import {
   createClipViewer,
   type ClipViewerController,
   type ClipViewerState,
@@ -87,18 +92,23 @@ export function ClipViewer({
         cache: "no-store",
         redirect: "error",
         headers: {
-          "content-type": "application/json",
+          accept: MEDIA_GRANT_MEDIA_TYPE,
+          "content-type": MEDIA_GRANT_MEDIA_TYPE,
           "x-stateaction-client": "web",
         },
-        body: JSON.stringify({ role: "viewer_rrd" }),
+        body: encodeMediaGrantRequest("viewer_rrd"),
         signal,
       });
       if (!response.ok)
         throw new ClipSourceError("unavailable", "Clip link was not issued.");
-      const { data } = (await response.json()) as { data?: { url?: unknown } };
-      if (typeof data?.url !== "string")
+      try {
+        return decodeMediaGrantSuccess(
+          new Uint8Array(await response.arrayBuffer()),
+          "viewer_rrd",
+        ).url;
+      } catch {
         throw new ClipSourceError("unavailable", "Clip link was missing.");
-      return data.url;
+      }
     });
   }, [readPath]);
 

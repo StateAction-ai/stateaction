@@ -1,7 +1,8 @@
 import { executeSql } from "../database.js";
 import { randomBytes } from "node:crypto";
 import {
-  readNodeReceipt,
+  decodeNodeReceipt,
+  type DecodedNodeReceipt,
   requestSha256,
   type CompiledGraph,
 } from "@stateaction/contracts";
@@ -14,6 +15,11 @@ import { inTransaction } from "../catalog/catalog.js";
 import { CatalogError } from "../catalog/errors.js";
 import { TransportError } from "../transport/errors.js";
 import type { JobsDeps } from "./service.js";
+import {
+  proveStoredNodeReceipt,
+  storedNodeReceiptColumns,
+  type StoredNodeReceipt,
+} from "./stored-node-receipt.js";
 
 type GraphAction = { owner: string; nodeId: string } & (
   | { action: "issue_node_claim"; bindingSha256: string }
@@ -22,7 +28,7 @@ type GraphAction = { owner: string; nodeId: string } & (
       action: "record_node_result";
       state: "succeeded" | "failed" | "cancelled" | "skipped";
       errorCode: string | null;
-      receipt: string | null;
+      receipt: string | Uint8Array | null;
       files: {
         port: string;
         logicalFile: string;
@@ -277,32 +283,58 @@ export async function claimGraphNode(
         producerId: string,
         port: string,
       ) {
-        const { rows } = await executeSql<
-          NodeInputFile & { logical_file: string }
-        >(
-          tx,
-          `SELECT f.id, o.sha256, o.size_bytes::text, f.object_key,
-             files.key AS logical_file
-           FROM job_recipe_node_outputs o JOIN files f ON f.id = o.file_id
-           JOIN job_recipe_node_results result ON result.job_id = o.job_id AND result.node_id = o.node_id
-           LEFT JOIN job_recipe_node_results original ON original.job_id = result.reuse_job_id
-             AND original.node_id = result.node_id
-           JOIN job_output_slots s ON s.job_id = o.job_id AND s.file_id = f.id
-           CROSS JOIN LATERAL jsonb_each(
-             coalesce(result.receipt, original.receipt) #> ARRAY['outputs',o.port,'files']
-           ) AS files
-           WHERE o.job_id = $1 AND o.node_id = $2 AND o.port = $3 AND result.state = 'succeeded'
-              AND files.value ->> 'name' = split_part(s.slot,'/',3)`,
-          [producerJobId, producerId, port],
-        );
-        if (!rows.length)
-          throw new TransportError(
+        const missing = () =>
+          new TransportError(
             "conflict",
             "Verified producer file is unavailable",
           );
+        const {
+          rows: [stored],
+        } = await executeSql<StoredNodeReceipt>(
+          tx,
+          `SELECT ${storedNodeReceiptColumns}
+           FROM job_recipe_node_results r
+           LEFT JOIN job_recipe_node_results original
+             ON original.job_id = r.reuse_job_id AND original.node_id = r.node_id
+           WHERE r.job_id = $1 AND r.node_id = $2 AND r.state = 'succeeded'`,
+          [producerJobId, producerId],
+        );
+        const receipt = stored && proveStoredNodeReceipt(stored);
+        const files =
+          receipt && Object.hasOwn(receipt.outputs, port)
+            ? receipt.outputs[port]?.files
+            : undefined;
+        if (!files) throw missing();
+        const { rows } = await executeSql<NodeInputFile & { name: string }>(
+          tx,
+          `SELECT f.id, o.sha256, o.size_bytes::text, f.object_key,
+                  split_part(s.slot,'/',3) AS name
+           FROM job_recipe_node_outputs o JOIN files f ON f.id = o.file_id AND f.job_id = o.job_id
+           JOIN job_output_slots s ON s.job_id = o.job_id AND s.file_id = f.id
+           WHERE o.job_id = $1 AND o.node_id = $2 AND o.port = $3`,
+          [producerJobId, producerId, port],
+        );
+        const storedByName = new Map(rows.map((row) => [row.name, row]));
+        const descriptors = Object.entries(files).map(
+          ([logicalFile, expected]) => {
+            const file = storedByName.get(expected.name);
+            if (
+              !file ||
+              file.sha256 !== expected.sha256 ||
+              file.size_bytes !== String(expected.sizeBytes)
+            )
+              throw missing();
+            return { logicalFile, file };
+          },
+        );
+        if (!descriptors.length || descriptors.length !== rows.length)
+          throw missing();
         return Object.fromEntries(
           await Promise.all(
-            rows.map(async (file) => [file.logical_file, await signed(file)]),
+            descriptors.map(async ({ logicalFile, file }) => [
+              logicalFile,
+              await signed(file),
+            ]),
           ),
         );
       }
@@ -388,12 +420,21 @@ async function recordNodeResult(
       "conflict",
       "Node receipt verification is unavailable",
     );
-  let receipt;
+  const raw =
+    typeof input.receipt === "string"
+      ? Buffer.from(input.receipt, "utf8")
+      : input.receipt;
+  let proofOfReceipt: DecodedNodeReceipt;
   try {
-    receipt = readNodeReceipt(JSON.parse(input.receipt));
+    proofOfReceipt = decodeNodeReceipt(
+      raw,
+      typeof input.receipt === "string" ? "json" : undefined,
+    );
   } catch {
     throw new TransportError("invalid_request", "Invalid node receipt");
   }
+  const { receipt } = proofOfReceipt;
+  const exactReceipt = { raw, ...proofOfReceipt };
   const {
     rows: [facts],
   } = await executeSql<{
@@ -404,21 +445,27 @@ async function recordNodeResult(
     state: string;
     execution_deadline: Date;
     expired: boolean;
+    settled_fingerprint: string | null;
   }>(
     deps.pool,
     `SELECT n.spec, n.binding, g.parent_job_id, i.task_input -> 'clip' as clip,
-            j.execution_deadline, j.state, j.execution_deadline <= clock_timestamp() AS expired
+            j.execution_deadline, j.state, j.execution_deadline <= clock_timestamp() AS expired,
+            r.fingerprint_sha256 AS settled_fingerprint
      FROM job_recipe_nodes n JOIN jobs j ON j.id = n.job_id
      JOIN job_recipe_graphs g ON g.job_id = j.id JOIN job_inputs i ON i.job_id = j.id
      JOIN job_recipe_node_evidence e ON e.job_id = n.job_id AND e.node_id = n.node_id
+     LEFT JOIN job_recipe_node_results r ON r.job_id = n.job_id AND r.node_id = n.node_id AND r.state = 'succeeded'
      WHERE n.job_id = $1 AND n.node_id = $2 AND j.controller_lease_owner = $3
        AND j.controller_lease_expires_at > clock_timestamp() AND e.execution_ref = $4`,
     [jobId, nodeId, owner, receipt.executionRef],
   );
   if (!facts)
     throw new TransportError("conflict", "Node terminal proof is unavailable");
-  if (facts.state !== "running" || facts.expired)
-    return settleNode(deps, jobId, input);
+  if (
+    !facts.settled_fingerprint &&
+    (facts.state !== "running" || facts.expired)
+  )
+    return settleNode(deps, jobId, input, [], null, exactReceipt);
   if (
     input.files.length !==
       Object.values(receipt.outputs).reduce(
@@ -439,8 +486,17 @@ async function recordNodeResult(
      LEFT JOIN job_graph_file_verifications v ON v.file_id = f.id AND v.job_id = f.job_id
        AND v.node_id = $3 AND v.sha256 = f.sha256 AND v.size_bytes = f.size_bytes
      WHERE f.job_id = $1 AND f.id = ANY($2::uuid[])
-       AND f.purpose = 'output' AND f.state IN ('completed','verified')`,
-    [jobId, input.files.map((file) => file.fileId), nodeId],
+       AND f.purpose = 'output' AND f.state IN ('completed','verified')
+       AND (NOT $4::boolean OR EXISTS (
+         SELECT 1 FROM job_recipe_node_outputs o WHERE o.job_id = f.job_id
+           AND o.node_id = $3 AND o.file_id = f.id
+       ))`,
+    [
+      jobId,
+      input.files.map((file) => file.fileId),
+      nodeId,
+      !!facts.settled_fingerprint,
+    ],
   );
   const storedFiles = new Map(rows.map((file) => [file.id, file]));
   const files = input.files.map((file) => {
@@ -463,6 +519,15 @@ async function recordNodeResult(
     return { file, stored, artifactType: port.kind, size: expected.sizeBytes };
   });
 
+  if (facts.settled_fingerprint)
+    return settleNode(
+      deps,
+      jobId,
+      input,
+      [],
+      facts.settled_fingerprint,
+      exactReceipt,
+    );
   const sliceEnd = Date.now() + deps.acceptance.config.verifySliceMs;
   for (const { file, stored, size } of files) {
     if (stored.verified) continue;
@@ -507,7 +572,8 @@ async function recordNodeResult(
         [jobId, nodeId, owner, file.fileId, file.name, actual.sha256, size],
       ),
     );
-    if (!proof?.recorded) return settleNode(deps, jobId, input);
+    if (!proof?.recorded)
+      return settleNode(deps, jobId, input, [], null, exactReceipt);
   }
   if (Date.now() >= sliceEnd) return { state: "verifying" };
 
@@ -538,6 +604,7 @@ async function recordNodeResult(
       sourceSha256: receipt.sourceSha256,
       clip: facts.clip,
     }),
+    exactReceipt,
   );
 }
 
@@ -547,20 +614,35 @@ async function settleNode(
   input: NodeResult,
   verified: NodeOutput[] = [],
   fingerprint: string | null = null,
+  exactReceipt?: DecodedNodeReceipt & { raw: Uint8Array },
 ) {
   const { state, errorCode } = input;
+  const common = [jobId, input.nodeId, input.owner, state, errorCode];
+  const outputs = JSON.stringify(state === "succeeded" ? verified : []);
   await inTransaction(deps.pool, async (tx) => {
+    if (state === "succeeded" && exactReceipt?.encoding === "protobuf") {
+      await executeSql(
+        tx,
+        "SELECT job_graph_record_result_proto($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        [
+          ...common,
+          Buffer.from(exactReceipt.raw),
+          JSON.stringify(exactReceipt.receipt),
+          outputs,
+          fingerprint,
+        ],
+      );
+      return;
+    }
     await executeSql(
       tx,
       "SELECT job_graph_record_result($1,$2,$3,$4,$5,$6,$7,$8)",
       [
-        jobId,
-        input.nodeId,
-        input.owner,
-        state,
-        errorCode,
-        state === "succeeded" ? input.receipt : null,
-        JSON.stringify(state === "succeeded" ? verified : []),
+        ...common,
+        state === "succeeded" && exactReceipt
+          ? Buffer.from(exactReceipt.raw).toString("utf8")
+          : null,
+        outputs,
         state === "succeeded" ? fingerprint : null,
       ],
     );

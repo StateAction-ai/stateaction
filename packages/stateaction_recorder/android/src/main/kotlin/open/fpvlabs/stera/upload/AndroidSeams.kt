@@ -177,7 +177,7 @@ class AndroidHttpTransport(private val network: Network?) : HttpTransport {
             for ((k, v) in conn.headerFields) if (k != null && k.equals("Set-Cookie", ignoreCase = true)) cookies.addAll(v)
             val stream = if (status >= 400) conn.errorStream else conn.inputStream
             val bytes = if (stream == null) ByteArray(0) else stream.use { readBounded(it, Limits.MAX_CONTROL_RESPONSE_BYTES + 1) }
-            return HttpResponse(status, bytes, cookies)
+            return HttpResponse(status, bytes, cookies, conn.getHeaderField("Content-Type"))
         } catch (e: IOException) {
             if (cancel.cancelled) throw CancelledException()
             throw e

@@ -10,6 +10,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from stateaction_contracts import validate_bytes
+from stateaction_contracts.captions import encode_captions
+from stateaction_contracts.frame_map import read_frame_map
+from stateaction_contracts.hand_observations import read_hand_observations
+from stateaction_contracts.hand_presence import encode_hand_presence
+from stateaction_contracts.segments import encode_segments
 
 from stateaction_processing.artifact_seal import LaneBuilder
 from stateaction_processing.flora_adapter import (
@@ -40,11 +45,8 @@ def require(ok: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def write(path: Path, document: dict, contract: str | None = None) -> str:
+def write(path: Path, document: dict) -> str:
     data = canonical_bytes(document)
-    if contract:
-        result = validate_bytes(contract, data)
-        require(result.valid, f"{path.name}: {result.code} {result.errors[:3]}")
     path.write_bytes(data)
     return hashlib.sha256(data).hexdigest()
 
@@ -147,10 +149,10 @@ def prepare(spec_path: Path, target: Path) -> dict:
             f"CPU output differs from its original manifest: {entry['relative_path']}",
         )
     for clip in hand["clips"]:
-        mapping = read(
+        mapping = read_frame_map(
             cpu.parent / files[clip["files"]["frame_map_json"]]["relative_path"]
         )
-        observations = read(
+        observations = read_hand_observations(
             cpu.parent / files[clip["files"]["hand_observations_json"]]["relative_path"]
         )
         require(
@@ -258,9 +260,9 @@ def prepare(spec_path: Path, target: Path) -> dict:
         failed,
     )
     segment_doc["schema"] = "stateaction.segments.v2"
-    projection_sha = write(
-        target / "segments.json", segment_doc, "artifacts.segments.v2"
-    )
+    segment_path = target / "segments.json"
+    segment_path.write_bytes(encode_segments(segment_doc, imported=True))
+    projection_sha = sha(segment_path)
     parameter_hash = hashlib.sha256(canonical_bytes(evidence["caption"])).hexdigest()
     ctx = replace(
         ctx,
@@ -276,26 +278,25 @@ def prepare(spec_path: Path, target: Path) -> dict:
         captions_from_flora(ctx, {"captions": caption_rows}),
     )
     caption_doc["schema"] = "stateaction.captions.v2"
-    write(target / "captions.json", caption_doc, "artifacts.captions.v2")
+    (target / "captions.json").write_bytes(encode_captions(caption_doc, imported=True))
     require(
         sum(row["status"] == "complete" for row in caption_doc["rows"])
         == sum(row["status"] == "complete" for row in caption_rows),
         "Caption projection did not preserve the completed results",
     )
     parameter_hash = hashlib.sha256(canonical_bytes(evidence["hand_pose"])).hexdigest()
-    write(
-        target / "hand-presence.json",
-        {
-            "schema": "stateaction.hand_presence.v2",
-            "job_id": hand["job_id"],
-            "recording_id": hand["recording_id"],
-            "source_manifest_sha256": source_manifest_sha,
-            "clock_domain": clock_domain,
-            "frame_count": len(frames),
-            "producer": producer("hand_pose", evidence["hand_pose"], parameter_hash),
-            "lanes": {side: lane.spans() for side, lane in lanes.items()},
-        },
-        "artifacts.hand-presence.v2",
+    hand_presence_doc = {
+        "schema": "stateaction.hand_presence.v2",
+        "job_id": hand["job_id"],
+        "recording_id": hand["recording_id"],
+        "source_manifest_sha256": source_manifest_sha,
+        "clock_domain": clock_domain,
+        "frame_count": len(frames),
+        "producer": producer("hand_pose", evidence["hand_pose"], parameter_hash),
+        "lanes": {side: lane.spans() for side, lane in lanes.items()},
+    }
+    (target / "hand-presence.json").write_bytes(
+        encode_hand_presence(hand_presence_doc, imported=True)
     )
     report = {
         "schema": "stateaction.cached-processing-import.v1",

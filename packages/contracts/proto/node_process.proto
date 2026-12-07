@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package stateaction.jobs;
+
+message NodeBootstrap {
+  string api_url = 1;
+  string job_id = 2;
+  string node_id = 3;
+  string recipe_sha256 = 4;
+  string binding_sha256 = 5;
+  string bootstrap_token = 6;
+  NodeModalBootstrap modal = 7;
+}
+
+message NodeModalBootstrap {
+  string function_id = 1;
+  string runtime_definition_sha256 = 2;
+  string node_deadline = 3;
+  string module = 4;
+  string code_revision = 5;
+  string image_sha256 = 6;
+  string params_sha256 = 7;
+  optional string gpu = 8;
+  // Only the verified container sets this after observing the actual device.
+  NodeGpuObservation observed_gpu = 9;
+}
+
+message NodeGpuObservation {
+  // An absent name in a present observation records a CPU-only execution.
+  optional string name = 1;
+}
+
+message NodeResult {
+  // Original NodeReceipt bytes, including any unrecognized Protobuf fields.
+  bytes receipt = 1;
+  repeated NodeResultFile files = 2;
+}
+
+message NodeResultFile {
+  string port = 1;
+  string logical_file = 2;
+  string name = 3;
+  string file_id = 4;
+}

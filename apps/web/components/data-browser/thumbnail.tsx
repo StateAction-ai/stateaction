@@ -1,10 +1,13 @@
 "use client";
 
 import * as React from "react";
-import type { ClipRead } from "@stateaction/contracts";
+import {
+  decodeMediaGrantSuccess,
+  MEDIA_GRANT_MEDIA_TYPE,
+} from "@stateaction/contracts/media-grant";
 import { mediaCredentials } from "../../lib/rerun/bounded-rrd";
 import { privateSignal, registerPrivateState } from "../../lib/private-state";
-import { browserApi, readBounded } from "./client";
+import { readBounded } from "./client";
 
 export function ClipThumbnail({
   clipId,
@@ -58,17 +61,29 @@ export function ClipThumbnail({
       const query = datasetId
         ? `?dataset=${encodeURIComponent(datasetId)}`
         : "";
-      const grant = await browserApi<ClipRead>(
+      const issued = await fetch(
         `/api/v2/review-clips/${clipId}/poster${query}`,
         {
-          signal: cancel.signal,
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
+          headers: { accept: MEDIA_GRANT_MEDIA_TYPE },
+          signal: AbortSignal.any([
+            cancel.signal,
+            privateSignal(),
+            AbortSignal.timeout(20_000),
+          ]),
         },
+      );
+      if (!issued.ok) throw new Error("Poster unavailable");
+      const grant = decodeMediaGrantSuccess(
+        await readBounded(issued, 64 * 1024),
+        "thumbnail_jpeg",
       );
       const url = new URL(grant.url);
       const size = Number(grant.sizeBytes);
       const expiry = Date.parse(grant.expiresAt);
       if (
-        grant.role !== "thumbnail_jpeg" ||
         grant.contentType !== "image/jpeg" ||
         url.origin !== mediaOrigin ||
         url.username ||

@@ -5,6 +5,11 @@ import type pg from "pg";
 import { TransportError } from "../transport/errors.js";
 import type { JobsDeps } from "./service.js";
 import { boundedRun } from "./service.js";
+import {
+  proveStoredNodeReceipt,
+  storedNodeReceiptColumns,
+  type StoredNodeReceipt,
+} from "./stored-node-receipt.js";
 import { dollars } from "./stage-rerun-bindings.js";
 
 type ClipRequest = {
@@ -35,8 +40,6 @@ type Node = {
   node_id: string;
   state: string;
   fingerprint_sha256: string | null;
-  receipt_sha256: string | null;
-  counts: Record<string, number> | null;
   gpu_cost_cents: number;
   compute_cost_cents: number;
   binding: Record<string, unknown>;
@@ -93,40 +96,44 @@ async function readPlan(
     [recordingId, actor, input.clipId, input.parentJobId],
   );
   if (!parent) throw refuse("retry_source_unproved");
-  const { rows } = await executeSql<Node>(
+  const { rows } = await executeSql<Node & StoredNodeReceipt>(
     db,
     `SELECT n.node_id, n.binding, n.gpu_cost_cents, n.compute_cost_cents, r.state,
-            r.fingerprint_sha256, coalesce(r.receipt_sha256,original.receipt_sha256) AS receipt_sha256,
-            coalesce(r.receipt,original.receipt) -> 'counts' AS counts
+            r.fingerprint_sha256, ${storedNodeReceiptColumns}
      FROM job_recipe_nodes n JOIN job_recipe_node_results r USING(job_id,node_id)
      LEFT JOIN job_recipe_node_results original ON original.job_id = r.reuse_job_id AND original.node_id = r.node_id
      WHERE n.job_id = $1 ORDER BY n.node_id`,
     [parent.id],
   );
-  const failed = rows
-    .filter(
-      ({ state, counts }) =>
-        state !== "succeeded" ||
-        (counts?.failed_windows ?? 0) > 0 ||
-        (counts?.failed_captions ?? 0) > 0,
-    )
-    .map(({ node_id }) => node_id);
-  const execute = retryNodeClosure(
-    parent.graph,
-    input.nodes.length
-      ? input.nodes
-      : failed.length || parent.state === "succeeded"
+  let requested = input.nodes;
+  if (!requested.length) {
+    const failed = rows
+      .filter((node) => {
+        if (node.state !== "succeeded") return true;
+        const receipt = proveStoredNodeReceipt(node);
+        return (
+          !receipt ||
+          (receipt.counts.failed_windows ?? 0) > 0 ||
+          (receipt.counts.failed_captions ?? 0) > 0
+        );
+      })
+      .map(({ node_id }) => node_id);
+    requested =
+      failed.length || parent.state === "succeeded"
         ? failed
         : parent.graph.topoOrder
             .filter((id) => parent.graph.nodes[id]?.scope === "clip")
-            .slice(-1),
-  );
+            .slice(-1);
+  }
+  const execute = retryNodeClosure(parent.graph, requested);
   const executeSet = new Set(execute);
   const kept = rows.filter(({ node_id }) => !executeSet.has(node_id));
   if (
     kept.some(
-      ({ state, receipt_sha256, fingerprint_sha256 }) =>
-        state !== "succeeded" || !receipt_sha256 || !fingerprint_sha256,
+      (node) =>
+        node.state !== "succeeded" ||
+        !node.fingerprint_sha256 ||
+        !proveStoredNodeReceipt(node),
     )
   )
     throw refuse("retry_retained_output_unproved");

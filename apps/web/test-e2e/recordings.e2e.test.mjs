@@ -19,7 +19,15 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { validateValue } from "@stateaction/contracts";
+import {
+  RecordingCreateSchema,
+  RecordingRegistrationSchema,
+  RecordingSchema,
+  RecordingSealSchema,
+  RecordingSourceSchema,
+  RecordingSuccessSchema,
+  validateValue,
+} from "@stateaction/contracts";
 import { startCatalogPostgres } from "../../../packages/server/test-auth/postgres.mjs";
 import { findChrome, launchChrome } from "./chrome.mjs";
 import { startSeaweedfs } from "./seaweedfs.mjs";
@@ -34,6 +42,11 @@ const serverDir = fileURLToPath(
 );
 const serverRequire = createRequire(join(serverDir, "package.json"));
 const pg = serverRequire("pg");
+const contractsRequire = createRequire(
+  import.meta.resolve("@stateaction/contracts"),
+);
+const { create, fromBinary, fromJson, toBinary } =
+  contractsRequire("@bufbuild/protobuf");
 const { CreateBucketCommand, PutObjectCommand } =
   serverRequire("@aws-sdk/client-s3");
 // Built server modules (no `server-only` entry point): the same code the
@@ -57,6 +70,9 @@ const nextBin = createRequire(join(webDir, "package.json")).resolve(
 const PASSWORD = "e2e-only " + randomBytes(9).toString("base64url");
 const SESSION = "better-auth.session_token";
 const MiB = 1048576;
+const partSizeBytes = 64n * BigInt(MiB);
+const protobuf = "application/x-protobuf";
+const jsonV2 = "application/vnd.stateaction.recording.v2+json";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
 let db, s3, next, origin, users, env, owner, app, storage, deps;
@@ -83,25 +99,34 @@ class Jar {
   }
 }
 
-function call(path, { method = "GET", body, headers = {}, jar } = {}) {
+function call(path, { method = "GET", body, chunks, headers = {}, jar } = {}) {
   const h = { ...headers };
   if (jar?.cookies.size) h.cookie = jar.header();
   h["x-forwarded-for"] ??= jar?.ip ?? `198.51.100.${++ipCounter}`;
   return new Promise((resolve, reject) => {
     const req = request(origin + path, { method, headers: h }, (res) => {
-      let text = "";
-      res.setEncoding("utf8");
-      res.on("data", (c) => (text += c));
+      const received = [];
+      res.on("data", (chunk) => received.push(chunk));
+      res.on("error", reject);
       res.on("end", () => {
         jar?.apply(res.headers);
+        const bytes = Buffer.concat(received);
+        const text = bytes.toString("utf8");
         let json;
         try {
           json = JSON.parse(text);
         } catch {}
-        resolve({ status: res.statusCode, headers: res.headers, text, json });
+        resolve({
+          status: res.statusCode,
+          headers: res.headers,
+          bytes,
+          text,
+          json,
+        });
       });
     });
     req.on("error", reject);
+    for (const chunk of chunks ?? []) req.write(chunk);
     req.end(body);
   });
 }
@@ -130,6 +155,35 @@ const nativePost = (jar, body) => ({
     "x-stateaction-client": "android",
   },
 });
+
+const binaryPost = (jar, body) => ({
+  method: "POST",
+  jar,
+  body,
+  headers: {
+    "content-type": protobuf,
+    accept: protobuf,
+    "x-stateaction-client": "android",
+  },
+});
+
+function assertBinary(res, status, expectedCase) {
+  assert.equal(res.status, status, res.text);
+  assertNoStore(res, expectedCase);
+  assert.equal(res.headers["content-type"], protobuf);
+  const envelope = fromBinary(RecordingSuccessSchema, res.bytes);
+  assert.match(envelope.requestId, /^[0-9a-f-]{36}$/i);
+  assert.equal(envelope.data.case, expectedCase);
+  return envelope.data.value;
+}
+
+function assertJsonError(res, status, code) {
+  assert.equal(res.status, status, res.text);
+  assertNoStore(res, code);
+  assert.match(res.headers["content-type"], /^application\/json\b/);
+  assert.equal(validateValue("http.error-envelope.v1", res.json).valid, true);
+  assert.equal(res.json.error.code, code);
+}
 
 async function signIn(email) {
   const jar = new Jar();
@@ -171,16 +225,25 @@ const activeRef = async (userId) =>
 async function prepared(
   jar,
   userId,
-  { oversizeStored = false, unmatched = false, manual = false } = {},
+  {
+    oversizeStored = false,
+    unmatched = false,
+    manual = false,
+    registration,
+    mcapSize,
+    encodeManifest = (declaration) => Buffer.from(JSON.stringify(declaration)),
+  } = {},
 ) {
-  const clientRecordingId = randomUUID();
-  const created = await call(
-    "/api/v1/recordings",
-    nativePost(jar, createBody(clientRecordingId)),
-  );
-  assert.equal(created.status, 201, created.text);
-  const { recording, collectionPermissionRef } = created.json.data;
-  const recordingId = recording.recordingId;
+  if (!registration) {
+    const created = await call(
+      "/api/v1/recordings",
+      nativePost(jar, createBody()),
+    );
+    assert.equal(created.status, 201, created.text);
+    registration = created.json.data;
+  }
+  const { recording, collectionPermissionRef } = registration;
+  const { clientRecordingId, recordingId } = recording;
   const files = [];
   for (const role of ["source_mcap", "recorder_metadata"]) {
     const fileId = randomUUID();
@@ -188,47 +251,46 @@ async function prepared(
     files.push({
       fileId,
       role,
-      sizeBytes: String(body.byteLength),
+      sizeBytes:
+        role === "source_mcap" && mcapSize ? mcapSize : String(body.byteLength),
       sha256: sha(body),
     });
   }
-  const manifest = Buffer.from(
-    JSON.stringify({
-      schema: "stateaction.recording_source.v2",
-      recording_id: recordingId,
-      client_recording_id: clientRecordingId,
-      owner_user_id: userId,
-      capture_format: "stateaction.capture.v1",
-      rgb_profile: "h264_mcap_v1",
-      capture_config_sha256: sha("capture-config"),
-      close_status: "closed_clean",
-      files: files.map((f) => ({
-        file_id: f.fileId,
-        role: f.role,
-        required: true,
-        size_bytes: f.sizeBytes,
-        sha256: f.sha256,
-      })),
-      clock_domains: ["unix"],
-      channels: (unmatched
-        ? STATEACTION_MOBILE_CHANNELS.slice(0, -1)
-        : STATEACTION_MOBILE_CHANNELS
-      ).map(([topic, schema_name, message_encoding]) => ({
-        topic,
-        schema_name,
-        message_encoding,
-        clock_domain: "unix",
-        message_count: topic === "/camera/rgb/video" ? "30" : "1",
-      })),
-      counts: {
-        video_frames: "30",
-        dropped_video_frames: "0",
-        motion_events: "200",
-      },
-      collection_permission_ref: collectionPermissionRef,
-      source_verification: "pending",
-    }),
-  );
+  const manifest = encodeManifest({
+    schema: "stateaction.recording_source.v2",
+    recording_id: recordingId,
+    client_recording_id: clientRecordingId,
+    owner_user_id: userId,
+    capture_format: "stateaction.capture.v1",
+    rgb_profile: "h264_mcap_v1",
+    capture_config_sha256: sha("capture-config"),
+    close_status: "closed_clean",
+    files: files.map((f) => ({
+      file_id: f.fileId,
+      role: f.role,
+      required: true,
+      size_bytes: f.sizeBytes,
+      sha256: f.sha256,
+    })),
+    clock_domains: ["unix"],
+    channels: (unmatched
+      ? STATEACTION_MOBILE_CHANNELS.slice(0, -1)
+      : STATEACTION_MOBILE_CHANNELS
+    ).map(([topic, schema_name, message_encoding]) => ({
+      topic,
+      schema_name,
+      message_encoding,
+      clock_domain: "unix",
+      message_count: topic === "/camera/rgb/video" ? "30" : "1",
+    })),
+    counts: {
+      video_frames: "30",
+      dropped_video_frames: "0",
+      motion_events: "200",
+    },
+    collection_permission_ref: collectionPermissionRef,
+    source_verification: "pending",
+  });
   const manifestId = randomUUID();
   files.push({
     fileId: manifestId,
@@ -246,16 +308,20 @@ async function prepared(
       sizeBytes: f.sizeBytes,
       sha256: f.sha256,
       required: true,
-      partSizeBytes: "67108864",
-      partCount: 1,
+      partSizeBytes: String(partSizeBytes),
+      partCount: Number(
+        (BigInt(f.sizeBytes) + partSizeBytes - 1n) / partSizeBytes,
+      ),
     });
-  await storage.send(
-    new PutObjectCommand({
-      Bucket: env.S3_BUCKET,
-      Key: sourceObjectKey(recordingId, manifestId, 1, "source_manifest"),
-      Body: oversizeStored ? randomBytes(MiB + 1) : manifest,
-    }),
-  );
+  const storeManifest = (bytes = manifest) =>
+    storage.send(
+      new PutObjectCommand({
+        Bucket: env.S3_BUCKET,
+        Key: sourceObjectKey(recordingId, manifestId, 1, "source_manifest"),
+        Body: bytes,
+      }),
+    );
+  await storeManifest(oversizeStored ? randomBytes(MiB + 1) : manifest);
   const seal = {
     files: files.map((f) => ({ ...f, required: true })),
   };
@@ -283,8 +349,28 @@ async function prepared(
     collectionPermissionRef,
     seal,
     complete,
+    manifest,
+    storeManifest,
   };
 }
+
+function encodeSourceManifest({ schema: _schema, ...declaration }) {
+  return toBinary(
+    RecordingSourceSchema,
+    fromJson(RecordingSourceSchema, {
+      ...declaration,
+      kind: "stateaction.recording_source",
+    }),
+  );
+}
+
+const admissionsOf = async (recordingId) =>
+  (
+    await owner.query(
+      "SELECT outcome, rejection_code, source_manifest_sha256, permission_ref, clock_domains, counts FROM recording_admissions WHERE recording_id = $1",
+      [recordingId],
+    )
+  ).rows;
 
 const jobsOf = async (recordingId) =>
   (
@@ -433,6 +519,179 @@ after(async () => {
 });
 
 describe("recording routes on Next.js with Better Auth, catalog and S3", () => {
+  test("protobuf create, seal and get interoperate with JSON and replay the same recording", async () => {
+    const jar = await signIn(users.collector.email);
+    const createPath = "/api/v1/recordings";
+    const body = createBody();
+    const encoded = toBinary(
+      RecordingCreateSchema,
+      create(RecordingCreateSchema, body),
+    );
+    const created = await call(createPath, binaryPost(jar, encoded));
+    const registration = assertBinary(created, 201, "registration");
+    assert.equal(
+      registration.recording.clientRecordingId,
+      body.clientRecordingId,
+    );
+    assert.equal(registration.recording.ownerUserId, users.collector.id);
+    assert.equal(registration.recording.status, "registered");
+    assert.equal(
+      registration.collectionPermissionRef,
+      await activeRef(users.collector.id),
+    );
+
+    // An additive unknown field must leave the registration digest unchanged.
+    const additive = Buffer.concat([encoded, Buffer.from([0xa0, 0x06, 0x01])]);
+    const binaryReplay = await call(createPath, binaryPost(jar, additive));
+    assert.deepEqual(
+      assertBinary(binaryReplay, 200, "registration"),
+      registration,
+    );
+    const jsonReplay = await call(
+      createPath,
+      nativePost(jar, { schema: "stateaction.recording_create.v2", ...body }),
+    );
+    assert.equal(jsonReplay.status, 200, jsonReplay.text);
+    assert.deepEqual(
+      fromJson(RecordingRegistrationSchema, jsonReplay.json.data),
+      registration,
+    );
+    const changed = create(RecordingCreateSchema, {
+      ...body,
+      device: { ...body.device, appVersion: "0.1.1" },
+    });
+    assertJsonError(
+      await call(
+        createPath,
+        binaryPost(jar, toBinary(RecordingCreateSchema, changed)),
+      ),
+      409,
+      "idempotency_conflict",
+    );
+
+    // The reservation limit is 100 GiB. Exercise a size above uint32 without uploading it.
+    const mcapSize = "107374182400";
+    const fixture = await prepared(jar, users.collector.id, {
+      registration,
+      mcapSize,
+    });
+    const path = createPath + "/" + fixture.recordingId;
+    const sealPath = path + "/seal";
+    const files = fixture.seal.files.map((file) => ({
+      ...file,
+      sizeBytes: BigInt(file.sizeBytes),
+    }));
+    const sendSeal = (inventory) =>
+      call(
+        sealPath,
+        binaryPost(
+          jar,
+          toBinary(
+            RecordingSealSchema,
+            create(RecordingSealSchema, { files: inventory }),
+          ),
+        ),
+      );
+    const withMcapSize = (sizeBytes) =>
+      files.map((file) =>
+        file.role === "source_mcap" ? { ...file, sizeBytes } : file,
+      );
+    assertJsonError(
+      await sendSeal(withMcapSize(9007199254740993n)),
+      422,
+      "invalid_request",
+    );
+    assertJsonError(
+      await sendSeal(withMcapSize(18446744073709551615n)),
+      422,
+      "invalid_request",
+    );
+
+    assertJsonError(
+      await sendSeal(files.map((file) => ({ ...file, required: undefined }))),
+      422,
+      "invalid_request",
+    );
+
+    const sealed = assertBinary(await sendSeal(files), 200, "recording");
+    assert.equal(sealed.status, "sealed");
+    assert.equal(
+      sealed.files.find((file) => file.role === "source_mcap").sizeBytes,
+      BigInt(mcapSize),
+    );
+    assert.deepEqual(
+      assertBinary(await sendSeal([...files].reverse()), 200, "recording"),
+      sealed,
+    );
+    const jsonSeal = await call(
+      sealPath,
+      nativePost(jar, { files: [...fixture.seal.files].reverse() }),
+    );
+    assert.equal(jsonSeal.status, 200, jsonSeal.text);
+    assert.equal(jsonSeal.json.data.recordingId, fixture.recordingId);
+    assertJsonError(
+      await sendSeal(withMcapSize(BigInt(mcapSize) - 1n)),
+      409,
+      "idempotency_conflict",
+    );
+
+    const token = decodeURIComponent(jar.cookies.get(SESSION)).split(".")[0];
+    await owner.query(
+      `UPDATE session SET "expiresAt" = now() + interval '5 days' WHERE token = $1`,
+      [token],
+    );
+    const fetched = await call(path, { jar, headers: { accept: protobuf } });
+    assert.deepEqual(assertBinary(fetched, 200, "recording"), sealed);
+    assert.ok(
+      (fetched.headers["set-cookie"] ?? []).some((cookie) =>
+        cookie.startsWith(SESSION + "="),
+      ),
+      "binary response forwards the refreshed session cookie",
+    );
+    const jsonFetched = await call(path, { jar, headers: { accept: jsonV2 } });
+    assert.equal(jsonFetched.status, 200, jsonFetched.text);
+    assert.equal(
+      jsonFetched.json.data.files.find((file) => file.role === "source_mcap")
+        .sizeBytes,
+      mcapSize,
+    );
+    assert.deepEqual(fromJson(RecordingSchema, jsonFetched.json.data), sealed);
+
+    const other = await signIn(users.collector2.email);
+    assertJsonError(
+      await call(path, { jar: other, headers: { accept: protobuf } }),
+      404,
+      "not_found",
+    );
+  });
+
+  test("protobuf requests reject malformed bytes and oversized declared or streamed bodies", async () => {
+    const jar = await signIn(users.collector.email);
+    const path = "/api/v1/recordings";
+    // The length-delimited field claims a byte that is missing from the body.
+    const malformed = binaryPost(jar, Buffer.from([0x0a, 0x01]));
+    assertJsonError(
+      await call(path, { ...malformed, jar: undefined }),
+      401,
+      "unauthenticated",
+    );
+    assertJsonError(await call(path, malformed), 422, "invalid_request");
+    const bytes = Buffer.alloc(MiB + 1);
+    const oversized = binaryPost(jar, bytes);
+    const declared = await call(path, {
+      ...oversized,
+      headers: { ...oversized.headers, "content-length": String(bytes.length) },
+    });
+    assertJsonError(declared, 413, "payload_too_large");
+    const streamed = await call(path, {
+      ...oversized,
+      body: undefined,
+      headers: { ...oversized.headers, "transfer-encoding": "chunked" },
+      chunks: [bytes.subarray(0, MiB), bytes.subarray(MiB)],
+    });
+    assertJsonError(streamed, 413, "payload_too_large");
+  });
+
   test("anonymous, bearer, cross-site and header-less requests are refused privately", async () => {
     const registrations = async () =>
       (
@@ -684,6 +943,90 @@ describe("recording routes on Next.js with Better Auth, catalog and S3", () => {
       concurrentSeals: 4,
       jobs: 1,
     };
+  });
+
+  test("binary source manifest admits through HTTP after same-length stored corruption is repaired", async () => {
+    const jar = await signIn(users.collector.email);
+    const s = await prepared(jar, users.collector.id, {
+      encodeManifest: encodeSourceManifest,
+    });
+    const corrupt = Buffer.from(s.manifest);
+    corrupt[corrupt.length - 1] ^= 1;
+    await s.storeManifest(corrupt);
+    for (const { role } of s.seal.files)
+      assert.equal((await s.complete(role)).admission.state, "awaiting_seal");
+
+    const sealPath = "/api/v1/recordings/" + s.recordingId + "/seal";
+    const seal = () => call(sealPath, nativePost(jar, s.seal));
+    const blocked = await seal();
+    assert.equal(blocked.status, 200, blocked.text);
+    assert.equal(blocked.json.data.status, "sealed");
+    assert.deepEqual((await s.complete("source_manifest")).admission, {
+      state: "manifest_unverified",
+      code: "manifest_digest_mismatch",
+    });
+    assert.deepEqual(await admissionsOf(s.recordingId), []);
+    assert.deepEqual(await jobsOf(s.recordingId), []);
+
+    await s.storeManifest();
+    const admitted = await seal();
+    assert.equal(admitted.status, 200, admitted.text);
+    assert.equal(admitted.json.data.status, "uploaded");
+    assert.deepEqual(await admissionsOf(s.recordingId), [
+      {
+        outcome: "admitted",
+        rejection_code: null,
+        source_manifest_sha256: sha(s.manifest),
+        permission_ref: s.collectionPermissionRef,
+        clock_domains: ["unix"],
+        counts: {
+          video_frames: "30",
+          dropped_video_frames: "0",
+          motion_events: "200",
+        },
+      },
+    ]);
+    const jobs = await jobsOf(s.recordingId);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].state, "queued");
+    assert.equal(jobs[0].source_manifest_sha256, sha(s.manifest));
+    const replay = await seal();
+    assert.equal(replay.status, 200, replay.text);
+    assert.equal(replay.json.data.status, "uploaded");
+    assert.deepEqual(await jobsOf(s.recordingId), jobs);
+  });
+
+  test("binary source manifest with a different permission ref is rejected after its digest matches", async () => {
+    const jar = await signIn(users.collector.email);
+    const otherPermissionRef = await activeRef(users.collector2.id);
+    assert.ok(otherPermissionRef);
+    const s = await prepared(jar, users.collector.id, {
+      encodeManifest: (declaration) =>
+        encodeSourceManifest({
+          ...declaration,
+          collection_permission_ref: otherPermissionRef,
+        }),
+    });
+    assert.notEqual(s.collectionPermissionRef, otherPermissionRef);
+    assert.equal(
+      s.collectionPermissionRef,
+      await activeRef(users.collector.id),
+    );
+    for (const { role } of s.seal.files)
+      assert.equal((await s.complete(role)).admission.state, "awaiting_seal");
+
+    const response = await call(
+      "/api/v1/recordings/" + s.recordingId + "/seal",
+      nativePost(jar, s.seal),
+    );
+    assert.equal(response.status, 200, response.text);
+    assert.equal(response.json.data.status, "failed");
+    const admissions = await admissionsOf(s.recordingId);
+    assert.equal(admissions.length, 1);
+    assert.equal(admissions[0].outcome, "rejected");
+    assert.equal(admissions[0].rejection_code, "permission_ref_mismatch");
+    assert.equal(admissions[0].source_manifest_sha256, sha(s.manifest));
+    assert.deepEqual(await jobsOf(s.recordingId), []);
   });
 
   test("an oversized stored manifest is refused by the bounded reader and never admits", async () => {

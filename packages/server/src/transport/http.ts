@@ -3,6 +3,9 @@ import {
   contractMaxBytes,
   parseContract,
   validateBytes,
+  type PartsReceiptsRequest,
+  type PartsSignRequest,
+  type UploadTransitionRequest,
 } from "@stateaction/contracts";
 import type { Authority } from "./authority.js";
 import { TransportError } from "./errors.js";
@@ -21,10 +24,23 @@ import {
   type OutputRequest,
   type SourceUploadRequest,
   type TransportDeps,
+  type UploadPlan,
 } from "./service.js";
+import {
+  PROTOBUF_MEDIA_TYPE,
+  acceptsProtobuf,
+  hasProtobufBody,
+} from "../protobuf-http.js";
+import {
+  decodeUploadRequest,
+  encodeReceiptsResult,
+  encodeSignedParts,
+  encodeUploadPlan,
+  type UploadRequestContract,
+} from "./upload-protobuf.js";
 
 /**
- * Control routes carry small JSON only (largest legitimate body: 32 receipts,
+ * Control routes carry small request bodies (largest legitimate body: 32 receipts,
  * a few KiB). Bodies are read incrementally and rejected the moment they exceed
  * this bound, so a media upload sent to the API cannot be buffered or proxied;
  * media bytes only ever go to the scoped presigned provider URLs.
@@ -57,6 +73,25 @@ export async function readBoundedBytes(
       "unsupported_media_type",
       "Body must be application/json",
     );
+  return readControlBytes(request, maxBytes);
+}
+
+export async function readBoundedProtobuf(
+  request: Request,
+  maxBytes = MAX_CONTROL_BODY_BYTES,
+): Promise<Uint8Array> {
+  if (!hasProtobufBody(request))
+    throw new TransportError(
+      "unsupported_media_type",
+      "Body must be application/x-protobuf",
+    );
+  return readControlBytes(request, maxBytes);
+}
+
+async function readControlBytes(
+  request: Request,
+  maxBytes: number,
+): Promise<Uint8Array> {
   const declared = request.headers.get("content-length");
   if (
     declared !== null &&
@@ -94,6 +129,19 @@ export async function readBoundedBytes(
   return bytes;
 }
 
+async function readUploadBody(
+  request: Request,
+  contract: UploadRequestContract,
+  maxBytes = MAX_CONTROL_BODY_BYTES,
+): Promise<unknown> {
+  if (hasProtobufBody(request))
+    return decodeUploadRequest(
+      contract,
+      await readControlBytes(request, maxBytes),
+    );
+  return readBoundedJson(request, contract, maxBytes);
+}
+
 const ENVELOPE_CODE: Record<string, string> = {
   provider_ambiguous: "conflict",
   unsupported_media_type: "invalid_request",
@@ -124,19 +172,27 @@ export function errorResponse(error: unknown, requestId: string): Response {
   });
 }
 
-type Handler = (
+type Handler<T> = (
   request: Request,
   authority: Authority,
   fileId?: string,
-) => Promise<unknown>;
-function route(handler: Handler) {
+) => Promise<T>;
+function route<T>(
+  handler: Handler<T>,
+  encode: (requestId: string, data: T) => Uint8Array<ArrayBuffer>,
+) {
   return async (request: Request, authority: Authority, fileId?: string) => {
     const requestId = randomUUID();
     try {
-      return json(200, {
-        data: await handler(request, authority, fileId),
-        requestId,
-      });
+      const data = await handler(request, authority, fileId);
+      if (hasProtobufBody(request) || acceptsProtobuf(request))
+        return new Response(encode(requestId, data), {
+          headers: {
+            "content-type": PROTOBUF_MEDIA_TYPE,
+            "cache-control": "no-store",
+          },
+        });
+      return json(200, { data, requestId });
     } catch (error) {
       return errorResponse(error, requestId);
     }
@@ -167,22 +223,25 @@ export function transportHandlers(deps: TransportDeps) {
       authority: Authority,
       fileId: string,
       body: { expectedTransportEpoch: unknown },
-    ) => Promise<unknown>,
+    ) => Promise<UploadPlan>,
   ) =>
-    route(async (request, authority, fileId) =>
-      parseContract(
-        authority.kind === "job"
-          ? "http.output-plan.v2"
-          : "http.upload-plan.v1",
-        await run(
-          deps,
-          authority,
-          fileId ?? "",
-          (await readBoundedJson(request, "http.upload-transition.v1")) as {
-            expectedTransportEpoch: unknown;
-          },
+    route(
+      async (request, authority, fileId) =>
+        parseContract<UploadPlan>(
+          authority.kind === "job"
+            ? "http.output-plan.v2"
+            : "http.upload-plan.v1",
+          await run(
+            deps,
+            authority,
+            fileId ?? "",
+            (await readUploadBody(
+              request,
+              "http.upload-transition.v1",
+            )) as UploadTransitionRequest,
+          ),
         ),
-      ),
+      encodeUploadPlan,
     );
   return {
     /** POST /uploads/{fileId}/reconcile (human and job-scoped) */
@@ -196,11 +255,11 @@ export function transportHandlers(deps: TransportDeps) {
     /** POST /api/v1/uploads */
     createSourceUpload: route(async (request, authority) => {
       need(authority, "owner");
-      const body = (await readBoundedJson(
+      const body = (await readUploadBody(
         request,
         "http.upload-create.v1",
       )) as SourceUploadRequest;
-      return parseContract(
+      return parseContract<UploadPlan>(
         "http.upload-plan.v1",
         await allocateSourceUpload(
           deps,
@@ -208,45 +267,57 @@ export function transportHandlers(deps: TransportDeps) {
           body,
         ),
       );
-    }),
+    }, encodeUploadPlan),
     /** GET /api/v1/uploads/{fileId} and the job-scoped equivalent */
-    getUpload: route(async (_request, authority, fileId) =>
-      // Responses are checked against the published contract for the caller:
-      // source roles for the human route, output roles for the job route.
-      parseContract(
-        authority.kind === "job"
-          ? "http.output-plan.v2"
-          : "http.upload-plan.v1",
-        await getUploadPlan(deps, authority, fileId ?? ""),
-      ),
+    getUpload: route(
+      async (_request, authority, fileId) =>
+        // Responses are checked against the published contract for the caller:
+        // source roles for the human route, output roles for the job route.
+        parseContract<UploadPlan>(
+          authority.kind === "job"
+            ? "http.output-plan.v2"
+            : "http.upload-plan.v1",
+          await getUploadPlan(deps, authority, fileId ?? ""),
+        ),
+      encodeUploadPlan,
     ),
     /** POST /uploads/{fileId}/parts/sign (human and job-scoped) */
-    signParts: route(async (request, authority, fileId) =>
-      signParts(
-        deps,
-        authority,
-        fileId ?? "",
-        (await readBoundedJson(request, "http.parts-sign.v1")) as never,
-      ),
+    signParts: route(
+      async (request, authority, fileId) =>
+        signParts(
+          deps,
+          authority,
+          fileId ?? "",
+          (await readUploadBody(
+            request,
+            "http.parts-sign.v1",
+          )) as PartsSignRequest,
+        ),
+      encodeSignedParts,
     ),
     /** PUT /uploads/{fileId}/parts/receipts (human and job-scoped) */
-    putReceipts: route(async (request, authority, fileId) =>
-      journalReceipts(
-        deps,
-        authority,
-        fileId ?? "",
-        (await readBoundedJson(request, "http.parts-receipts.v1")) as never,
-      ),
+    putReceipts: route(
+      async (request, authority, fileId) =>
+        journalReceipts(
+          deps,
+          authority,
+          fileId ?? "",
+          (await readUploadBody(
+            request,
+            "http.parts-receipts.v1",
+          )) as PartsReceiptsRequest,
+        ),
+      encodeReceiptsResult,
     ),
     /** POST /internal/v1/jobs/{jobId}/outputs */
     createJobOutput: route(async (request, authority) => {
       need(authority, "job");
-      const body = (await readBoundedJson(
+      const body = (await readUploadBody(
         request,
         "http.output-create.v2",
         contractMaxBytes("http.output-create.v2"),
       )) as OutputRequest;
-      return parseContract(
+      return parseContract<UploadPlan>(
         "http.output-plan.v2",
         await allocateJobOutput(
           deps,
@@ -254,6 +325,6 @@ export function transportHandlers(deps: TransportDeps) {
           body,
         ),
       );
-    }),
+    }, encodeUploadPlan),
   };
 }

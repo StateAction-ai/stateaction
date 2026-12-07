@@ -576,16 +576,22 @@ version = "0.1.0"
 source = { directory = "../../packages/contracts/python" }
 dependencies = [
     { name = "jsonschema" },
+    { name = "protobuf" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "jsonschema", specifier = "==4.26.0" }]
+requires-dist = [
+    { name = "jsonschema", specifier = "==4.26.0" },
+    { name = "protobuf", specifier = "==7.36.2" },
+]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy", specifier = "==1.19.1" },
     { name = "ruff", specifier = "==0.17.3" },
+    { name = "types-protobuf", specifier = "==7.35.1.20261122" },
 ]
+proto = [{ name = "grpcio-tools", specifier = "==1.86.0" }]
 
 [[package]]
 name = "stateaction-controller"

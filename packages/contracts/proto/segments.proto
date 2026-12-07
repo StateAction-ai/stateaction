@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+package stateaction.artifacts;
+
+message SegmentFrameRef {
+  optional uint64 source_frame_id = 1;
+  optional uint64 timestamp_ns = 2;
+}
+
+message SegmentEndRef {
+  oneof end {
+    SegmentFrameRef frame = 1;
+    // The writer sets true for the exclusive end-of-stream sentinel.
+    bool end_of_stream = 2;
+  }
+}
+
+message SegmentSpan {
+  SegmentFrameRef start = 1;
+  SegmentEndRef end = 2;
+}
+
+message SegmentParameter {
+  string name = 1;
+  oneof value {
+    string text = 2;
+    sint64 integer = 3;
+    bool flag = 4;
+    // The writer sets true for a null scalar.
+    bool null_value = 5;
+  }
+}
+
+message SegmentExtension {
+  string namespace = 1;
+  repeated SegmentParameter parameters = 2;
+}
+
+message SegmentQuantization {
+  string method = 1;
+  string checkpoint_manifest_sha256 = 2;
+}
+
+message SegmentEngine {
+  optional string name = 1;
+  optional string version = 2;
+}
+
+message SegmentGpu {
+  optional string requested_type = 1;
+  optional string observed_type = 2;
+}
+
+message SegmentProducer {
+  string stage = 1;
+  string module_id = 2;
+  optional uint32 module_version = 3;
+  string model_name = 4;
+  optional string model_revision = 5;
+  optional string weights_sha256 = 6;
+  SegmentQuantization quant = 7;
+  optional string prompt_sha256 = 8;
+  string params_sha256 = 9;
+  repeated SegmentParameter decoding_params = 10;
+  SegmentEngine engine = 11;
+  SegmentGpu gpu = 12;
+}
+
+message SegmentFailedWindow {
+  optional uint32 window_index = 1;
+  string error_code = 2;
+  SegmentFrameRef core_start = 3;
+  SegmentEndRef core_end = 4;
+}
+
+message SegmentWindows {
+  optional uint32 total = 1;
+  optional uint32 ok = 2;
+  repeated SegmentFailedWindow failed = 3;
+  repeated SegmentSpan failed_core_spans = 4;
+}
+
+message SegmentRow {
+  string segment_id = 1;
+  optional uint32 ordinal = 2;
+  SegmentFrameRef start = 3;
+  SegmentEndRef end = 4;
+  string status = 5;
+  repeated SegmentExtension ext = 6;
+}
+
+message SegmentsArtifact {
+  // The stored discriminator is stateaction.segments.
+  string kind = 1;
+  string job_id = 2;
+  string recording_id = 3;
+  string source_manifest_sha256 = 4;
+  string clock_domain = 5;
+  SegmentProducer producer = 6;
+  SegmentWindows windows = 7;
+  repeated SegmentRow rows = 8;
+  // True selects the cached-import evidence rules.
+  bool imported = 9;
+}

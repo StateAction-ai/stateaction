@@ -455,7 +455,7 @@ test(
     };
     const candidate = await restore();
     const upgrade = await migrateDatabase({ ownerUrl: candidate.ownerUrl });
-    assert.deepEqual(upgrade.applied, [25, 26]);
+    assert.deepEqual(upgrade.applied, [25, 26, 27]);
     assert.equal(upgrade.appRoleGranted, true);
     await expectWriterDenied(candidate.appUrl);
     const upgraded = await fingerprint(candidate.owner);
@@ -476,7 +476,7 @@ test(
           "SELECT max(version) AS version FROM platform_schema_migrations",
         )
       ).rows[0].version;
-    assert.equal(await version(candidate), 26);
+    assert.equal(await version(candidate), 27);
     const afterFailure = await restore();
     assert.equal(await version(afterFailure), 24);
     assert.deepEqual(await fingerprint(source.owner), baseline);
@@ -501,7 +501,7 @@ test(
       schemaSha256: sha(baselineSchema),
       tables: Object.keys(baseline).length,
       checkpointVersion: 24,
-      candidateVersion: 26,
+      candidateVersion: 27,
       restoredVersion: 24,
       preCheckpointSentinelPreserved: true,
       isolatedPostCheckpointSentinelPreserved: true,

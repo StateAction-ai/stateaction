@@ -73,6 +73,8 @@ export type HumanRequirement = {
    * database expiry cannot run ahead of the cookie's Max-Age.
    */
   refreshSession?: boolean;
+  /** Allow binary Protobuf on recording routes that decode it. */
+  allowProtobufBody?: boolean;
 };
 
 export type GuardResult =
@@ -90,12 +92,13 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /**
  * Browser and native mutation checks. Browsers always send Origin and Fetch
  * Metadata on cross-origin POSTs; a native client sends neither but still
- * needs the client header and JSON body. No credentialed CORS is offered, so
+ * needs the client header and an accepted body type. No credentialed CORS is offered, so
  * a cross-site page cannot attach the custom header.
  */
 export function mutationOriginProblem(
   request: Request,
   trustedOrigins: readonly string[],
+  allowProtobufBody = false,
 ): string | null {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none")
@@ -109,8 +112,14 @@ export function mutationOriginProblem(
     request.headers.has("content-length") ||
     request.headers.has("transfer-encoding") ||
     type
-  )
-    if (!/^application\/json(\s*;|$)/i.test(type)) return "JSON body required";
+  ) {
+    const isJson = /^application\/json(\s*;|$)/i.test(type);
+    const isProtobuf = /^application\/x-protobuf(\s*;|$)/i.test(type);
+    if (!isJson && !(allowProtobufBody && isProtobuf))
+      return allowProtobufBody
+        ? "JSON or Protobuf body required"
+        : "JSON body required";
+  }
   return null;
 }
 
@@ -135,7 +144,11 @@ export async function authenticateHuman(
     return fail("unauthenticated", "Service credentials are not accepted here");
 
   if (!SAFE_METHODS.has(request.method.toUpperCase())) {
-    const problem = mutationOriginProblem(request, deps.trustedOrigins);
+    const problem = mutationOriginProblem(
+      request,
+      deps.trustedOrigins,
+      requirement.allowProtobufBody,
+    );
     if (problem) return fail("forbidden", problem);
   }
 

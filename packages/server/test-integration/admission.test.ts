@@ -1,5 +1,11 @@
 import { fixtureRunJob } from "../src/jobs/fixtures.js";
 import assert from "node:assert/strict";
+import {
+  decodeCaptureRecipeResult,
+  encodeStaffOperation,
+  STAFF_OPERATION_MEDIA_TYPE,
+} from "@stateaction/contracts/staff-operations";
+import { captureRecipeSelectionRoute } from "../src/admission/http.js";
 import { createHash, randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import pg from "pg";
@@ -1885,18 +1891,50 @@ test("staff can resolve a recipe hold once for the exact source", async () => {
     "conflict",
   );
   assert.deepEqual(await jobsOf(s.recordingId), []);
+  const select = async (binary: boolean, value = request) =>
+    captureRecipeSelectionRoute(
+      () => deps,
+      async () => ({ ok: true, principal: staff }),
+      new Request("https://fixture.test/capture-recipe", {
+        method: "POST",
+        headers: {
+          "Content-Type": binary
+            ? STAFF_OPERATION_MEDIA_TYPE
+            : "application/json",
+        },
+        body: binary
+          ? encodeStaffOperation({ case: "captureRecipe", value })
+          : JSON.stringify(value),
+      }),
+      s.recordingId,
+    );
+  const staleWire = await select(true, {
+    ...request,
+    sourceManifestSha256: sha("stale"),
+  });
+  assert.equal(staleWire.status, 409);
+  assert.equal(staleWire.headers.get("content-type"), "application/json");
   const selections = await Promise.all(
-    Array.from({ length: 4 }, () =>
-      selectRecordingCaptureRecipe(deps, staff, s.recordingId, request),
-    ),
+    [true, false, true, false].map(async (binary) => {
+      const response = await select(binary);
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("cache-control")!, /no-store/);
+      if (binary) {
+        assert.equal(
+          response.headers.get("content-type"),
+          STAFF_OPERATION_MEDIA_TYPE,
+        );
+        return decodeCaptureRecipeResult(
+          new Uint8Array(await response.arrayBuffer()),
+        );
+      }
+      assert.equal(response.headers.get("content-type"), "application/json");
+      return (await response.json()).data;
+    }),
   );
   assert.equal(selections[0]?.state, "admitted");
-  assert.ok(
-    selections.every(
-      (selection) =>
-        JSON.stringify(selection) === JSON.stringify(selections[0]),
-    ),
-  );
+  for (const selection of selections)
+    assert.deepEqual(selection, selections[0]);
   assert.equal((await jobsOf(s.recordingId)).length, 1);
   const { rows } = await db.app.query(
     "SELECT selected_by, recipe_sha256 FROM recording_capture_profiles WHERE recording_id = $1",

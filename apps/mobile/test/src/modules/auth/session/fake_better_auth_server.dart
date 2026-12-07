@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 import "dart:math";
 
+import "package:stateaction_contracts/stateaction_contracts.dart";
 import "package:uuid/uuid.dart";
 
 /// Ephemeral loopback HTTP fixture with Better Auth-like cookie semantics and
@@ -35,11 +36,11 @@ class FakeBetterAuthServer {
 
   /// Optional `/api/v1` routes beyond `/me` for upload-workflow tests. Called
   /// only for an authenticated session; return null for 404. `data` becomes
-  /// the success envelope payload (or the error body when [status] >= 400).
+  /// the JSON envelope payload, the JSON error body, or protobuf response bytes.
   ({int status, Object? data})? Function(
     String method,
     String path,
-    String body,
+    List<int> body,
     Map<String, String> headers,
   )?
   apiRoutes;
@@ -82,7 +83,7 @@ class FakeBetterAuthServer {
   }
 
   Future<void> _handle(HttpRequest request) async {
-    final body = await utf8.decoder.bind(request).join();
+    final body = await request.expand((chunk) => chunk).toList();
     requests.add(
       RecordedRequest(request.method, request.uri.path, {
         for (final name in [
@@ -114,7 +115,7 @@ class FakeBetterAuthServer {
     final key = "${request.method} ${request.uri.path}";
     switch (key) {
       case "POST /api/auth/sign-in/email":
-        await _signIn(request, response, body);
+        await _signIn(request, response, utf8.decode(body));
       case "GET /api/v1/me":
         await _me(request, response);
       case "GET /api/auth/get-session":
@@ -153,14 +154,23 @@ class FakeBetterAuthServer {
           });
           if (routed != null) {
             response.statusCode = routed.status;
-            response.headers.contentType = ContentType.json;
-            response.write(
-              jsonEncode(
-                routed.status >= 400
-                    ? routed.data
-                    : {"data": routed.data, "requestId": const Uuid().v4()},
-              ),
-            );
+            final data = routed.data;
+            if (data is List<int>) {
+              response.headers.contentType = ContentType(
+                "application",
+                "x-protobuf",
+              );
+              response.add(data);
+            } else {
+              response.headers.contentType = ContentType.json;
+              response.write(
+                jsonEncode(
+                  routed.status >= 400
+                      ? data
+                      : {"data": data, "requestId": const Uuid().v4()},
+                ),
+              );
+            }
             await response.close();
             return;
           }
@@ -278,23 +288,29 @@ class FakeBetterAuthServer {
     final user = users.values.firstWhere((u) => u.id == session.userId);
     final override = meDataOverrideOnce;
     meDataOverrideOnce = null;
-    response.write(
-      jsonEncode({
-        "data":
-            override ??
-            {
-              "user": {"id": user.id, "email": user.email, "name": "Fixture"},
-              "access": {
-                "status": user.status,
-                "roles": user.status == "active" ? user.roles : <String>[],
-              },
-              "session": {
-                "expiresAt": session.expiresAt.toUtc().toIso8601String(),
-              },
-            },
-        "requestId": const Uuid().v4(),
-      }),
-    );
+    final requestId = const Uuid().v4();
+    final data =
+        override ??
+        {
+          "user": {"id": user.id, "email": user.email, "name": "Fixture"},
+          "access": {
+            "status": user.status,
+            "roles": user.status == "active" ? user.roles : <String>[],
+          },
+          "session": {"expiresAt": session.expiresAt.toUtc().toIso8601String()},
+        };
+    if (override == null &&
+        r.headers.value("accept") == "application/x-protobuf") {
+      response.headers.contentType = ContentType("application", "x-protobuf");
+      final me = Me()
+        ..mergeFromProto3Json({
+          "requestId": requestId,
+          ...(data as Map<String, Object?>),
+        });
+      response.add(me.writeToBuffer());
+    } else {
+      response.write(jsonEncode({"data": data, "requestId": requestId}));
+    }
     await response.close();
   }
 

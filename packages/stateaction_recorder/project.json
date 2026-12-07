@@ -31,6 +31,8 @@
       "executor": "nx:run-commands",
       "inputs": [
         "flutterSources",
+        "{workspaceRoot}/packages/contracts/proto/me.proto",
+        "{workspaceRoot}/packages/contracts/proto/upload.proto",
         "{workspaceRoot}/apps/mobile/android/**/*",
         "!{workspaceRoot}/apps/mobile/android/.gradle/**/*",
         "!{workspaceRoot}/apps/mobile/android/local.properties",

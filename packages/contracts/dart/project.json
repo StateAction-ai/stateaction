@@ -13,7 +13,8 @@
     ],
     "contractData": [
       "{workspaceRoot}/packages/contracts/api/**/*",
-      "{workspaceRoot}/packages/contracts/conformance/**/*"
+      "{workspaceRoot}/packages/contracts/conformance/**/*",
+      "{workspaceRoot}/packages/contracts/proto/**/*"
     ]
   },
   "targets": {

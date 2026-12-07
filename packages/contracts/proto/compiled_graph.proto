@@ -1,0 +1,109 @@
+syntax = "proto3";
+
+package stateaction.jobs;
+
+// The semantic recipe identity is sha256 of sa-cjson-v1 for the logical graph
+// body. It excludes recipe_sha256 and authoring and is independent of this wire.
+message CompiledRecipeGraph {
+  string recipe = 1;
+  string recipe_sha256 = 2;
+  CompiledRecipeMeta meta = 3;
+  CompiledRecipeFanOut fan_out = 4;
+  repeated string topo_order = 5;
+  repeated CompiledRecipeNode nodes = 6;
+  CompiledRecipeLicense license = 7;
+  CompiledRecipeEstimate estimate = 8;
+  CompiledRecipeCompiler compiler = 9;
+  CompiledRecipeAuthoring authoring = 10;
+}
+
+message CompiledRecipeMeta {
+  string title = 1;
+  string input = 2;
+  CompiledRecipeLimits limits = 3;
+}
+
+message CompiledRecipeLimits {
+  string max_clip_job_cost_usd = 1;
+  string max_recording_cost_usd = 2;
+  uint32 max_source_seconds = 3;
+}
+
+message CompiledRecipeFanOut {
+  string clip = 1;
+}
+
+message CompiledRecipeNode {
+  string id = 1;
+  string scope = 2;
+  string module = 3;
+  string module_lock_sha256 = 4;
+  repeated CompiledRecipeInput inputs = 5;
+  repeated string producers = 6;
+  repeated CompiledRecipeParam params = 7;
+  CompiledRecipeResources resources = 8;
+  repeated CompiledRecipeOutput outputs = 9;
+}
+
+message CompiledRecipeInput {
+  string port = 1;
+  string origin = 2;
+  string type = 3;
+}
+
+message CompiledRecipeOutput {
+  string port = 1;
+  string type = 2;
+}
+
+message CompiledRecipeParam {
+  string name = 1;
+  oneof value {
+    string text = 2;
+    sint64 integer = 3;
+    bool flag = 4;
+  }
+}
+
+message CompiledRecipeResources {
+  // Omission represents a CPU-only node.
+  optional string gpu = 1;
+  CompiledRecipeBudget budget = 2;
+}
+
+message CompiledRecipeBudget {
+  uint32 fixed_seconds = 1;
+  string per_source_second = 2;
+}
+
+message CompiledRecipeLicense {
+  optional bool commercial_use = 1;
+  repeated string non_commercial_modules = 2;
+}
+
+message CompiledRecipeEstimate {
+  string per_clip_job_usd_at_max = 1;
+  string recording_nodes_usd_at_max = 2;
+  uint32 critical_path_seconds_at_max = 3;
+}
+
+message CompiledRecipeCompiler {
+  string version = 1;
+  string sdk_version = 2;
+}
+
+message CompiledRecipeAuthoring {
+  string kind = 1;
+  repeated CompiledRecipeSource files = 2;
+  repeated CompiledRecipeNodeSource node_sources = 3;
+}
+
+message CompiledRecipeSource {
+  string path = 1;
+  string sha256 = 2;
+}
+
+message CompiledRecipeNodeSource {
+  string node = 1;
+  string location = 2;
+}

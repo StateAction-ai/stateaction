@@ -16,6 +16,7 @@ from .graph_local import run_local_node
 from .graph_modal import run_modal_node
 from .journal import instant
 from .modal_controller import API_ERRORS, outcome
+from .results import receipt_for_graph_action
 
 SETTLED = {"succeeded", "failed", "cancelled", "skipped"}
 
@@ -85,7 +86,7 @@ async def run_graph(controller, document):
                 nodeId=node_id,
                 state=state,
                 errorCode=code,
-                receipt=result["receipt"] if result else None,
+                receipt=receipt_for_graph_action(result) if result else None,
                 files=result["files"] if result else [],
             )
 

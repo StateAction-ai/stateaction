@@ -359,7 +359,6 @@ def input_read_cases():
 
 def render_sa25():
     cases = {
-        "jobs.controller-action.v1": action_cases(),
         "jobs.controller-result.v1": result_cases(),
         "jobs.reconcile-result.v1": reconcile_cases(),
         "jobs.heartbeat-ack.v1": heartbeat_ack_cases(),

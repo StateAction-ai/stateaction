@@ -1,3 +1,8 @@
+import {
+  decodeMediaGrantSuccess,
+  encodeMediaGrantRequest,
+} from "@stateaction/contracts";
+import { reviewClipRoutes } from "../src/datasets/http.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -248,6 +253,42 @@ test("recording_mp4 read: staff, video/mp4, 60 s, bounded, accepted job's file o
     { key, expiresInSeconds: 60, contentType: "video/mp4" },
   ]);
 
+  // The same grant, asked for and answered in protobuf; problems stay JSON.
+  const binary = (user: string, body: Uint8Array<ArrayBuffer>) =>
+    routes().read(
+      new Request("http://x/reads", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-protobuf",
+          "x-test-user": user,
+        },
+        body,
+      }),
+      s.recordingId,
+    );
+  const wire = await binary(staff(), encodeMediaGrantRequest("recording_mp4"));
+  assert.equal(wire.status, 200);
+  assert.equal(wire.headers.get("content-type"), "application/x-protobuf");
+  assert.match(wire.headers.get("cache-control")!, /no-store/);
+  const grant = decodeMediaGrantSuccess(
+    new Uint8Array(await wire.arrayBuffer()),
+    "recording_mp4",
+  );
+  assert.deepEqual({ ...grant, expiresAt: data.expiresAt }, data);
+  signed.length = 1;
+  for (const [body, user, status] of [
+    [encodeMediaGrantRequest("source_mcap"), staff(), 400],
+    [encodeMediaGrantRequest(""), staff(), 400],
+    [new Uint8Array([0x0a, 0x05]), staff(), 400],
+    [new Uint8Array(1025), staff(), 413],
+    [encodeMediaGrantRequest("recording_mp4"), s.db.actors.customer, 403],
+  ] as const) {
+    const refused = await binary(user, body);
+    assert.equal(refused.status, status);
+    assert.match(refused.headers.get("content-type")!, /^application\/json/);
+  }
+  assert.equal(signed.length, 1);
+
   const before = signed.length;
   const { actors } = s.db;
   const bad: [string, Response, number][] = [
@@ -384,6 +425,34 @@ test("an approved legacy whole-recording clip plays the selected verified MP4", 
     { key: selected.key, expiresInSeconds: 60, contentType: "video/mp4" },
     { key: selected.key, expiresInSeconds: 60, contentType: "video/mp4" },
   ]);
+  const clips = reviewClipRoutes({
+    pool,
+    reader: s.accept.reader,
+    signer,
+    authenticate: async () => ({
+      ok: true,
+      principal: { userId: s.db.actors.customer },
+    }),
+  });
+  const watch = (revision: number, headers: Record<string, string> = {}) =>
+    clips.video(
+      new Request("http://x/video?selection=" + revision, { headers }),
+      clipId,
+      datasetId,
+    );
+  const accept = { accept: "application/x-protobuf" };
+  const json = (await (await watch(selected.seq)).json()).data;
+  const wire = await watch(selected.seq, accept);
+  assert.equal(wire.headers.get("content-type"), "application/x-protobuf");
+  assert.match(wire.headers.get("cache-control")!, /no-store/);
+  const granted = decodeMediaGrantSuccess(
+    new Uint8Array(await wire.arrayBuffer()),
+    "clip_mp4",
+  );
+  assert.deepEqual({ ...granted, expiresAt: json.expiresAt }, json);
+  const stale = await watch(selected.seq + 1, accept);
+  assert.equal(stale.status, 404);
+  assert.equal(stale.headers.get("content-type"), "application/json");
 
   assert.deepEqual(
     await materializeReviewClipVideo(

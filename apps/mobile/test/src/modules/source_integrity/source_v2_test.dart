@@ -107,7 +107,7 @@ void main() {
         "message_encoding": "cdr",
         "schema_name": "geometry_msgs/msg/PoseStamped",
         "clock_domain": "unix",
-        "message_count": "300",
+        "message_count": "9007199254740993",
       },
     ];
     if (token != null) {
@@ -132,32 +132,36 @@ void main() {
       final root = await fixtureRoot();
       final ack = await fixtureAck(root);
       final plan = await sealer.seal(ctx, j, root, ack);
-      final manifest = Map<String, Object?>.from(
-        jsonDecode(File(plan.manifestPath).readAsStringSync()) as Map,
-      );
-      expect(manifest["schema"], "stateaction.recording_source.v2");
+      final bytes = File(plan.manifestPath).readAsBytesSync();
+      final manifest = RecordingSource.fromBuffer(bytes);
+      expect(plan.manifestPath, endsWith(".source-manifest.pb"));
+      expect(sha256.convert(bytes).toString(), plan.manifestSha256);
+      expect(manifest.kind, "stateaction.recording_source");
       expect(
-        registry()
-            .validateValue("artifacts.recording-source.v2", manifest)
-            .valid,
-        true,
+        manifest.channels.single.schemaName,
+        "geometry_msgs/msg/PoseStamped",
       );
+      expect(manifest.channels.single.hasMessageCount(), isTrue);
       expect(
-        registry()
-            .validateValue("artifacts.recording-source.v1", manifest)
-            .valid,
-        false,
+        manifest.channels.single.messageCount.toString(),
+        "9007199254740993",
       );
-      final sim = manifest["simulation"]! as Map;
-      expect(sim["production_qualified"], false);
-      expect(sim["mapped_timeline_semantics"], "simulation_transport_only");
-      expect((sim["provenance"]! as Map)["camera"], {"status": "unknown"});
+      expect(manifest.counts.hasDroppedVideoFrames(), isTrue);
+      expect(manifest.counts.droppedVideoFrames.toString(), "0");
+      expect(manifest.simulation.hasProductionQualified(), isTrue);
+      expect(manifest.simulation.productionQualified, isFalse);
+      expect(
+        manifest.simulation.mappedTimelineSemantics,
+        "simulation_transport_only",
+      );
+      expect(manifest.simulation.provenance.camera.status, "unknown");
+      expect(manifest.simulation.provenance.camera.hasLabel(), isFalse);
       expect(
         j.stateData("closed")!["nativeRecordingId"],
         ack.nativeRecordingId,
       );
-      expect(manifest["recording_id"], serverId);
-      expect(manifest["client_recording_id"], client);
+      expect(manifest.recordingId, serverId);
+      expect(manifest.clientRecordingId, client);
       final replay = await sealer.seal(ctx, j, root, ack);
       expect(replay.manifestSha256, plan.manifestSha256);
       final before = File(plan.manifestPath).readAsBytesSync();
@@ -171,6 +175,146 @@ void main() {
         throwsA(isA<SourceConflict>()),
       );
       expect(File(plan.manifestPath).readAsBytesSync(), before);
+    },
+  );
+
+  Future<void> truncateBefore(SourceJournal j, String state) async {
+    final lines = await j.file.readAsLines();
+    final kept = lines.takeWhile(
+      (line) => (jsonDecode(line) as Map)["name"] != state,
+    );
+    await j.file.writeAsString("${kept.join("\n")}\n", flush: true);
+  }
+
+  List<int> legacyBytes(SourceJournal j) {
+    final closed = j.stateData("closed")!;
+    final sim = simulation();
+    return utf8.encode(
+      canonicalJson({
+        "schema": "stateaction.recording_source.v2",
+        "recording_id": serverId,
+        "client_recording_id": client,
+        "owner_user_id": owner,
+        "capture_format": "stateaction.capture.v1",
+        "rgb_profile": "h264_mcap_simulation_v1",
+        "simulation": {
+          "schema": sim["schema"],
+          "qualification": sim["qualification"],
+          "mapped_timeline_semantics": sim["mappedTimelineSemantics"],
+          "production_qualified": sim["productionQualified"],
+          "provenance": sim["provenance"],
+        },
+        "capture_config_sha256": j.captureConfigSha256,
+        "close_status": closed["closeStatus"],
+        "files": [
+          for (final f
+              in (closed["files"]! as List).cast<Map<String, Object?>>())
+            {
+              "file_id": f["fileId"],
+              "role": f["role"],
+              "required": f["required"],
+              "size_bytes": j.hashedFiles[f["fileId"]]!["sizeBytes"],
+              "sha256": j.hashedFiles[f["fileId"]]!["sha256"],
+            },
+        ],
+        "clock_domains": closed["clockDomains"],
+        "channels": closed["channels"],
+        "counts": closed["counts"],
+        "collection_permission_ref": "source-v2-fixture-r1",
+        "source_verification": "pending",
+      }),
+    );
+  }
+
+  for (final builtBeforeRestart in [false, true]) {
+    test(
+      "legacy JSON path survives restart (built: $builtBeforeRestart)",
+      () async {
+        final req = request();
+        var j = await journal(req);
+        await sealer.freezeRegistration(ctx, j, registration(req));
+        final root = await fixtureRoot();
+        final ack = await fixtureAck(root);
+        final original = await sealer.seal(ctx, j, root, ack);
+        final bytes = legacyBytes(j);
+        final path = "${j.file.path}.source-manifest.json";
+        final digest = sha256.convert(bytes).toString();
+        expect(
+          registry()
+              .validateBytes("artifacts.recording-source.v2", bytes)
+              .valid,
+          isTrue,
+        );
+        await File(original.manifestPath).delete();
+        await File(path).writeAsBytes(bytes, flush: true);
+        await truncateBefore(j, "manifest_built");
+        j = await SourceJournal.open(j.file);
+        if (builtBeforeRestart) {
+          await j.advance(ctx, "manifest_built", {
+            "manifestFileId": j.stateData("closed")!["manifestFileId"],
+            "sha256": digest,
+            "sizeBytes": bytes.length.toString(),
+          });
+        }
+        final restored = await sealer.seal(
+          ctx,
+          await SourceJournal.open(j.file),
+          root,
+          ack,
+        );
+        expect(restored.manifestPath, path);
+        expect(restored.manifestSha256, digest);
+        expect(await File(path).readAsBytes(), bytes);
+        expect(await File(original.manifestPath).exists(), isFalse);
+        final reopened = await SourceJournal.open(j.file);
+        expect(
+          reopened.stateData("manifest_built")!.containsKey("encoding"),
+          isFalse,
+        );
+        expect(sealer.planFromSealed(reopened).manifestPath, path);
+      },
+    );
+  }
+
+  test("a protobuf file published before manifest_built is reused", () async {
+    final req = request();
+    final j = await journal(req);
+    await sealer.freezeRegistration(ctx, j, registration(req));
+    final root = await fixtureRoot();
+    final ack = await fixtureAck(root);
+    final original = await sealer.seal(ctx, j, root, ack);
+    final before = await File(original.manifestPath).readAsBytes();
+    await truncateBefore(j, "manifest_built");
+    final reopened = await SourceJournal.open(j.file);
+    expect(reopened.state, "hashed");
+    final replay = await sealer.seal(ctx, reopened, root, ack);
+    expect(reopened.stateData("manifest_built")!["encoding"], "protobuf");
+    expect(replay.manifestPath, original.manifestPath);
+    expect(replay.manifestSha256, original.manifestSha256);
+    expect(await File(replay.manifestPath).readAsBytes(), before);
+  });
+
+  test(
+    "a crash-surviving file is rejected when its path names a different encoding",
+    () async {
+      final req = request();
+      final j = await journal(req);
+      await sealer.freezeRegistration(ctx, j, registration(req));
+      final root = await fixtureRoot();
+      final ack = await fixtureAck(root);
+      final original = await sealer.seal(ctx, j, root, ack);
+      final path = "${j.file.path}.source-manifest.json";
+      final file = await File(original.manifestPath).rename(path);
+      final bytes = await file.readAsBytes();
+      await truncateBefore(j, "manifest_built");
+      final reopened = await SourceJournal.open(j.file);
+      await expectLater(
+        sealer.seal(ctx, reopened, root, ack),
+        throwsA(isA<SourceConflict>()),
+      );
+      expect(reopened.hasConflict, isTrue);
+      expect(await file.readAsBytes(), bytes);
+      expect(await File(original.manifestPath).exists(), isFalse);
     },
   );
 

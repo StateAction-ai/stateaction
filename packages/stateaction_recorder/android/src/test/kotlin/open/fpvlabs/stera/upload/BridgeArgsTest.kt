@@ -1,10 +1,12 @@
 package open.fpvlabs.stera.upload
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import stateaction.capture.UploadPlan as WireUploadPlan
 
 class BridgeArgsTest {
     private fun enqueueArgs(): MutableMap<String, Any?> = mutableMapOf(
@@ -41,6 +43,67 @@ class BridgeArgsTest {
         mutate { (get("source") as MutableMap<String, Any?>)["sha256"] = "zz" }
         mutate { ((get("source") as MutableMap<String, Any?>)["identity"] as MutableMap<String, Any?>)["size"] = "99999999999999999999" }
         mutate { ((get("source") as MutableMap<String, Any?>)["identity"] as MutableMap<String, Any?>)["inode"] = -1 }
+    }
+
+    private fun wirePlan(size: Long = 250, count: Int = 1): WireUploadPlan =
+        WireUploadPlan.newBuilder()
+            .setFileId("11111111-1111-4111-8111-111111111111")
+            .setRecordingId("22222222-2222-4222-8222-222222222222")
+            .setRole("source_mcap")
+            .setSizeBytes(size)
+            .setSha256(sha(1))
+            .setTransportEpoch(4)
+            .setPartSizeBytes(Limits.PART_BYTES)
+            .setPartCount(count)
+            .setState("uploading")
+            .setTransportExpiresAt("2030-01-01T00:00:00Z")
+            .build()
+
+    private fun enqueueBinary(bytes: ByteArray) = BridgeArgs.enqueue(
+        enqueueArgs().apply {
+            remove("planJson")
+            put("planProtobuf", bytes)
+        },
+    )
+
+    @Test fun binaryAndLegacyEnqueueKeepTheSamePlanAndTaskKey() {
+        val wire = wirePlan(Limits.MAX_FILE_BYTES, 1600)
+        val bytes = wire.toByteArray()
+        val binary = enqueueBinary(bytes)
+        assertNull(binary.planJson)
+        assertArrayEquals(bytes, binary.planProtobuf)
+        val legacy = BridgeArgs.enqueue(enqueueArgs().apply {
+            put("planJson", UploadControlCodec.plan(wire).toString())
+        })
+        val newPlan = binary.decodePlan()
+        val oldPlan = legacy.decodePlan()
+        assertEquals(oldPlan, newPlan)
+        assertEquals(Limits.MAX_FILE_BYTES, newPlan.sizeBytes)
+        assertEquals(
+            TaskRecord.keyOf(OWNER, ORIGIN, oldPlan),
+            TaskRecord.keyOf(OWNER, ORIGIN, newPlan),
+        )
+        assertEquals(oldPlan, UploadPlan.fromJson(newPlan.toJson()))
+    }
+
+    @Test fun rejectsAmbiguousAndUnboundedPlanArguments() {
+        bad { BridgeArgs.enqueue(enqueueArgs().apply { put("planProtobuf", wirePlan().toByteArray()) }) }
+        bad { BridgeArgs.enqueue(enqueueArgs().apply { remove("planJson") }) }
+        bad { BridgeArgs.enqueue(enqueueArgs().apply { remove("planJson"); put("planProtobuf", listOf(1, 2)) }) }
+        bad { enqueueBinary(byteArrayOf()) }
+        bad { enqueueBinary(ByteArray(BridgeArgs.MAX_PLAN_PROTOBUF + 1)) }
+    }
+
+    @Test fun malformedAndUnsignedOverflowBinaryPlansFailClosed() {
+        for (bytes in listOf(
+            byteArrayOf(0x0a, 0x02, 0x41),
+            wirePlan(-1).toByteArray(),
+            wirePlan(Limits.MAX_FILE_BYTES + 1, 1600).toByteArray(),
+            wirePlan(count = 2).toByteArray(),
+        )) {
+            val error = assertThrows(PlanException::class.java) { enqueueBinary(bytes).decodePlan() }
+            assertEquals("plan_invalid", error.code)
+        }
     }
 
     @Test fun validatesCookies() {

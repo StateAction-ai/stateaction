@@ -69,6 +69,15 @@ The marker file is read with a 3-byte bound and must be a non-empty duplicate-fr
 
 Not guaranteed: a durable-failure with no writable disk at all cannot persist anything; the process is fenced while alive and the next start is protected only if the marker landed.
 
+## Protobuf rollout
+
+Deploy the dual-format recording, identity and upload routes and the binary
+source-manifest reader before releasing the Dart and Android clients. Verify
+`/api/v1/me`, plan reads and interrupted upload resume against that server
+release. Once the clients are released, use a server rollback that still
+supports those Protobuf routes and accepts binary manifests already stored.
+Older installed clients can continue using JSON during the rollout.
+
 ## Emulator OS qualification harness
 
 Build `:stateaction_recorder:assembleDebugAndroidTest` with `-Psa57Qualification` under the resource guard. That build uses the dedicated `open.fpvlabs.stera.upload.qualification` package. Its test manifest enables the native upload gate and loopback cleartext. Both settings default to false in production.

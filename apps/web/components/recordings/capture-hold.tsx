@@ -1,12 +1,17 @@
 "use client";
 
+import {
+  decodeCaptureRecipeResult,
+  encodeStaffOperation,
+  STAFF_OPERATION_MEDIA_TYPE,
+} from "@stateaction/contracts/staff-operations";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { recipeHref } from "../../lib/recipe-view";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
-import { postRecordingCommand } from "./commands";
+import { postRecordingProtobuf } from "./commands";
 import { ConfirmDialog } from "./confirm-dialog";
 
 export function CaptureHold({
@@ -45,12 +50,14 @@ export function CaptureHold({
     setBusy(true);
     setError("");
     try {
-      await postRecordingCommand(
+      await postRecordingProtobuf(
         `/api/v1/recordings/${recordingId}/capture-recipe`,
-        {
-          recipeId,
-          sourceManifestSha256,
-        },
+        encodeStaffOperation({
+          case: "captureRecipe",
+          value: { recipeId, sourceManifestSha256 },
+        }),
+        STAFF_OPERATION_MEDIA_TYPE,
+        decodeCaptureRecipeResult,
       );
       setOpen(false);
       setMessage("Recipe selected.");

@@ -7,19 +7,29 @@ name = "stateaction-contracts"
 version = "0.1.0"
 description = "StateAction v1 API, task and artifact contract validators"
 requires-python = "==3.12.*"
-dependencies = ["jsonschema==4.26.0"]
+dependencies = ["jsonschema==4.26.0", "protobuf==7.36.2"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/stateaction_contracts"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"../recipe/compiled-graph.v1.schema.json" = "stateaction_contracts/_recipe/compiled-graph.v1.schema.json"
 "../api" = "stateaction_contracts/_api"
+"../recipe/node-receipt.v2.schema.json" = "stateaction_contracts/_recipe/node-receipt.v2.schema.json"
 
 [dependency-groups]
-dev = ["mypy==1.19.1", "ruff==0.17.3"]
+dev = ["mypy==1.19.1", "ruff==0.17.3", "types-protobuf==7.35.1.20261122"]
+proto = ["grpcio-tools==1.86.0"]
 
 [tool.uv]
 required-version = "==0.13.6"
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "src/stateaction_contracts/**" },
+  { file = "../api/**/*.json" },
+  { file = "../recipe/node-receipt.v2.schema.json" },
+  { file = "../recipe/compiled-graph.v1.schema.json" },
+]
 
 [tool.mypy]
 files = ["src/stateaction_contracts"]
@@ -28,6 +38,24 @@ strict = true
 [[tool.mypy.overrides]]
 module = ["jsonschema.*", "referencing.*"]
 ignore_missing_imports = true
+
+# protoc 35.1 uses bare Mapping in generated message constructor stubs.
+[[tool.mypy.overrides]]
+module = [
+  "stateaction_contracts.captions_pb2",
+  "stateaction_contracts.compiled_graph_pb2",
+  "stateaction_contracts.frame_map_pb2",
+  "stateaction_contracts.graph_claim_pb2",
+  "stateaction_contracts.hand_observations_pb2",
+  "stateaction_contracts.hand_presence_pb2",
+  "stateaction_contracts.node_process_pb2",
+  "stateaction_contracts.node_receipt_pb2",
+  "stateaction_contracts.recording_pb2",
+  "stateaction_contracts.result_manifest_pb2",
+  "stateaction_contracts.segments_pb2",
+  "stateaction_contracts.upload_pb2",
+]
+disallow_any_generics = false
 
 [tool.ruff]
 target-version = "py312"

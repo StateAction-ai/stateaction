@@ -1,13 +1,26 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { validateValue } from "@stateaction/contracts";
+import {
+  decodeStaffOperation,
+  encodeStaffOperationSuccess,
+} from "@stateaction/contracts/staff-operations";
 import type { DatasetAuthenticate } from "../datasets/http.js";
 import {
   hostedDevProfile,
   HOSTED_DEV_READ_ONLY_MESSAGE,
 } from "../hosted-dev.js";
+import {
+  acceptsProtobuf,
+  hasProtobufBody,
+  PROTOBUF_MEDIA_TYPE,
+} from "../protobuf-http.js";
 import { TransportError } from "../transport/errors.js";
-import { errorResponse, readBoundedJson } from "../transport/http.js";
+import {
+  errorResponse,
+  readBoundedJson,
+  readBoundedProtobuf,
+} from "../transport/http.js";
 import {
   operatorGuidance,
   reconcileJob,
@@ -48,27 +61,37 @@ type Command = {
   expectedState: string;
 };
 
+async function readCommand(request: Request): Promise<Command> {
+  const contract = "http.job-control-command.v1";
+  if (!hasProtobufBody(request))
+    return (await readBoundedJson(request, contract, 4096)) as Command;
+  const bytes = await readBoundedProtobuf(request, 4096);
+  let value: unknown;
+  try {
+    value = decodeStaffOperation(bytes, "jobControl");
+  } catch {
+    throw new TransportError("invalid_request", "Malformed protobuf request");
+  }
+  const result = validateValue(contract, value);
+  if (!result.valid)
+    throw new TransportError("invalid_request", `${contract}: ${result.code}`);
+  return result.value as Command;
+}
+
 export function jobControlRoutes(deps: JobControlDeps) {
   return {
     control: async (request: Request, jobId: string): Promise<Response> => {
-      const auth = await deps.authenticate(request, "staff");
+      const auth = await deps.authenticate(request, "staff", {
+        allowProtobufBody: true,
+      });
       if (!auth.ok) return auth.response;
       const requestId = auth.requestId ?? randomUUID();
-      const finish = (status: number, body: unknown) => {
-        const headers = new Headers(auth.headers);
-        for (const [k, v] of Object.entries(JSON_HEADERS)) headers.set(k, v);
-        return new Response(JSON.stringify(body), { status, headers });
-      };
       try {
         if (hostedDevProfile()?.mode === "read-only")
           throw new TransportError("forbidden", HOSTED_DEV_READ_ONLY_MESSAGE);
         if (!UUID.test(jobId))
           throw new TransportError("not_found", "Job not found");
-        const body = (await readBoundedJson(
-          request,
-          "http.job-control-command.v1",
-          4096,
-        )) as Command;
+        const body = await readCommand(request);
         if (body.jobId !== jobId)
           throw new TransportError(
             "invalid_request",
@@ -112,10 +135,28 @@ export function jobControlRoutes(deps: JobControlDeps) {
         const valid = validateValue("http.job-control-result.v1", result);
         if (!valid.valid)
           throw new Error(`job control result invalid: ${valid.code}`);
-        return finish(replayed ? 200 : body.action === "retry" ? 201 : 200, {
-          data: result,
-          requestId,
-        });
+        const headers = new Headers(auth.headers);
+        for (const [k, v] of Object.entries(JSON_HEADERS)) headers.set(k, v);
+        headers.append("Vary", "Accept");
+        const status = !replayed && body.action === "retry" ? 201 : 200;
+        if (hasProtobufBody(request) || acceptsProtobuf(request)) {
+          const { retryJobId, ...fields } = result;
+          headers.set("Content-Type", PROTOBUF_MEDIA_TYPE);
+          return new Response(
+            encodeStaffOperationSuccess(
+              {
+                case: "jobControl",
+                value: {
+                  ...fields,
+                  ...(retryJobId === null ? {} : { retryJobId }),
+                },
+              },
+              requestId,
+            ),
+            { status, headers },
+          );
+        }
+        return Response.json({ data: result, requestId }, { status, headers });
       } catch (error) {
         if (!(error instanceof TransportError))
           console.error(

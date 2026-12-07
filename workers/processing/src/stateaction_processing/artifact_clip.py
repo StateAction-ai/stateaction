@@ -9,14 +9,13 @@ accepted the whole source.
   conversion). Packet PTS=DTS=clip_pts in 1/1,000,000. Remux integrity is checked on the written
   file by demuxing (no decode): PTS list and VCL NAL bytes must equal the source access units.
 * `hand-arrays.npz`: the eight contract arrays; NaN + False mask where a hand/joint is absent.
-* `hand-observations.json` / `frame-map.json`: the frozen `stateaction.*.v1` documents, checked with
-  the shared contract validators on the exact bytes written.
+* `hand-observations.json`: the legacy inventory slot for binary hand observations.
+* `frame-map.json`: the legacy inventory slot for the validated binary frame map.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
@@ -71,22 +70,6 @@ def _point_list(arr: Any, mask: Any) -> list[list[float] | None]:
         [_short(x) for x in arr[j]] if bool(mask[j]) else None
         for j in range(arr.shape[0])
     ]
-
-
-def _jsonb(doc: Any) -> bytes:
-    return json.dumps(
-        doc, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode()
-
-
-def _validate(contract: str, data: bytes) -> None:
-    from stateaction_contracts import validate_bytes
-
-    result = validate_bytes(contract, data)
-    if not result.valid:
-        raise ExportError(
-            "E_CONTRACT_VIOLATION", (contract, result.code, result.errors[:3])
-        )
 
 
 class ClipWriter:
@@ -338,13 +321,19 @@ class ClipWriter:
             },
             "frames": self._hand_frames,
         }
-        hand_bytes = _jsonb(hand_doc)
+        from stateaction_contracts.hand_observations import encode_hand_observations
+
+        try:
+            hand_bytes = encode_hand_observations(hand_doc)
+        except ValueError as exc:
+            raise ExportError(
+                "E_CONTRACT_VIOLATION", "artifacts.hand-observations.v1"
+            ) from exc
         require(
             len(hand_bytes) <= self.limits.max_hand_json_bytes,
             "E_HAND_JSON_TOO_LARGE",
             len(hand_bytes),
         )
-        _validate("artifacts.hand-observations.v1", hand_bytes)
         (self.dir / FILE_NAMES["hand_observations_json"]).write_bytes(hand_bytes)
         map_doc = {
             "schema": "stateaction.frame_map.v1",
@@ -354,8 +343,12 @@ class ClipWriter:
             "time_base": {"num": 1, "den": 1_000_000},
             "rows": self.rows,
         }
-        map_bytes = _jsonb(map_doc)
-        _validate("artifacts.frame-map.v1", map_bytes)
+        from stateaction_contracts.frame_map import encode_frame_map
+
+        try:
+            map_bytes = encode_frame_map(map_doc)
+        except ValueError as exc:
+            raise ExportError("E_CONTRACT_VIOLATION", "artifacts.frame-map.v1") from exc
         (self.dir / FILE_NAMES["frame_map_json"]).write_bytes(map_bytes)
         assert self.thumbnail is not None
         (self.dir / FILE_NAMES["thumbnail_jpeg"]).write_bytes(self.thumbnail)

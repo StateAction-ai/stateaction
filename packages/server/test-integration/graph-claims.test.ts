@@ -1,6 +1,18 @@
+import { create, fromBinary, toBinary, toJson } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { requestSha256, type CompiledGraph } from "@stateaction/contracts";
+import {
+  compiledGraphFromWire,
+  encodeNodeReceipt,
+  GraphClaimSchema,
+  GraphControlCommandSchema,
+  GraphControlResultSchema,
+  GraphGrantSchema,
+  GraphRunSchema,
+  requestSha256,
+  sha256Hex,
+  type CompiledGraph,
+} from "@stateaction/contracts";
 import { sealGraphRecipe } from "../src/acceptance/service.js";
 import { ObjectHashError } from "../src/acceptance/storage.js";
 import { hashServiceToken } from "../src/auth/service.js";
@@ -10,7 +22,7 @@ import {
   publishedRecipe,
 } from "../src/jobs/recipe-release.js";
 import type { GraphReleaseBinding } from "../src/jobs/graph-admission.js";
-import { applyGraphAction, claimGraphNode } from "../src/jobs/graph-run.js";
+import { applyGraphAction } from "../src/jobs/graph-run.js";
 import { jobHandlers } from "../src/jobs/http.js";
 import { BootstrapCapabilityStore } from "../src/jobs/credentials.js";
 import {
@@ -126,6 +138,21 @@ async function admitCpuPlan(db: JobsTestDb) {
   return { jobId, graph, deps, owner, bindings };
 }
 
+const binaryGraphRequest = () =>
+  new Request("http://127.0.0.1/graph", {
+    headers: { accept: "application/x-protobuf" },
+  });
+
+async function binaryGraphSnapshot(
+  handler: ReturnType<typeof jobHandlers>,
+  jobId: string,
+) {
+  const reply = await handler.graphRun(binaryGraphRequest(), jobId);
+  assert.equal(reply.status, 200);
+  assert.equal(reply.headers.get("content-type"), "application/x-protobuf");
+  return fromBinary(GraphRunSchema, new Uint8Array(await reply.arrayBuffer()));
+}
+
 test("graph claims bind admitted nodes and preserve the exact submit and cancellation boundary", async (t) => {
   const db = await jobsDatabase();
   t.after(() => db.close());
@@ -158,6 +185,35 @@ test("graph claims bind admitted nodes and preserve the exact submit and cancell
     "review_video",
   ]);
   assert.equal(document.nodes.clips.state, "pending");
+  const pending = await binaryGraphSnapshot(handler, jobId);
+  const jsonTask = toJson(GraphRunSchema, pending);
+  assert.ok(jsonTask && typeof jsonTask === "object" && "task" in jsonTask);
+  assert.equal(requestSha256(jsonTask.task), requestSha256(document.task));
+  assert.equal("graph" in jsonTask, false);
+  assert.ok(pending.compiledGraph);
+  assert.deepEqual(
+    compiledGraphFromWire(pending.compiledGraph),
+    document.graph,
+  );
+  const pendingNode = pending.nodes.clips!;
+  assert.equal(pendingNode.state, "pending");
+  assert.equal(pendingNode.executionRef, undefined);
+  assert.equal(pendingNode.startDeadline, undefined);
+  assert.equal(pendingNode.startedAt, undefined);
+  assert.equal(pendingNode.claimedAt, undefined);
+  assert.equal(pendingNode.budgetSeconds, document.nodes.clips.budgetSeconds);
+  assert.equal(
+    requestSha256(pendingNode.binding),
+    requestSha256(document.nodes.clips.binding),
+  );
+  assert.deepEqual(pendingNode.verifiedOutputs, []);
+  assert.deepEqual(Object.keys(pending.parentNodes), []);
+  const missing = await handler.graphRun(
+    binaryGraphRequest(),
+    "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+  );
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("content-type"), "application/json");
   const noLegacyIntent = () =>
     recordWorkerSubmissionIntent(deps, { jobId, owner: leaseOwner });
   await assert.rejects(noLegacyIntent(), { code: "conflict" });
@@ -191,22 +247,54 @@ test("graph claims bind admitted nodes and preserve the exact submit and cancell
   await assert.rejects(claim("clips", leaseOwner, video, "1"), {
     code: "SAC04",
   });
-  const issued = await handler.graphControl(
-    new Request("http://127.0.0.1/graph", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        action: "issue_node_claim",
-        nodeId: "clips",
-        owner: leaseOwner,
-        bindingSha256: requestSha256(plan),
+  const issueBytes = (owner: string) =>
+    toBinary(
+      GraphControlCommandSchema,
+      create(GraphControlCommandSchema, {
+        owner,
+        command: {
+          case: "issueNodeClaim",
+          value: { nodeId: "clips", bindingSha256: requestSha256(plan) },
+        },
       }),
-    }),
-    jobId,
-  );
+    );
+  const issueRequest = (body: Uint8Array<ArrayBuffer>) =>
+    handler.graphControl(
+      new Request("http://127.0.0.1/graph", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-protobuf",
+          accept: "application/x-protobuf",
+        },
+        body,
+      }),
+      jobId,
+    );
+  const malformed = await issueRequest(Uint8Array.of(0xff));
+  assert.equal(malformed.status, 400);
+  assert.equal(malformed.headers.get("content-type"), "application/json");
+  const oversized = await issueRequest(new Uint8Array(1048577));
+  assert.equal(oversized.status, 413);
+  const stale = await issueRequest(issueBytes("stale-owner"));
+  assert.equal(stale.status, 409);
+  assert.equal(stale.headers.get("content-type"), "application/json");
+  const issued = await issueRequest(issueBytes(leaseOwner));
   assert.equal(issued.status, 200);
-  const issue = (await issued.json()).data;
-  assert.equal(issue.state, "issued");
+  assert.equal(issued.headers.get("content-type"), "application/x-protobuf");
+  const { result: issuedResult } = fromBinary(
+    GraphControlResultSchema,
+    new Uint8Array(await issued.arrayBuffer()),
+  );
+  assert.equal(issuedResult.case, "issued");
+  const issue = issuedResult.value;
+  const issuedSnapshot = await binaryGraphSnapshot(handler, jobId);
+  assert.equal(issuedSnapshot.nodes.clips?.state, "issued");
+  assert.equal(issuedSnapshot.nodes.clips?.startDeadline, issue.startDeadline);
+  assert.ok(/^sa_svc_[A-Za-z0-9_-]{43}$/.test(issue.bootstrapToken));
+  assert.ok(Number.isFinite(Date.parse(issue.startDeadline)));
+  assert.ok(
+    Date.parse(issue.executionDeadline) > Date.parse(issue.startDeadline),
+  );
   assert.equal(
     await new BootstrapCapabilityStore(db.app).findByTokenSha256(
       hashServiceToken(issue.bootstrapToken),
@@ -411,6 +499,8 @@ for (const [state, reason] of [
 async function proveGraphOutput(
   t: TestContext,
   expireBeforeSettlement: boolean,
+  claimFormat: "protobuf" | "json",
+  typedReceipt = false,
 ) {
   const db = await jobsDatabase();
   t.after(() => db.close());
@@ -439,18 +529,104 @@ async function proveGraphOutput(
     nodeId,
     executionRef,
   });
-  const grant = await claimGraphNode(
-    deps,
-    jobId,
-    {
-      nodeId,
-      invocationNonce,
-      executionRef,
-      backend: "local",
-      bindingSha256,
-    },
-    issued.bootstrapToken,
+  const claim = {
+    nodeId,
+    invocationNonce,
+    executionRef,
+    backend: "local",
+    bindingSha256,
+  };
+  const handlers = jobHandlers(() => deps);
+  const sendClaim = (
+    bytes: string | Uint8Array<ArrayBuffer>,
+    format: "protobuf" | "json",
+    token = issued.bootstrapToken,
+  ) =>
+    handlers.graphClaim(
+      new Request(
+        "http://127.0.0.1/internal/v1/jobs/" + jobId + "/graph/claim",
+        {
+          method: "POST",
+          body: bytes,
+          headers: {
+            authorization: "Bearer " + token,
+            accept: "application/x-protobuf",
+            "content-type":
+              format === "protobuf"
+                ? "application/x-protobuf"
+                : "application/json",
+          },
+        },
+      ),
+      jobId,
+    );
+  const encode = (fields: Partial<typeof claim> = {}) =>
+    toBinary(
+      GraphClaimSchema,
+      create(GraphClaimSchema, { ...claim, ...fields }),
+    );
+  if (claimFormat === "protobuf") {
+    for (const [body, status] of [
+      [Uint8Array.of(255), 400],
+      [encode({ invocationNonce: "" }), 400],
+      [new Uint8Array(8193), 413],
+      [encode({ bindingSha256: "f".repeat(64) }), 404],
+    ] as const) {
+      const rejected = await sendClaim(body, "protobuf");
+      assert.equal(rejected.status, status);
+      assert.equal(rejected.headers.get("content-type"), "application/json");
+    }
+    assert.equal(
+      (await sendClaim(encode(), "protobuf", "sa_svc_" + "z".repeat(43)))
+        .status,
+      403,
+    );
+    assert.deepEqual(db.signed, []);
+  }
+  const response = await sendClaim(
+    claimFormat === "protobuf" ? encode() : JSON.stringify(claim),
+    claimFormat,
   );
+  assert.equal(response.status, 200);
+  const grant = await (async () => {
+    if (claimFormat === "json") {
+      assert.equal(response.headers.get("content-type"), "application/json");
+      return (await response.json()).data;
+    }
+    assert.equal(
+      response.headers.get("content-type"),
+      "application/x-protobuf",
+    );
+    const message = fromBinary(
+      GraphGrantSchema,
+      new Uint8Array(await response.arrayBuffer()),
+    );
+    assert.ok(/^[0-9a-f-]{36}$/.test(message.requestId));
+    assert.ok(/^sa_svc_[A-Za-z0-9_-]{43}$/.test(message.uploadToken));
+    assert.ok(message.task !== undefined && message.source !== undefined);
+    assert.ok(message.binding !== undefined);
+    const task = toJson(GraphGrantSchema, message);
+    const pinnedTask = (
+      await db.app.query(
+        "SELECT task_input FROM job_inputs WHERE job_id = $1",
+        [jobId],
+      )
+    ).rows[0].task_input;
+    assert.ok(task && typeof task === "object" && "task" in task);
+    assert.equal(requestSha256(task.task), requestSha256(pinnedTask));
+    assert.equal("graph" in task, false);
+    assert.ok(message.compiledGraph);
+    assert.deepEqual(compiledGraphFromWire(message.compiledGraph), graph);
+    const binding = message.binding;
+    assert.equal(requestSha256(binding), bindingSha256);
+    assert.equal(message.clipPlan === undefined, true);
+    return { task: message.task, source: message.source, binding };
+  })();
+  const replay =
+    claimFormat === "protobuf"
+      ? await sendClaim(JSON.stringify(claim), "json")
+      : await sendClaim(encode(), "protobuf");
+  assert.equal(replay.status, 403);
   assert.equal(db.signed.length, 1);
   const { targetId: recordingId, sourceManifestSha256 } = grant.task;
   assert.ok(typeof recordingId === "string");
@@ -474,36 +650,43 @@ async function proveGraphOutput(
     kind: "local_child_reaped",
     observed: { exitCode: 0 },
   });
-  const receipt = JSON.stringify({
-    schema: "stateaction.recipe-node-receipt/v2",
-    jobId,
-    nodeId,
-    recordingId,
-    recipeRef: graph.recipe,
-    recipeSha256: graph.recipeSha256,
-    module: "recording_mp4_remux@1",
-    sourceManifestSha256,
-    sourceFileId: grant.source.fileId,
-    sourceSha256: grant.source.sha256,
-    claimRef: invocationNonce,
-    executionRef,
-    binding: grant.binding,
-    requestSha256: "a".repeat(64),
-    status: "succeeded",
-    counts: {},
-    outputs: {
-      video: {
-        kind: "review_video@1",
-        files: {
+  const receipt =
+    " \n" +
+    JSON.stringify(
+      {
+        schema: "stateaction.recipe-node-receipt/v2",
+        jobId,
+        nodeId,
+        recordingId,
+        recipeRef: graph.recipe,
+        recipeSha256: graph.recipeSha256,
+        module: "recording_mp4_remux@1",
+        sourceManifestSha256,
+        sourceFileId: grant.source.fileId,
+        sourceSha256: grant.source.sha256,
+        claimRef: invocationNonce,
+        executionRef,
+        binding: grant.binding,
+        requestSha256: "a".repeat(64),
+        status: "succeeded",
+        counts: {},
+        outputs: {
           video: {
-            name: "video.mp4",
-            sha256: video.sha,
-            sizeBytes: video.size,
+            kind: "review_video@1",
+            files: {
+              video: {
+                name: "video.mp4",
+                sha256: video.sha,
+                sizeBytes: video.size,
+              },
+            },
           },
         },
       },
-    },
-  });
+      null,
+      2,
+    ) +
+    "\n";
   let elapsed = 0;
   let hashes = 0;
   let transient = true;
@@ -531,23 +714,81 @@ async function proveGraphOutput(
       },
     },
   };
-  const result = () =>
-    applyGraphAction(slow, jobId, {
-      action: "record_node_result",
-      nodeId,
-      owner,
-      state: "succeeded",
-      errorCode: null,
-      receipt,
-      files: [
-        {
-          port: "video",
-          logicalFile: "video",
-          name: "video.mp4",
-          fileId: video.fileId,
+  const rawReceipt = typedReceipt
+    ? encodeNodeReceipt(JSON.parse(receipt))
+    : new TextEncoder().encode(receipt);
+  const result = async (raw = rawReceipt, expectedStatus = 200) => {
+    const files = [
+      {
+        port: "video",
+        logicalFile: "video",
+        name: "video.mp4",
+        fileId: video.fileId,
+      },
+    ];
+    const body =
+      claimFormat === "protobuf"
+        ? toBinary(
+            GraphControlCommandSchema,
+            create(GraphControlCommandSchema, {
+              owner,
+              command: {
+                case: "recordNodeResult",
+                value: {
+                  nodeId,
+                  state: "succeeded",
+                  receipt: raw,
+                  files,
+                },
+              },
+            }),
+          )
+        : JSON.stringify({
+            owner,
+            action: "record_node_result",
+            nodeId,
+            state: "succeeded",
+            errorCode: null,
+            receipt,
+            files,
+          });
+    const response = await jobHandlers(() => slow).graphControl(
+      new Request("http://127.0.0.1/graph", {
+        method: "POST",
+        body,
+        headers: {
+          "content-type":
+            claimFormat === "protobuf"
+              ? "application/x-protobuf"
+              : "application/json",
+          accept: "application/x-protobuf",
         },
-      ],
-    });
+      }),
+      jobId,
+    );
+    assert.equal(response.status, expectedStatus);
+    if (expectedStatus !== 200) {
+      assert.match(
+        response.headers.get("content-type") ?? "",
+        /^application\/json/,
+      );
+      return;
+    }
+    if (claimFormat === "json") {
+      assert.equal(response.headers.get("content-type"), "application/json");
+      return (await response.json()).data;
+    }
+    assert.equal(
+      response.headers.get("content-type"),
+      "application/x-protobuf",
+    );
+    const { result } = fromBinary(
+      GraphControlResultSchema,
+      new Uint8Array(await response.arrayBuffer()),
+    );
+    assert.equal(result.case, "state");
+    return { state: result.value };
+  };
   await assert.rejects(
     db.app.query("DELETE FROM job_graph_file_verifications"),
     { code: "42501" },
@@ -637,6 +878,119 @@ async function proveGraphOutput(
   }
   assert.deepEqual(await result(), { state: "recorded" });
   assert.deepEqual(await result(), { state: "recorded" });
+  const completed = await binaryGraphSnapshot(
+    jobHandlers(() => deps),
+    jobId,
+  );
+  const completedNode = completed.nodes[nodeId]!;
+  assert.equal(completedNode.state, "succeeded");
+  assert.equal(completedNode.executionRef, executionRef);
+  assert.ok(completedNode.startedAt && completedNode.claimedAt);
+  assert.equal(completedNode.verifiedOutputs.length, 1);
+  const output = completedNode.verifiedOutputs[0]!;
+  assert.equal(output.fileId, video.fileId);
+  assert.equal(output.port, "video");
+  assert.equal(output.artifactType, "review_video@1");
+  assert.equal(output.sha256, video.sha);
+  assert.equal(output.sizeBytes, BigInt(video.size));
+  const persisted = (
+    await db.app.query(
+      `SELECT receipt_sha256, receipt_bytes, receipt_proto_bytes, receipt, fingerprint_sha256
+       FROM job_recipe_node_results WHERE job_id = $1 AND node_id = $2`,
+      [jobId, nodeId],
+    )
+  ).rows[0];
+  assert.equal(persisted.receipt_sha256, sha256Hex(rawReceipt));
+  assert.deepEqual(persisted.receipt, JSON.parse(receipt));
+  assert.equal(persisted.receipt_bytes, typedReceipt ? null : receipt);
+  assert.deepEqual(
+    persisted.receipt_proto_bytes,
+    typedReceipt ? Buffer.from(rawReceipt) : null,
+  );
+  if (typedReceipt) {
+    const differentWire = new Uint8Array([...rawReceipt, 0xa0, 0x06, 0x01]);
+    await result(differentWire, 409);
+    await assert.rejects(
+      db.app.query(
+        "SELECT job_graph_record_result_proto($1,$2,$3,'succeeded',NULL,$4,$5,'[]',$6)",
+        [
+          jobId,
+          nodeId,
+          owner,
+          Buffer.from(rawReceipt),
+          { ...persisted.receipt, counts: { changed: 1 } },
+          persisted.fingerprint_sha256,
+        ],
+      ),
+      { code: "SAC01" },
+    );
+    const sqlReplay =
+      "SELECT job_graph_record_result_proto($1,$2,$3,'succeeded',NULL,$4,$5,'[]',$6)";
+    await assert.rejects(
+      db.app.query(sqlReplay, [
+        jobId,
+        nodeId,
+        owner,
+        Buffer.from(rawReceipt),
+        { ...persisted.receipt, overBudget: "x".repeat(1048576) },
+        persisted.fingerprint_sha256,
+      ]),
+      {
+        code: "SAC04",
+        message: "node receipt projection exceeds the admitted cap",
+      },
+    );
+    await inTransaction(db.owner, async (fixture) => {
+      await fixture.query(
+        "ALTER TABLE jobs DISABLE TRIGGER jobs_orchestration_guard",
+      );
+      await fixture.query(
+        `UPDATE jobs SET start_deadline = clock_timestamp() - interval '2 seconds',
+           execution_deadline = clock_timestamp() - interval '1 second' WHERE id = $1`,
+        [jobId],
+      );
+      await fixture.query(
+        "ALTER TABLE jobs ENABLE TRIGGER jobs_orchestration_guard",
+      );
+    });
+    assert.deepEqual(await result(), { state: "recorded" });
+    await result(differentWire, 409);
+
+    await inTransaction(db.owner, async (fixture) => {
+      await fixture.query(
+        "ALTER TABLE jobs DISABLE TRIGGER jobs_orchestration_guard",
+      );
+      await fixture.query(
+        "UPDATE jobs SET controller_lease_owner = NULL, controller_lease_expires_at = NULL WHERE id = $1",
+        [jobId],
+      );
+      await fixture.query(
+        "ALTER TABLE jobs ENABLE TRIGGER jobs_orchestration_guard",
+      );
+    });
+    await assert.rejects(
+      db.app.query(sqlReplay, [
+        jobId,
+        nodeId,
+        null,
+        Buffer.from(rawReceipt),
+        persisted.receipt,
+        persisted.fingerprint_sha256,
+      ]),
+      {
+        code: "SAC04",
+        message: "node settlement requires the current job and lease",
+      },
+    );
+    assert.equal(
+      (
+        await db.app.query(
+          "SELECT has_function_privilege(current_user, 'job_graph_settle_receipt(uuid,text,text,text,text,text,bytea,jsonb,jsonb,text)', 'EXECUTE') AS allowed",
+        )
+      ).rows[0]?.allowed,
+      false,
+    );
+  }
   assert.equal(hashes, 1);
   assert.equal(
     (
@@ -650,6 +1004,9 @@ async function proveGraphOutput(
 }
 
 test("a slow graph output streams under a bounded deadline and resumes from the saved digest", (t) =>
-  proveGraphOutput(t, false));
+  proveGraphOutput(t, false, "protobuf"));
 test("a durable graph digest cannot publish outputs after the database execution deadline", (t) =>
-  proveGraphOutput(t, true));
+  proveGraphOutput(t, true, "json"));
+
+test("binary node settlement commits exact bytes and normalized evidence through restricted HTTP", (t) =>
+  proveGraphOutput(t, false, "protobuf", true));

@@ -1,3 +1,5 @@
+import "dart:convert";
+
 import "package:stateaction_contracts/stateaction_contracts.dart";
 import "package:stera/src/core/contracts/published_contracts.dart";
 
@@ -52,6 +54,29 @@ class ServerIdentity {
       throw FormatException("me: ${violation.result.code}");
     }
     return ServerIdentity.fromValidatedMe(data);
+  }
+
+  static const maxProtobufBytes = 16 * 1024;
+
+  factory ServerIdentity.fromProtobuf(List<int> body) {
+    if (body.length > maxProtobufBytes) {
+      throw const FormatException("Identity protobuf is too large");
+    }
+    final Me me;
+    try {
+      me = Me.fromBuffer(body);
+    } on Exception {
+      throw const FormatException("Invalid identity protobuf");
+    }
+    final data = me.toProto3Json() as Map<String, Object?>;
+    final requestId = data.remove("requestId");
+    final access = data["access"];
+    if (access is Map<String, Object?>) {
+      access.putIfAbsent("roles", () => <String>[]);
+    }
+    return ServerIdentity.fromResponseBytes(
+      utf8.encode(jsonEncode({"requestId": requestId, "data": data})),
+    );
   }
 
   /// Maps an `http.me.v1` document that already passed validation.

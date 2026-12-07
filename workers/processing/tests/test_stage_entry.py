@@ -20,7 +20,16 @@ from unittest import mock
 
 from indexed_fixture import chunked
 from stage_helpers import GOLDEN_MCAP, JOB, recipe, task_input, write_io_dir
-from stateaction_contracts import request_sha256, segment_id, validate_bytes
+from stateaction_contracts import (
+    request_sha256,
+    segment_id,
+    upload_pb2,
+    validate_bytes,
+)
+from stateaction_contracts.captions import read_captions
+from stateaction_contracts.captions_pb2 import CaptionsArtifact
+from stateaction_contracts.segments import read_segments, validate_segments
+from stateaction_contracts.segments_pb2 import SegmentsArtifact
 
 from stateaction_processing import stage_entry
 
@@ -75,7 +84,10 @@ class FileModeTests(unittest.TestCase):
         self.assertEqual(receipt["counts"]["frames"], 5)  # AU count == MCAP frame count
         roles = {o["role"]: o for o in receipt["outputs"]}
         document = (self.dir / "segments.json").read_bytes()
-        self.assertTrue(validate_bytes("artifacts.segments.v1", document).valid)
+        self.assertEqual(
+            SegmentsArtifact.FromString(document).kind, "stateaction.segments"
+        )
+        self.assertTrue(validate_segments(document).valid)
         self.assertEqual(
             roles["segments_json"]["sha256"], hashlib.sha256(document).hexdigest()
         )
@@ -107,12 +119,11 @@ class FileModeTests(unittest.TestCase):
             )
             code, receipt = run_dir(d)
             self.assertEqual(code, 0, receipt)
-            doc = json.loads((d / "captions.json").read_text())
-            self.assertTrue(
-                validate_bytes(
-                    "artifacts.captions.v1", (d / "captions.json").read_bytes()
-                ).valid
+            data = (d / "captions.json").read_bytes()
+            self.assertEqual(
+                CaptionsArtifact.FromString(data).kind, "stateaction.captions"
             )
+            doc = read_captions(d / "captions.json")
             self.assertEqual(
                 doc["segments_sha256"], hashlib.sha256(segments).hexdigest()
             )
@@ -124,7 +135,12 @@ class FileModeTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(receipt["counts"]["failed_windows"], 1)
         segments = (self.dir / "segments.json").read_bytes()
-        self.assertIn("failed_window", segments.decode())
+        document = read_segments(self.dir / "segments.json")
+        self.assertIn("failed_window", {row["status"] for row in document["rows"]})
+        self.assertEqual(document["windows"]["failed"][0]["window_index"], 1)
+        self.assertIsNotNone(
+            document["windows"]["failed"][0]["core_start"]["timestamp_ns"]
+        )
         with tempfile.TemporaryDirectory() as other:
             d = Path(other)
             write_io_dir(
@@ -135,10 +151,7 @@ class FileModeTests(unittest.TestCase):
             )
             code, receipt = run_dir(d)
             self.assertEqual(code, 0)
-            statuses = [
-                r["status"]
-                for r in json.loads((d / "captions.json").read_text())["rows"]
-            ]
+            statuses = [r["status"] for r in read_captions(d / "captions.json")["rows"]]
             self.assertIn("failed", statuses)
             self.assertIn("not_captioned", statuses)
             self.assertEqual(receipt["counts"]["failed_captions"], 1)
@@ -146,9 +159,7 @@ class FileModeTests(unittest.TestCase):
     def test_zero_segments_is_succeeded_with_zero_rows(self):
         code, receipt = self.segment({**SEGMENT, "zero_segments": True})
         self.assertEqual((code, receipt["counts"]["segments"]), (0, 0))
-        self.assertEqual(
-            json.loads((self.dir / "segments.json").read_text())["rows"], []
-        )
+        self.assertEqual(read_segments(self.dir / "segments.json")["rows"], [])
 
     def test_caption_stage_rejects_segments_whose_sha256_differs(self):
         self.segment()
@@ -320,9 +331,24 @@ class FakeApi(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         st = self.server_state
-        body = json.loads(
-            self.rfile.read(int(self.headers.get("content-length", "0"))) or b"{}"
-        )
+        raw = self.rfile.read(int(self.headers.get("content-length", "0")))
+        if self.path.endswith("/outputs"):
+            assert self.headers.get("content-type") == "application/x-protobuf"
+            out = upload_pb2.JobOutputCreate.FromString(raw)
+            st["requests"].append(("POST", self.path, out))
+            st["outputs"].append({"slot": out.slot, "role": out.role})
+            plan = upload_pb2.UploadPlan(
+                file_id=str(uuid.uuid4()),
+                transport_epoch=1,
+                role=out.role,
+                size_bytes=out.size_bytes,
+                sha256=out.sha256,
+                state="completed",
+                part_count=1,
+            )
+            reply = upload_pb2.UploadSuccess(request_id="r", plan=plan)
+            return self._send(reply.SerializeToString(), ctype="application/x-protobuf")
+        body = json.loads(raw or b"{}")
         st["requests"].append(("POST", self.path, body))
         base = f"http://127.0.0.1:{self.server.server_port}"
         if self.path.endswith("/claim"):
@@ -346,19 +372,6 @@ class FakeApi(BaseHTTPRequestHandler):
             )
         if self.path.endswith("/heartbeat"):
             return self._data({"accepted": True})
-        if self.path.endswith("/outputs"):
-            st["outputs"].append(body)
-            return self._data(
-                {
-                    "fileId": str(uuid.uuid4()),
-                    "transportEpoch": 1,
-                    "role": body["role"],
-                    "sizeBytes": body["sizeBytes"],
-                    "sha256": body["sha256"],
-                    "state": "completed",
-                    "partCount": 1,
-                }
-            )
         path, _, query = self.path.partition("?")
         if path.endswith("/read") and query == "version=2":
             return self._data(
@@ -522,7 +535,7 @@ class HttpModeTests(unittest.TestCase):
             path = Path(seg_dir)
             write_io_dir(path, "segment", recipe(segment_params=SEGMENT))
             self.assertEqual(run_dir(path)[0], 0)
-            document = json.loads((path / "segments.json").read_bytes())
+            document = read_segments(path / "segments.json")
         producer = document["producer"]
         producer["module_id"] = "imported_segment"
         document["schema"] = "stateaction.segments.v2"

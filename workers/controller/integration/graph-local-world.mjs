@@ -666,12 +666,22 @@ async function exerciseGraph() {
     }
   }
   const beforeRepair = world.dispatchDiagnostics().length;
-  assert.equal(await runJob(jobId, true), "succeeded");
+  const recordingState = await runJob(jobId, true);
+  if (recordingState !== "succeeded") {
+    const { rows: resultReasons } = await world.owner.query(
+      `SELECT j.error_code AS job_error, n.node_id, n.state, n.error_code AS node_error
+       FROM jobs j LEFT JOIN job_recipe_node_results n ON n.job_id = j.id
+       WHERE j.id = $1 ORDER BY n.node_id`,
+      [jobId],
+    );
+    assert.equal(recordingState, "succeeded", JSON.stringify(resultReasons));
+  }
   assert.deepEqual(world.dispatchDiagnostics().slice(beforeRepair), [
     { dispatchAvailable: true, started: 1, ambiguous: [] },
   ]);
   const { rows } = await world.owner.query(
     `SELECT n.node_id, r.state, r.error_code, e.kind AS evidence, e.observed,
+            r.receipt_proto_bytes IS NOT NULL AS binary_receipt,
             c.submission_started_at IS NOT NULL AS submitted
      FROM job_recipe_nodes n
      LEFT JOIN job_recipe_node_results r USING(job_id,node_id)
@@ -686,6 +696,13 @@ async function exerciseGraph() {
         join(state, jobId, row.node_id, "child.log"),
         "utf8",
       );
+      if (row.state === "succeeded") {
+        assert.ok(
+          /^stateactionNodeResult:[A-Za-z0-9+/]+=*$/m.test(log),
+          `Node ${row.node_id} did not return a typed process result`,
+        );
+        assert.equal(row.binary_receipt, true);
+      }
       return {
         ...row,
         workerErrors: [
@@ -712,6 +729,10 @@ async function exerciseGraph() {
     status: "accepted",
     reason_code: null,
   });
+  const recordingManifest = await world.readGraphManifest(jobId);
+  assert.equal(recordingManifest.kind, "stateaction.processing_result");
+  assert.equal(recordingManifest.jobId, jobId);
+  assert.equal(recordingManifest.scope.case, "recording");
   const { rows: clips } = await world.owner.query(
     "SELECT id, live_job_id FROM review_clips WHERE recording_id = $1",
     [recordingId],
@@ -748,6 +769,10 @@ async function exerciseGraph() {
     return;
   }
   assert.equal(await runJob(clipJobId), "succeeded");
+  const clipManifest = await world.readGraphManifest(clipJobId);
+  assert.equal(clipManifest.kind, "stateaction.processing_result");
+  assert.equal(clipManifest.jobId, clipJobId);
+  assert.equal(clipManifest.scope.case, "clip");
   const { rows: clipResults } = await world.owner.query(
     `SELECT j.state AS job, n.node_id AS node, n.state, n.receipt -> 'counts' AS counts,
             c.status, c.reason_code, (j.id = review.selected_job_id) AS selected

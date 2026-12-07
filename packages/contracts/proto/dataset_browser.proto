@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package stateaction.datasets;
+
+message DatasetCreate {
+  string dataset_id = 1;
+  string name = 2;
+}
+
+message DatasetRename {
+  string name = 1;
+  uint32 expected_revision = 2;
+}
+
+message DatasetBrowserSuccess {
+  string request_id = 1;
+  oneof data {
+    DatasetBrowserView view = 2;
+    DatasetCreated created = 3;
+    DatasetRenamed renamed = 4;
+    DatasetPickerResult picker = 5;
+  }
+}
+
+message DatasetBrowserView {
+  string dataset_id = 1;
+  string name = 2;
+  optional uint64 clip_count = 3;
+  // PostgreSQL sums bigint durations in numeric. Preserve the decimal exactly.
+  string duration_ns = 4;
+  optional bool contains_imported = 5;
+  // These fields are present only for staff.
+  optional uint32 revision = 6;
+  optional string created_at = 7;
+}
+
+message DatasetCreated {
+  string dataset_id = 1;
+  uint32 revision = 2;
+}
+
+message DatasetRenamed {
+  uint32 revision = 1;
+}
+
+message DatasetPickerResult {
+  repeated DatasetPickerItem matches = 1;
+  repeated DatasetPickerItem saved = 2;
+  optional bool exact_match = 3;
+}
+
+message DatasetPickerItem {
+  string dataset_id = 1;
+  string name = 2;
+  uint32 revision = 3;
+  optional bool member = 4;
+  optional bool shared = 5;
+}

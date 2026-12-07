@@ -640,9 +640,7 @@ class RealPipelineTests(unittest.TestCase):
             self.run_export(self.golden(), root)
             target = next(root.rglob("frame-map.json"))
             raw = bytearray(target.read_bytes())
-            raw[raw.index(b"timing_verified") + 17] ^= (
-                0x01  # same length, different byte
-            )
+            raw[-1] ^= 1  # same length, different byte
             target.write_bytes(bytes(raw))
             with self.assertRaises(artifact_reader.ArtifactError) as e:
                 artifact_reader.open_result(root)
@@ -672,11 +670,7 @@ class RealPipelineTests(unittest.TestCase):
                 a = clip.arrays()
                 self.assertEqual(
                     bool(a["hand_detected"].any()),
-                    json.loads(clip.paths["hand_observations_json"].read_bytes())[
-                        "frames"
-                    ]
-                    != []
-                    and any(f["hands"] for f in clip.hand_observations()["frames"]),
+                    any(f["hands"] for f in clip.hand_observations()["frames"]),
                 )
 
 

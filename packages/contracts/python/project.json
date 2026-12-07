@@ -7,7 +7,9 @@
   "namedInputs": {
     "contractData": [
       "{workspaceRoot}/packages/contracts/api/**/*",
-      "{workspaceRoot}/packages/contracts/conformance/**/*"
+      "{workspaceRoot}/packages/contracts/conformance/**/*",
+      "{workspaceRoot}/packages/contracts/recipe/compiled-graph.v1.schema.json",
+      "{workspaceRoot}/packages/contracts/recipe/node-receipt.v2.schema.json"
     ]
   },
   "targets": {
@@ -29,9 +31,18 @@
     },
     "test": {
       "executor": "nx:run-commands",
-      "inputs": ["default", "contractData"],
+      "inputs": [
+        "default",
+        "contractData",
+        "{workspaceRoot}/packages/contracts/proto/**/*"
+      ],
       "options": {
-        "command": "uv run --locked python -m unittest discover -s tests -v",
+        "commands": [
+          "uv sync --locked --group proto",
+          "pnpm --filter @stateaction/contracts proto:check python",
+          "uv run --locked --no-sync python -m unittest discover -s tests -v"
+        ],
+        "parallel": false,
         "cwd": "packages/contracts/python"
       }
     },

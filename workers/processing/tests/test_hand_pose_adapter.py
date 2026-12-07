@@ -16,6 +16,11 @@ import types
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
+
+from stateaction_contracts import upload_pb2
+
+PROTOBUF = "application/x-protobuf"
 
 JOB = "7e0b7a58-0f3b-4b0f-9d1a-2f6a1b0c1d2e"
 REC = "9a1f3c52-7d84-4e6b-8f21-0c5d6e7f8a90"
@@ -28,7 +33,7 @@ MAN = "22222222-2222-4222-8222-222222222222"
 class Stub(BaseHTTPRequestHandler):
     calls: list[tuple[str, str, object]] = []
     blobs: dict[str, bytes] = {}
-    sizes: dict[str, int] = {}
+    plans: dict[str, dict] = {}
     counter = 0
 
     def log_message(self, *args):
@@ -37,6 +42,28 @@ class Stub(BaseHTTPRequestHandler):
     def _read(self):
         raw = self.rfile.read(int(self.headers.get("content-length", "0")))
         return raw
+
+    def _message(self, kind, raw):
+        # The upload routes take protobuf only: a JSON body is a client regression.
+        assert self.headers.get("content-type") == PROTOBUF
+        assert self.headers.get("accept") == PROTOBUF
+        return kind.FromString(raw)
+
+    def _proto(self, **arm):
+        payload = upload_pb2.UploadSuccess(request_id="r", **arm).SerializeToString()
+        self.send_response(200)
+        self.send_header("content-type", PROTOBUF)
+        self.send_header("content-length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _plan(self, fid, **fields):
+        cls = type(self)
+        self._proto(
+            plan=upload_pb2.UploadPlan(
+                **{**cls.plans[fid], "state": "completed", **fields}
+            )
+        )
 
     def _reply(self, data, headers=None):
         payload = json.dumps({"data": data}).encode()
@@ -69,53 +96,57 @@ class Stub(BaseHTTPRequestHandler):
             type(self).calls.append(("PUT", "blob", len(raw)))
             self._reply({}, {"ETag": f'"{hashlib.md5(raw).hexdigest()}"'})
         else:
-            type(self).calls.append(("PUT", self.path, json.loads(raw)))
-            self._reply({"accepted": True})
+            body = self._message(upload_pb2.PartsReceipts, raw)
+            type(self).calls.append(("PUT", self.path, body))
+            self._proto(receipts=upload_pb2.ReceiptsResult(transport_epoch=1))
 
     def do_POST(self):  # noqa: N802
         raw = self._read()
-        body = json.loads(raw) if raw else {}
         cls = type(self)
-        cls.calls.append(("POST", self.path, body))
+        parts = self.path.split("/")
         if self.path.endswith("/outputs"):
+            body = self._message(upload_pb2.JobOutputCreate, raw)
+            cls.calls.append(("POST", self.path, body))
             cls.counter += 1
             fid = f"00000000-0000-4000-8000-{cls.counter:012d}"
-            cls.sizes[fid] = int(body["sizeBytes"])
-            self._reply(
-                {
-                    "fileId": fid,
-                    "recordingId": REC,
-                    "role": body["role"],
-                    "sizeBytes": body["sizeBytes"],
-                    "sha256": body["sha256"],
-                    "transportEpoch": 1,
-                    "partSizeBytes": "67108864",
-                    "partCount": 1,
-                    "state": "reserved",
-                    "transportExpiresAt": "2999-01-01T00:00:00Z",
-                }
-            )
+            cls.plans[fid] = {
+                "file_id": fid,
+                "recording_id": REC,
+                "role": body.role,
+                "size_bytes": body.size_bytes,
+                "sha256": body.sha256,
+                "transport_epoch": 1,
+                "part_size_bytes": 67108864,
+                "part_count": 1,
+                "transport_expires_at": "2999-01-01T00:00:00Z",
+            }
+            self._plan(fid, state="reserved")
         elif self.path.endswith("/parts/sign"):
-            fid = self.path.split("/")[-3]
-            self._reply(
-                {
-                    "transportEpoch": 1,
-                    "parts": [
-                        {
-                            "partNumber": 1,
-                            "method": "PUT",
-                            "url": f"http://127.0.0.1:{self.server.server_port}/blob/{fid}",
-                            "headers": {},
-                            "offsetBytes": "0",
-                            "lengthBytes": str(cls.sizes[fid]),
-                            "expiresAt": "2999-01-01T00:00:00Z",
-                        }
+            body = self._message(upload_pb2.PartsSign, raw)
+            cls.calls.append(("POST", self.path, body))
+            fid = parts[-3]
+            self._proto(
+                signed=upload_pb2.PartsSigned(
+                    transport_epoch=1,
+                    parts=[
+                        upload_pb2.SignedPart(
+                            part_number=1,
+                            method="PUT",
+                            url=f"http://127.0.0.1:{self.server.server_port}/blob/{fid}",
+                            offset_bytes=0,
+                            length_bytes=cls.plans[fid]["size_bytes"],
+                            expires_at="2999-01-01T00:00:00Z",
+                        )
                     ],
-                }
+                )
             )
-        elif self.path.endswith("/complete"):
-            self._reply({"state": "completed"})
+        elif parts[-1] in ("complete", "reconcile"):
+            body = self._message(upload_pb2.UploadTransition, raw)
+            cls.calls.append(("POST", self.path, body))
+            self._plan(parts[-2])
         else:
+            assert self.headers.get("content-type") == "application/json"
+            cls.calls.append(("POST", self.path, json.loads(raw)))
             self._reply({"accepted": True})
 
 
@@ -172,7 +203,7 @@ def install_fakes(fail: bool, diagnostic: "bool | dict" = False):
 
 class AdapterProtocolTests(unittest.TestCase):
     def setUp(self):
-        Stub.calls, Stub.blobs, Stub.sizes, Stub.counter = [], {}, {}, 0
+        Stub.calls, Stub.blobs, Stub.plans, Stub.counter = [], {}, {}, 0
         self.server = HTTPServer(("127.0.0.1", 0), Stub)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -234,8 +265,8 @@ class AdapterProtocolTests(unittest.TestCase):
         alloc = next(
             b for m, p, b in Stub.calls if p.endswith("/outputs") and m == "POST"
         )
-        self.assertEqual(alloc["slot"], "result-manifest.json")
-        self.assertEqual(alloc["role"], "result_manifest")
+        self.assertEqual(alloc.slot, "result-manifest.json")
+        self.assertEqual(alloc.role, "result_manifest")
         # The candidate cites the SERVER's file id, not a worker-chosen one.
         self.assertEqual(
             result["manifestFileId"], "00000000-0000-4000-8000-000000000001"
@@ -273,23 +304,96 @@ class AdapterProtocolTests(unittest.TestCase):
         alloc = next(
             b for m, p, b in Stub.calls if p.endswith("/outputs") and m == "POST"
         )
-        self.assertEqual(alloc["role"], "hand_presence_json")
-        self.assertEqual(alloc["slot"], "hand-presence.json")
+        self.assertEqual(alloc.role, "hand_presence_json")
+        self.assertEqual(alloc.slot, "hand-presence.json")
+        self.assertEqual(alloc.size_bytes, out.size_bytes)
+        self.assertEqual(alloc.sha256, out.sha256)
+        sent = next(b for m, p, b in Stub.calls if p.endswith("/parts/receipts"))
+        self.assertEqual(sent.expected_transport_epoch, 1)
+        self.assertEqual(sent.receipts[0].size_bytes, out.size_bytes)
+        self.assertEqual(
+            sent.receipts[0].etag, hashlib.md5(b'{"lanes":[]}').hexdigest()
+        )
         self.assertEqual(next(iter(Stub.blobs.values())), b'{"lanes":[]}')
 
     def test_a_plan_with_a_different_role_is_an_output_plan_mismatch(self):
         out = self._output("segments_json", "segments.json", b"{}")
-        original = Stub._reply
+        original = Stub._plan
 
-        def swapped(handler, data, headers=None):
-            if isinstance(data, dict) and data.get("role") == "segments_json":
-                data = dict(data, role="clip_mp4")
-            original(handler, data, headers)
+        for changed in ({"role": "clip_mp4"}, {"size_bytes": out.size_bytes + 1}):
+            with self.subTest(changed=changed):
+                Stub._plan = lambda handler, fid, **fields: original(
+                    handler, fid, **{**fields, **changed}
+                )
+                self.addCleanup(setattr, Stub, "_plan", original)
+                with self.assertRaisesRegex(RuntimeError, "output_plan_mismatch"):
+                    self._sink()._upload(out)
 
-        Stub._reply = swapped
-        self.addCleanup(setattr, Stub, "_reply", original)
-        with self.assertRaisesRegex(RuntimeError, "output_plan_mismatch"):
+    def test_a_reply_with_the_wrong_arm_or_encoding_is_rejected(self):
+        out = self._output("segments_json", "segments.json", b"{}")
+        original = Stub._proto
+        self.addCleanup(setattr, Stub, "_proto", original)
+        wrong = upload_pb2.ReceiptsResult(transport_epoch=1)
+        Stub._proto = lambda handler, **_: original(handler, receipts=wrong)
+        with self.assertRaisesRegex(RuntimeError, "upload_reply_invalid"):
             self._sink()._upload(out)
+        Stub._proto = lambda handler, **_: handler._reply({"state": "completed"})
+        with self.assertRaisesRegex(RuntimeError, "upload_reply_invalid"):
+            self._sink()._upload(out)
+        Stub._proto = lambda handler, **_: original(handler)
+        with self.assertRaisesRegex(RuntimeError, "upload_reply_invalid"):
+            self._sink()._upload(out)
+        self.assertEqual(Stub.blobs, {})
+
+    def test_an_unfinished_completion_reconciles_on_the_same_epoch(self):
+        out = self._output("segments_json", "segments.json", b"{}")
+        original = Stub._plan
+        self.addCleanup(setattr, Stub, "_plan", original)
+
+        def pending(handler, fid, **fields):
+            if handler.path.endswith("/complete"):
+                fields["state"] = "completing"
+            original(handler, fid, **fields)
+
+        Stub._plan = pending
+        self._sink()._upload(out)
+        path, body = Stub.calls[-1][1:]
+        self.assertTrue(path.endswith("/reconcile"))
+        self.assertEqual(body.expected_transport_epoch, 1)
+
+    def test_a_5xx_is_retried_with_identical_bytes_and_a_4xx_is_not(self):
+        from stateaction_processing.hand_pose_cpu_v1 import ApiError
+
+        out = self._output("segments_json", "segments.json", b"{}")
+        original = Stub._proto
+        self.addCleanup(setattr, Stub, "_proto", original)
+        failures = [503]
+
+        def flaky(handler, **arm):
+            if not failures:
+                return original(handler, **arm)
+            status = failures.pop()
+            payload = json.dumps({"error": {"code": "unavailable"}}).encode()
+            handler.send_response(status)
+            handler.send_header("content-type", "application/json")
+            handler.send_header("content-length", str(len(payload)))
+            handler.end_headers()
+            handler.wfile.write(payload)
+
+        Stub._proto = flaky
+        with mock.patch("time.sleep"):
+            self._sink()._upload(out)
+            first, second = [b for _, p, b in Stub.calls if p.endswith("/outputs")]
+            self.assertEqual(first, second)
+            failures.append(409)
+            with self.assertRaises(ApiError) as caught:
+                self._sink()._upload(out)
+        self.assertEqual(
+            (caught.exception.status, caught.exception.code), (409, "unavailable")
+        )
+        self.assertEqual(
+            len([p for _, p, _ in Stub.calls if p.endswith("/outputs")]), 3
+        )
 
     def test_pipeline_failure_reports_a_failed_candidate_with_a_diagnostic_manifest(
         self,
@@ -456,7 +560,7 @@ class AdapterProtocolTests(unittest.TestCase):
         ]
         for diag in cases:
             with self.subTest(diag=diag):
-                Stub.calls, Stub.blobs, Stub.sizes, Stub.counter = [], {}, {}, 0
+                Stub.calls, Stub.blobs, Stub.plans, Stub.counter = [], {}, {}, 0
                 manifest, by_code = self.failed_manifest(diag)
                 self.assertEqual(by_code["source_accepted"]["status"], "not_evaluated")
                 self.assertFalse(manifest["attestation"]["source_eof_verified"])
@@ -470,7 +574,7 @@ class AdapterProtocolTests(unittest.TestCase):
         }
         _m, by_code = self.failed_manifest(diag, size="9")
         self.assertEqual(by_code["source_accepted"]["status"], "pass")
-        Stub.calls, Stub.blobs, Stub.sizes, Stub.counter = [], {}, {}, 0
+        Stub.calls, Stub.blobs, Stub.plans, Stub.counter = [], {}, {}, 0
         _m, by_code = self.failed_manifest(diag, size="10")
         self.assertEqual(by_code["source_accepted"]["status"], "not_evaluated")
 

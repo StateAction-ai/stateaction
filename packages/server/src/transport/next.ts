@@ -43,6 +43,7 @@ export async function ownerAuthority(
   }
   const result = await authenticateHuman(request, runtime.guard, {
     anyRole: ["collector"],
+    allowProtobufBody: true,
   });
   if (!result.ok) return result;
   return {

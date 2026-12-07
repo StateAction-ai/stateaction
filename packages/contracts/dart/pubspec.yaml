@@ -9,3 +9,8 @@ environment:
 dependencies:
   crypto: ^3.0.7
   json_schema: 5.2.2
+  fixnum: 1.1.1
+  protobuf: 6.1.0
+
+dev_dependencies:
+  protoc_plugin: 25.0.0

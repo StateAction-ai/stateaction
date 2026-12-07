@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package stateaction.artifacts;
+
+message HandObservationRaster {
+  optional uint32 width = 1;
+  optional uint32 height = 2;
+}
+
+message HandObservationImageSpace {
+  HandObservationRaster raster = 1;
+  string units = 2;
+  string origin = 3;
+}
+
+// An empty point is a missing landmark. A populated point has every coordinate.
+message HandPoint2 {
+  optional double x = 1;
+  optional double y = 2;
+}
+
+message HandPoint3 {
+  optional double x = 1;
+  optional double y = 2;
+  optional double z = 3;
+}
+
+message HandModelRelative {
+  string units = 1;
+  string origin = 2;
+}
+
+message HandMetricValidation {
+  string profile_revision = 1;
+  string evidence_file_id = 2;
+  string evidence_sha256 = 3;
+}
+
+message HandCameraMetric {
+  string units = 1;
+  string frame = 2;
+  HandMetricValidation validation = 3;
+}
+
+message HandPoints3d {
+  repeated HandPoint3 joints = 1;
+  repeated bool mask = 2;
+  optional bool metric_accuracy_validated = 3;
+  oneof reference {
+    HandModelRelative model_relative = 4;
+    HandCameraMetric camera_metric = 5;
+  }
+}
+
+message HandObservation {
+  optional uint32 hand_index = 1;
+  string handedness = 2;
+  optional double handedness_score = 3;
+  string visibility = 4;
+  repeated HandPoint2 image_landmarks_px = 5;
+  repeated bool image_mask = 6;
+  HandPoints3d points_3d = 7;
+}
+
+message HandObservationFrame {
+  optional uint32 frame_index = 1;
+  repeated HandObservation hands = 2;
+}
+
+message HandObservations {
+  // The stored discriminator is stateaction.hand_observations.
+  string kind = 1;
+  string job_id = 2;
+  string clip_id = 3;
+  optional uint32 frame_count = 4;
+  repeated string joint_order = 5;
+  HandObservationImageSpace image_space = 6;
+  repeated HandObservationFrame frames = 7;
+}

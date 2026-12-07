@@ -22,12 +22,21 @@ FrameStream (1 decode/frame) -> HandInferencer (1 inference/frame) -> ClipWriter
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `rgb.mp4`                | Original Annex B access units muxed unchanged: no decode, no encode, no frame-rate conversion. Packet PTS = DTS = `clip_pts` in 1/1,000,000. Demux-checked after writing: PTS and VCL NAL bytes equal the source.                                             |
 | `hand-arrays.npz`        | `image_landmarks_px [F,2,21,2]`, `image_landmarks_mask`, `model_relative_joints [F,2,21,3]`, `model_relative_mask`, `hand_detected [F,2]`, `handedness_score`, `handedness` (int8: 0 left, 1 right, −1 none), `frame_index`. NaN + `False` mask where absent. |
-| `hand-observations.json` | `stateaction.hand_observations.v1`: per frame, per detected hand, image pixels, mask and `model_relative` 3D (`metric_accuracy_validated: false`). Numbers are the shortest decimal of the float32 values, so JSON equals the NPZ.                            |
-| `frame-map.json`         | `stateaction.frame_map.v1`: original `source_frame_id`, native `clock_domain` + `timestamp_ns`, `source_pts`, `clip_pts = source_pts − first included source_pts` (time base 1/1,000,000), raster, identity export transform, `timing_verified: false`.       |
+| `hand-observations.json` | Binary `stateaction.hand_observations` for new exports. The v1 document retains the clip and frame indices, 2D and 3D landmarks, masks, handedness, and explicit unknown visibility.                                                                          |
+| `frame-map.json`         | Binary `stateaction.frame_map` for new exports. Both it and historical JSON preserve the native frame ID, clock and timestamp, source PTS, clip-relative PTS, raster, transform and timing verification.                                                      |
 | `thumbnail.jpg`          | First frame, ≤ 320 px (software MJPEG).                                                                                                                                                                                                                       |
 | `viewer.rrd`             | Customer-safe Rerun 0.41.0 spatial proxy (below).                                                                                                                                                                                                             |
 
-`result-manifest.json` is the frozen `stateaction.processing_result.v1` document. All documents are validated with the shared `stateaction_contracts` v1 validators on the exact bytes written; there is no parallel schema.
+The standalone exporter writes its original JSON manifest. Graph jobs store
+binary `stateaction.processing_result` under the existing
+`result-manifest.json` slot. The acceptance service checks the stored length
+and SHA-256 before decoding, then verifies the result against the graph and
+its output inventory. A graph job with an existing JSON reservation finishes
+with the bytes it reserved.
+
+New clip plans use `stateaction.clip-plan` under their existing output slots.
+The graph result embeds the decoded plan. Child jobs pin the SHA-256 of the
+original clip-plan object, which can be binary or historical JSON.
 
 ## Customer-safe RRD
 
@@ -46,9 +55,71 @@ uv run --locked python -m stateaction_processing.artifact_cli export SOURCE.mcap
 uv run --locked python -m stateaction_processing.artifact_cli read NEWPREFIX --verify-mp4 --json
 ```
 
-`export` needs `--source-manifest FILE` (hashed) or `--source-manifest-sha256`; the source manifest is not fabricated. The reader (`artifact_reader.py`, stdlib + numpy) verifies every listed byte and rejects unlisted files, then exposes `arrays()`, `frame_map()`, `timestamps()`, `hand_observations()`, `provenance`, `verify_roundtrip()` (NPZ == JSON == frame map) and `verify_mp4()`.
+`export` needs `--source-manifest FILE` (hashed) or `--source-manifest-sha256`; the source manifest is not fabricated. The reader (`artifact_reader.py`) verifies every listed byte and rejects unlisted files. It uses the generated Python contracts to decode binary artifacts, then exposes `arrays()`, `frame_map()`, `timestamps()`, `hand_observations()`, `provenance`, `verify_roundtrip()` and `verify_mp4()`.
+
+Hand observations retain the `hand_observations_json` role and the legacy
+`clips/NNN/hand-observations.json` and `nodes/<node>/observations_<n>.json`
+slots. The same SQL slot checks and acceptance manifest matching apply. The
+binary schema keeps missing landmarks distinct from coordinates of zero and
+keeps model-relative and camera-metric references distinct. The v1 validation
+rules still enforce finite coordinates, masks, frame order and visibility.
+Worker readers and the review API check the sealed bytes before using their
+contents. The media broker never grants the raw observations object.
+
+The frame map retains the `frame_map_json` role and legacy filename because
+output validation matches the manifest's `relative_path` to the sealed slot.
+The legacy path is `clips/NNN/frame-map.json`. Graph receipts use
+`nodes/<node>/frame_map_<n>.json`. Both suffixes are enforced by the slot
+rules in `025_recipe_graph.sql` and by the acceptance manifest check. The
+processor hashes the binary bytes it writes. Review and recovery use the
+sealed size and digest, so published JSON files and provenance keep their
+recorded identities. The manifest's `frame_map_schema` still identifies the
+logical v1 document used for validation. The binary message identifies its
+encoding with the unsuffixed `stateaction.frame_map` kind.
+
+Deploy the dual readers before the binary writer. The worker's artifact
+reader, graph output validation and cached-import preparation accept both
+encodings. The browser gets a derived hand-frames JSON view from the review
+API. The media broker does not grant direct reads of frame maps. Cached
+import still derives private object metadata from the slot suffix. Frame-map
+readers select the decoder from the stored bytes. The landing demo keeps its
+own static hand-frame asset.
 
 ## Recipe seal: review video, hand presence and `processing-result.v3` (SA-92)
+
+Live segment outputs keep the `segments_json` role and `segments.json`
+slot for both the whole-recording stage runner and graph node receipts. SQL
+slot rules in `011_stage_runs.sql` and `025_recipe_graph.sql` pin those
+names. New writes use the typed `stateaction.segments` Protobuf. Readers
+validate its projection as the same v1 document and accept historical v1
+JSON. Cached-import v2 documents remain JSON with their original bytes.
+
+Caption workers pin the exact stored segments digest and consume the v1
+projection. FLORA's own JSON inputs, outputs and replay evidence stay in
+their native format. Review and rerun readers verify the sealed bytes and
+preserve failed-window indices, errors and spans. Browser annotation JSON
+and its static demo retain their existing shape.
+
+New captions use the typed `stateaction.captions` Protobuf at the existing
+`captions_json` role and `captions.json` slot. The schema reuses the segment
+producer and scalar types. Rows reference segment IDs and carry one outcome
+with caption text and derived fields for a complete row or an error code for
+a failed or not-captioned row. The exact stored segments digest stays in the
+header. Review and caption download routes return normalized JSON. Historical
+v1 captions and cached-import v2 captions remain readable as JSON. Deploy
+the dual readers before the writer.
+
+New hand-presence outputs use the typed `stateaction.hand_presence`
+Protobuf. The stage slot `hand-presence.json`, graph slot
+`hand_presence.json`, and role `hand_presence_json` remain as pinned in
+`011_stage_runs.sql` and `025_recipe_graph.sql`. Both lanes preserve exact
+frame indices, timestamps and the end-of-stream marker. Acceptance, review
+and stage reruns verify the original size and SHA-256 before decoding.
+Review estimates FPS from frame counts and timestamps and masks failed
+evidence. Search marks an interval as no-hand when both lanes explicitly
+report no hand. The browser receives the normalized JSON projection.
+Historical v1 and cached-import v2 JSON stay readable, and the local demo
+keeps its own fixture. Deploy the dual readers before the writer.
 
 With a recipe, `hand_pose_cpu_v1` is the last stage and seals the job; without one nothing below runs and the output is the unchanged `processing-result.v2` path. The bootstrap of the stage carries `stage: "hand_pose"`, `module`, `recipeSha256` and `priorStages` (the server rows of `segment` and `caption`: state, error code, counts and every completed file with its slot, role, size and SHA-256). The worker takes the recipe from `task-input.v3` after the claim and refuses a digest, module or stage mismatch.
 

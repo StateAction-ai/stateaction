@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package stateaction.review;
+
+import "hand_observations.proto";
+
+message ReviewHandPoints3d {
+  repeated stateaction.artifacts.HandPoint3 joints = 1;
+}
+
+message ReviewHand {
+  string side = 1;
+  repeated stateaction.artifacts.HandPoint2 points = 2;
+  ReviewHandPoints3d points_3d = 3;
+}
+
+message ReviewHandFrame {
+  optional uint64 pts_us = 1;
+  // Present only on the staff recording projection.
+  optional int64 source_frame_id = 2;
+  optional int64 timestamp_ns = 3;
+  repeated ReviewHand hands = 4;
+}
+
+message ReviewHandFrames {
+  stateaction.artifacts.HandObservationRaster raster = 1;
+  repeated ReviewHandFrame frames = 2;
+}
+
+message ReviewHandFramesSuccess {
+  string request_id = 1;
+  ReviewHandFrames data = 2;
+}

@@ -21,6 +21,7 @@ import "package:stera/src/modules/source_integrity/source_journal.dart";
 import "package:stera/src/modules/source_integrity/source_sealer.dart";
 import "package:stera/src/modules/source_integrity/stable_hasher.dart";
 import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
+import "package:stateaction_contracts/stateaction_contracts.dart";
 import "package:stateaction_recorder/stateaction_recorder.dart";
 
 import "../auth/session/fake_better_auth_server.dart";
@@ -81,6 +82,18 @@ class _Backend {
     "missingRequiredRoles": <String>[],
   };
 
+  List<int> _success(String variant, Map<String, Object?> data) =>
+      (RecordingSuccess()
+            ..mergeFromProto3Json({"requestId": recordingId, variant: data}))
+          .writeToBuffer();
+
+  List<int> _uploadSuccess(Map<String, Object?> file) =>
+      (UploadSuccess()..mergeFromProto3Json({
+            "requestId": recordingId,
+            "plan": plan(file),
+          }))
+          .writeToBuffer();
+
   Map<String, Object?> plan(Map f) => {
     "fileId": f["fileId"],
     "recordingId": recordingId,
@@ -97,26 +110,33 @@ class _Backend {
   ({int status, Object? data})? route(
     String method,
     String path,
-    String body,
+    List<int> body,
     Map<String, String> headers,
   ) {
     calls.add("$method $path");
     if (method == "POST" && path == "/api/v1/recordings") {
-      request = jsonDecode(body) as Map<String, Object?>;
+      expect(headers["accept"], "application/x-protobuf");
+      expect(headers["content-type"], "application/x-protobuf");
+      request =
+          RecordingCreate.fromBuffer(body).toProto3Json()
+              as Map<String, Object?>;
       onRegister?.call();
       return (
         status: 201,
-        data: {
+        data: _success("registration", {
           "recording": recording(),
           "collectionPermissionRef": "fixture-r1",
-        },
+        }),
       );
     }
     if (method == "GET" && path == "/api/v1/recordings/$recordingId") {
-      return (status: 200, data: recording());
+      expect(headers["accept"], "application/x-protobuf");
+      return (status: 200, data: _success("recording", recording()));
     }
     if (method == "POST" && path == "/api/v1/recordings/$recordingId/seal") {
-      final seal = jsonDecode(body) as Map<String, Object?>;
+      expect(headers["content-type"], "application/x-protobuf");
+      final seal =
+          RecordingSeal.fromBuffer(body).toProto3Json() as Map<String, Object?>;
       final files = (seal["files"]! as List).cast<Map<String, Object?>>();
       final exact =
           files.length == reserved.length &&
@@ -138,10 +158,15 @@ class _Backend {
         );
       }
       status = "sealed";
-      return (status: 200, data: recording());
+      expect(headers["accept"], "application/x-protobuf");
+      return (status: 200, data: _success("recording", recording()));
     }
     if (method == "POST" && path == "/api/v1/uploads") {
-      final req = jsonDecode(body) as Map<String, Object?>;
+      expect(headers["accept"], "application/x-protobuf");
+      expect(headers["content-type"], "application/x-protobuf");
+      final req =
+          SourceUploadCreate.fromBuffer(body).toProto3Json()
+              as Map<String, Object?>;
       final key = req["clientUploadId"]! as String;
       final file = reserved.putIfAbsent(
         key,
@@ -164,14 +189,21 @@ class _Backend {
       }
       if (corruptNextUploadReply) {
         corruptNextUploadReply = false;
-        return (status: 200, data: plan({...file, "sha256": "0" * 64}));
+        return (
+          status: 200,
+          data: _uploadSuccess({...file, "sha256": "0" * 64}),
+        );
       }
-      return (status: 200, data: plan(file));
+      return (status: 200, data: _uploadSuccess(file));
     }
     final restart = RegExp(
       r"^/api/v1/uploads/([0-9a-f-]{36})/restart$",
     ).firstMatch(path);
     if (method == "POST" && restart != null) {
+      expect(headers["accept"], "application/x-protobuf");
+      expect(headers["content-type"], "application/x-protobuf");
+      final transition = UploadTransition.fromBuffer(body);
+      expect(transition.expectedTransportEpoch, epoch);
       final file = reserved.values
           .where((f) => f["fileId"] == restart.group(1))
           .firstOrNull;
@@ -184,16 +216,18 @@ class _Backend {
         );
       }
       epoch += 1;
-      return (status: 200, data: plan(file));
+      return (status: 200, data: _uploadSuccess(file));
     }
     final single = RegExp(
       r"^/api/v1/uploads/([0-9a-f-]{36})$",
     ).firstMatch(path);
     if (method == "GET" && single != null) {
+      expect(headers["accept"], "application/x-protobuf");
+      expect(body, isEmpty);
       final file = reserved.values
           .where((f) => f["fileId"] == single.group(1))
           .firstOrNull;
-      return file == null ? null : (status: 200, data: plan(file));
+      return file == null ? null : (status: 200, data: _uploadSuccess(file));
     }
     return null;
   }
@@ -400,7 +434,7 @@ void main() {
       expect(roots["session.mcap"], await sessionDir.resolveSymbolicLinks());
       expect(roots["metadata.json"], await sessionDir.resolveSymbolicLinks());
       final manifestRoot = roots.entries.singleWhere(
-        (e) => (e.key! as String).endsWith(".source-manifest.json"),
+        (e) => (e.key! as String).endsWith(".source-manifest.pb"),
       );
       expect(
         manifestRoot.value,
@@ -410,8 +444,9 @@ void main() {
       for (final e in port.enqueued) {
         expect(e["owner"], aliceId);
         expect(e["generation"], port.ownerGeneration);
-        final plan = jsonDecode(e["plan"]! as String) as Map<String, Object?>;
-        expect(plan["recordingId"], _Backend.recordingId);
+        expect(e["planJson"], isNull);
+        final plan = UploadPlan.fromBuffer(e["planProtobuf"]! as List<int>);
+        expect(plan.recordingId, _Backend.recordingId);
       }
       expect(port.calls, contains("resume"));
       expect(

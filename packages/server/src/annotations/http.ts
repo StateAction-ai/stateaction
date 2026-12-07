@@ -1,3 +1,7 @@
+import {
+  decodeMediaGrantRequest,
+  encodeMediaGrantSuccess,
+} from "@stateaction/contracts";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { CatalogError } from "../catalog/errors.js";
@@ -8,12 +12,22 @@ import {
 } from "../datasets/broker.js";
 import type { DatasetAuthenticate } from "../datasets/http.js";
 import { TransportError } from "../transport/errors.js";
-import { errorResponse, readBoundedBytes } from "../transport/http.js";
+import {
+  errorResponse,
+  readBoundedBytes,
+  readBoundedProtobuf,
+} from "../transport/http.js";
 import {
   loadRecordingAnnotations,
   type AnnotationDeps,
 } from "./annotations.js";
 
+import { handFramesResponse } from "./hand-frames-http.js";
+import {
+  acceptsProtobuf,
+  hasProtobufBody,
+  PROTOBUF_MEDIA_TYPE,
+} from "../protobuf-http.js";
 import { loadClipHandFrames } from "./hand-frames.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -66,8 +80,11 @@ export function recordingAnnotationRoutes(deps: AnnotationRouteDeps) {
       headers: Headers,
       requestId: string,
     ) => Promise<Response>,
+    allowProtobufBody = false,
   ): Promise<Response> => {
-    const auth = await deps.authenticate(request, "staff");
+    const auth = await deps.authenticate(request, "staff", {
+      allowProtobufBody,
+    });
     if (!auth.ok) return auth.response;
     const requestId = auth.requestId ?? randomUUID();
     const headers = new Headers(auth.headers);
@@ -128,84 +145,102 @@ export function recordingAnnotationRoutes(deps: AnnotationRouteDeps) {
           query.get("clip") ?? "",
           run !== null,
         );
-        headers.set("content-type", "application/json");
-        return new Response(JSON.stringify({ data, requestId }), { headers });
+        return handFramesResponse(request, data, requestId, headers);
       }),
     read: (request: Request, recordingId: string): Promise<Response> =>
-      guarded(request, recordingId, async (userId, headers, requestId) => {
-        let body: unknown;
-        try {
-          body = JSON.parse(
-            new TextDecoder().decode(await readBoundedBytes(request, 1024)),
-          );
-        } catch (error) {
-          if (error instanceof TransportError) throw error;
-          throw new TransportError("invalid_request", "Body must be JSON");
-        }
-        const role = (body as { role?: unknown } | null)?.role;
-        if (
-          typeof role !== "string" ||
-          !(RECORDING_READ_ROLES as readonly string[]).includes(role)
-        )
-          throw new TransportError(
-            "invalid_request",
-            "role must be recording_mp4",
-          );
-        const query = new URL(request.url).searchParams;
-        const [job, ...duplicates] = query.getAll("job");
-        const run = query.get("run");
-        const clips = query.getAll("clip");
-        const revisions = query.getAll("revision");
-        const clip = clips[0];
-        const revision = Number(revisions[0]);
-        if (clips.length || revisions.length) {
+      guarded(
+        request,
+        recordingId,
+        async (userId, headers, requestId) => {
+          const binary = hasProtobufBody(request);
+          let body: unknown;
+          try {
+            const bytes = await (
+              binary ? readBoundedProtobuf : readBoundedBytes
+            )(request, 1024);
+            body = binary
+              ? decodeMediaGrantRequest(bytes)
+              : JSON.parse(new TextDecoder().decode(bytes));
+          } catch (error) {
+            if (error instanceof TransportError) throw error;
+            throw new TransportError(
+              "invalid_request",
+              binary ? "Malformed protobuf request" : "Body must be JSON",
+            );
+          }
+          const role = (body as { role?: unknown } | null)?.role;
           if (
-            clips.length !== 1 ||
-            revisions.length !== 1 ||
-            !clip ||
-            !UUID.test(clip) ||
-            !job ||
-            run !== null ||
-            !/^[1-9]\d*$/.test(revisions[0]!) ||
-            !Number.isInteger(revision) ||
-            revision > 2147483647
+            typeof role !== "string" ||
+            !(RECORDING_READ_ROLES as readonly string[]).includes(role)
           )
             throw new TransportError(
               "invalid_request",
-              "Invalid clip selection",
+              "role must be recording_mp4",
             );
-        }
-        if (duplicates.length)
-          throw new TransportError("invalid_request", "Invalid expected job");
-        if (
-          (job !== undefined && !UUID.test(job)) ||
-          (run !== null && !UUID.test(run))
-        )
-          throw new TransportError("not_found", "Recording not found");
-        const view = await issueRecordingRead(
-          {
-            pool: deps.pool,
-            signer: deps.signer,
-            ...(deps.recordingMp4MaxBytes
-              ? { maxBytes: deps.recordingMp4MaxBytes }
-              : {}),
-            ...(deps.now ? { now: deps.now } : {}),
-          },
-          {
-            viewerUserId: userId,
-            recordingId,
-            role: "recording_mp4",
-            ...(job === undefined ? {} : { expectedJobId: job }),
-            ...(run === null ? {} : { viewJobId: run }),
-            ...(clip ? { clipSelection: { clipId: clip, revision } } : {}),
-          },
-        );
-        headers.set("content-type", "application/json");
-        return new Response(JSON.stringify({ data: view, requestId }), {
-          status: 200,
-          headers,
-        });
-      }),
+          const query = new URL(request.url).searchParams;
+          const [job, ...duplicates] = query.getAll("job");
+          const run = query.get("run");
+          const clips = query.getAll("clip");
+          const revisions = query.getAll("revision");
+          const clip = clips[0];
+          const revision = Number(revisions[0]);
+          if (clips.length || revisions.length) {
+            if (
+              clips.length !== 1 ||
+              revisions.length !== 1 ||
+              !clip ||
+              !UUID.test(clip) ||
+              !job ||
+              run !== null ||
+              !/^[1-9]\d*$/.test(revisions[0]!) ||
+              !Number.isInteger(revision) ||
+              revision > 2147483647
+            )
+              throw new TransportError(
+                "invalid_request",
+                "Invalid clip selection",
+              );
+          }
+          if (duplicates.length)
+            throw new TransportError("invalid_request", "Invalid expected job");
+          if (
+            (job !== undefined && !UUID.test(job)) ||
+            (run !== null && !UUID.test(run))
+          )
+            throw new TransportError("not_found", "Recording not found");
+          const view = await issueRecordingRead(
+            {
+              pool: deps.pool,
+              signer: deps.signer,
+              ...(deps.recordingMp4MaxBytes
+                ? { maxBytes: deps.recordingMp4MaxBytes }
+                : {}),
+              ...(deps.now ? { now: deps.now } : {}),
+            },
+            {
+              viewerUserId: userId,
+              recordingId,
+              role: "recording_mp4",
+              ...(job === undefined ? {} : { expectedJobId: job }),
+              ...(run === null ? {} : { viewJobId: run }),
+              ...(clip ? { clipSelection: { clipId: clip, revision } } : {}),
+            },
+          );
+          if (binary || acceptsProtobuf(request)) {
+            headers.set("content-type", PROTOBUF_MEDIA_TYPE);
+            return new Response(encodeMediaGrantSuccess(view, requestId), {
+              status: 200,
+              headers,
+            });
+          }
+          headers.set("content-type", "application/json");
+          return new Response(JSON.stringify({ data: view, requestId }), {
+            status: 200,
+            headers,
+          });
+        },
+        true,
+      ),
   };
 }
 export type RecordingAnnotationRoutes = ReturnType<

@@ -75,6 +75,7 @@
         "externalDependencies": [
           "npm:@aws-sdk/client-s3",
           "npm:@aws-sdk/s3-request-presigner",
+          "npm:@bufbuild/protobuf",
           "npm:@renderinc/sdk",
           "npm:@types/node",
           "npm:@types/pg",
@@ -83,7 +84,7 @@
           "npm:pg",
           "npm:server-only",
           "npm:tsx",
-          "npm:typescript"
+          "npm:typescript@5.9.3"
         ]
       }
     ]

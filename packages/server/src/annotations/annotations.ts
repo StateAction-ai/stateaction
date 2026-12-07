@@ -2,8 +2,10 @@ import { executeSql } from "../database.js";
 import type pg from "pg";
 import {
   contractMaxBytes,
+  decodeCaptions,
+  decodeHandPresence,
+  decodeSegments,
   sha256Hex,
-  validateBytes,
   validateValue,
   type DagRunV1,
   type RecordingAnnotations,
@@ -159,7 +161,21 @@ async function readPart(
       "conflict",
       `${part.slot} does not match the stored file digest`,
     );
-  const result = validateBytes(contract, bytes);
+  let result;
+  switch (contract) {
+    case "artifacts.segments.v1":
+    case "artifacts.segments.v2":
+      result = decodeSegments(bytes, contract);
+      break;
+    case "artifacts.captions.v1":
+    case "artifacts.captions.v2":
+      result = decodeCaptions(bytes, contract);
+      break;
+    case "artifacts.hand-presence.v1":
+    case "artifacts.hand-presence.v2":
+      result = decodeHandPresence(bytes, contract);
+      break;
+  }
   if (!result.valid)
     throw new TransportError(
       "conflict",

@@ -2647,6 +2647,7 @@ def run_pipeline(
             )
             if selection is not None and isinstance(plan.get("base"), str):
                 env["STATEACTION_RECIPE_BASE"] = plan["base"]
+                env["STATEACTION_CONTRACT_BASE"] = plan["base"]
             if item["id"] in private_nx:
                 env["NX_SOCKET_DIR"] = str(private_nx[item["id"]]["sock"])
             if item.get("docsChanged"):

@@ -1,3 +1,7 @@
+import {
+  decodeMediaGrantSuccess,
+  encodeMediaGrantRequest,
+} from "@stateaction/contracts";
 import { fixtureAcceptResult } from "../src/jobs/fixtures.js";
 import { ownerPoolFor } from "./harness.js";
 import assert from "node:assert/strict";
@@ -292,6 +296,40 @@ describe("dataset HTTP routes", () => {
     assert.equal(readBody.role, "viewer_rrd");
     assert.equal(readBody.ttlSeconds, 60);
     assert.ok(readBody.url.startsWith("https://objects.test/"));
+    const binaryRead = (user: string, role: string) =>
+      as(user, {
+        method: "POST",
+        headers: { "content-type": "application/x-protobuf" },
+        body: encodeMediaGrantRequest(role),
+      });
+    for (const response of [
+      await r.readDatasetClip(
+        binaryRead(actors.customer, "viewer_rrd"),
+        datasetId,
+        a!.clipId,
+      ),
+      await r.readClip(binaryRead(actors.customer, "viewer_rrd"), a!.clipId),
+    ]) {
+      assert.equal(response.status, 200);
+      assert.equal(
+        response.headers.get("content-type"),
+        "application/x-protobuf",
+      );
+      assert.match(response.headers.get("cache-control")!, /no-store/);
+      const grant = decodeMediaGrantSuccess(
+        new Uint8Array(await response.arrayBuffer()),
+        "viewer_rrd",
+      );
+      assert.deepEqual({ ...grant, expiresAt: readBody.expiresAt }, readBody);
+    }
+    for (const [user, role, status] of [
+      [actors.customer, "clip_mp4", 422],
+      [actors.outsider, "viewer_rrd", 404],
+    ] as const) {
+      const refused = await r.readClip(binaryRead(user, role), a!.clipId);
+      assert.equal(refused.status, status);
+      assert.equal(refused.headers.get("content-type"), "application/json");
+    }
     assert.equal(
       (
         await r.readClip(

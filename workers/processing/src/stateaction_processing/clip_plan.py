@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import urllib.request
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO, Callable
 
 from stateaction_contracts import request_sha256, validate_value
+from stateaction_contracts.clip_plan import encode_clip_plan
 
 from .artifact_types import MANIFEST_NAME, make_output
 from .capture_stream import CaptureStream
@@ -212,10 +212,7 @@ def run(grant: dict[str, Any], context: dict[str, Any]) -> int:
             if plan["state"] == "succeeded":
                 sink.put(make_output("recording_mp4", "recording.mp4", output, None))
             manifest = scratch / MANIFEST_NAME
-            manifest.write_text(
-                json.dumps(plan, sort_keys=True, separators=(",", ":")),
-                encoding="utf-8",
-            )
+            manifest.write_bytes(encode_clip_plan(plan))
             receipt = sink.seal(
                 make_output("result_manifest", MANIFEST_NAME, manifest, None)
             )

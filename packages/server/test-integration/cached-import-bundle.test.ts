@@ -4,8 +4,18 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import {
+  fromBinary,
+  fromJson,
+  toBinary,
+  type JsonValue,
+} from "@bufbuild/protobuf";
 import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import {
+  CaptionsArtifactSchema,
+  decodeSegments,
+  HandPresenceArtifactSchema,
+  SegmentsArtifactSchema,
   segmentId,
   sha256Hex,
   type ImportedCaptions,
@@ -15,12 +25,14 @@ import {
   type SegmentsV1,
 } from "@stateaction/contracts";
 import { checkAnnotations } from "../src/acceptance/service.js";
+import { s3ObjectReader } from "../src/admission/object-reader.js";
 import {
   importCachedProcessing,
   type CachedImport,
 } from "../src/cached-import.js";
 import { outputObjectKey } from "../src/catalog/catalog.js";
 import { seedLocalCatalog, SEED } from "../src/catalog/seed.js";
+import { recordSegmentMark, storedSegmentIds } from "../src/datasets/marks.js";
 import { storageClient } from "../src/storage.js";
 import { admitNextJob } from "../src/jobs/service.js";
 import { confirmStageRerun, planStageRerun } from "../src/jobs/stage-reruns.js";
@@ -40,12 +52,37 @@ async function valid<T>(contract: string): Promise<T> {
     .input.document as T;
 }
 
-async function fixture(root: string, failedCaption = false) {
+function importedFields({
+  schema,
+  producer,
+  ...fields
+}: ImportedSegments | ImportedCaptions | ImportedHandPresence) {
+  // The fixture omits unrecorded settings. Python round-trip tests cover
+  // populated scalar maps and exact projection.
+  return {
+    kind: schema.replace(/\.v2$/, ""),
+    imported: true,
+    ...fields,
+    producer: { ...producer, decoding_params: [], engine: {}, gpu: {} },
+  };
+}
+
+function frameEnd(end: {
+  source_frame_id: string | null;
+  timestamp_ns: string | null;
+}) {
+  return end.source_frame_id === null
+    ? { end_of_stream: true }
+    : { frame: end };
+}
+
+async function fixture(root: string, failedCaption = false, binary = false) {
   const write = async (slot: string, data: unknown) => {
     const path = join(root, slot);
-    const bytes = Buffer.from(
-      typeof data === "string" ? data : JSON.stringify(data),
-    );
+    const bytes =
+      data instanceof Uint8Array
+        ? Buffer.from(data)
+        : Buffer.from(typeof data === "string" ? data : JSON.stringify(data));
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, bytes);
     return sha256Hex(bytes);
@@ -141,7 +178,31 @@ async function fixture(root: string, failedCaption = false) {
       row.start.source_frame_id,
       row.end.source_frame_id,
     );
-  cap.segments_sha256 = await write("segments.json", seg);
+  const segData = binary
+    ? toBinary(
+        SegmentsArtifactSchema,
+        fromJson(SegmentsArtifactSchema, {
+          ...importedFields(seg),
+          windows: {
+            ...seg.windows,
+            failed: seg.windows.failed.map((window) => ({
+              ...window,
+              core_end: frameEnd(window.core_end),
+            })),
+            failed_core_spans: seg.windows.failed_core_spans.map((span) => ({
+              ...span,
+              end: frameEnd(span.end),
+            })),
+          },
+          rows: seg.rows.map((row) => ({
+            ...row,
+            end: frameEnd(row.end),
+            ext: [],
+          })),
+        } as unknown as JsonValue),
+      )
+    : seg;
+  cap.segments_sha256 = await write("segments.json", segData);
   const validCaption = cap.rows.find((row) => row.status === "complete")!;
   cap.rows = seg.rows
     .filter((row) => row.status === "ok")
@@ -154,6 +215,36 @@ async function fixture(root: string, failedCaption = false) {
           }
         : { ...validCaption, segment_id: row.segment_id },
     );
+  const capData = binary
+    ? toBinary(
+        CaptionsArtifactSchema,
+        fromJson(CaptionsArtifactSchema, {
+          ...importedFields(cap),
+          rows: cap.rows.map(({ segment_id, status, error_code, ...row }) => ({
+            segment_id,
+            [status]: status === "complete" ? row : { error_code },
+          })),
+        } as unknown as JsonValue),
+      )
+    : cap;
+  const handData = binary
+    ? toBinary(
+        HandPresenceArtifactSchema,
+        fromJson(HandPresenceArtifactSchema, {
+          ...importedFields(hand),
+          lanes: Object.fromEntries(
+            Object.entries(hand.lanes).map(([side, spans]) => [
+              side,
+              spans.map((span) => ({
+                ...span,
+                state: `HAND_PRESENCE_STATE_${span.state.toUpperCase()}`,
+                end: frameEnd(span.end),
+              })),
+            ]),
+          ),
+        } as unknown as JsonValue),
+      )
+    : hand;
   const frames = hand.frame_count;
   const manifest: CachedImport = {
     schema: "stateaction.cached-processing-import.v1",
@@ -173,8 +264,8 @@ async function fixture(root: string, failedCaption = false) {
     projection: {
       "source-manifest.json": sourceHash,
       "segments.json": cap.segments_sha256,
-      "captions.json": await write("captions.json", cap),
-      "hand-presence.json": await write("hand-presence.json", hand),
+      "captions.json": await write("captions.json", capData),
+      "hand-presence.json": await write("hand-presence.json", handData),
     },
   };
   await write("import.json", manifest);
@@ -387,91 +478,139 @@ test("live and import acceptance reject producers from the other path", async ()
   });
 });
 
-test("cached import v2 pins explicitly declared originating recipe provenance", async () => {
-  const db = await freshDatabase();
-  const bucket = await freshBucket();
-  const client = storageClient(bucket.config, 60_000);
-  const root = await mkdtemp(join(tmpdir(), "stateaction-import-recipe-test-"));
-  try {
-    await seedLocalCatalog(db.owner);
-    const { manifest, write } = await fixture(root, true);
-    const originatingRecipe = {
-      kind: "recipe",
-      recipe_id: "indego_hosted_canary@1",
-      recipe_sha256: "a".repeat(64),
-    };
-    const v2 = {
-      ...manifest,
-      schema: "stateaction.cached-processing-import.v2",
-      originatingRecipe,
-    };
-    const options = {
-      pool: db.owner,
-      config: bucket.config,
-      client,
-      root,
-      staffEmail: SEED.users.staff.email,
-      approve: false,
-      hosted: false,
-    };
-    await write("import.json", {
-      ...v2,
-      originatingRecipe: { ...originatingRecipe, recipe_sha256: "invalid" },
-    });
-    await assert.rejects(importCachedProcessing(options), {
-      code: "schema_violation",
-    });
-    await write("import.json", v2);
-    assert.equal((await importCachedProcessing(options)).replayed, false);
-    assert.equal((await importCachedProcessing(options)).replayed, true);
-    const operations = await getClipOperations(
-      db.app,
-      SEED.users.staff.id,
-      manifest.recordingId,
-      manifest.recordingId,
+for (const binary of [false, true]) {
+  test(`cached import v2 preserves declared provenance with ${binary ? "binary" : "JSON"} sidecars`, async () => {
+    const db = await freshDatabase();
+    const bucket = await freshBucket();
+    const client = storageClient(bucket.config, 60_000);
+    const root = await mkdtemp(
+      join(tmpdir(), "stateaction-import-recipe-test-"),
     );
-    assert.equal(operations?.status, "partially_complete");
-    const counts = await db.app.query(
-      "SELECT failed_window_count, caption_failed_count FROM jobs WHERE id = $1",
-      [manifest.jobId],
-    );
-    assert.deepEqual(counts.rows, [
-      {
-        failed_window_count: manifest.counts.failedWindows,
-        caption_failed_count: 1,
-      },
-    ]);
-    const caption = operations.stages.find(({ stage }) => stage === "caption");
-    assert.equal(caption?.importedEvidence?.model, "Test captioner");
-    assert.equal(caption.latest, null);
-    assert.deepEqual(caption.attempts, []);
-    const { rows } = await db.app.query(
-      "SELECT originating_recipe_ref FROM cached_processing_imports WHERE job_id = $1",
-      [manifest.jobId],
-    );
-    assert.deepEqual(rows, [
-      {
-        originating_recipe_ref: {
-          kind: originatingRecipe.kind,
-          recipeId: originatingRecipe.recipe_id,
-          recipeSha256: originatingRecipe.recipe_sha256,
+    try {
+      await seedLocalCatalog(db.owner);
+      const { manifest, write } = await fixture(root, true, binary);
+      const originatingRecipe = {
+        kind: "recipe",
+        recipe_id: "indego_hosted_canary@1",
+        recipe_sha256: "a".repeat(64),
+      };
+      const v2 = {
+        ...manifest,
+        schema: "stateaction.cached-processing-import.v2",
+        originatingRecipe,
+      };
+      const options = {
+        pool: db.owner,
+        config: bucket.config,
+        client,
+        root,
+        staffEmail: SEED.users.staff.email,
+        approve: false,
+        hosted: false,
+      };
+      await write("import.json", {
+        ...v2,
+        originatingRecipe: { ...originatingRecipe, recipe_sha256: "invalid" },
+      });
+      await assert.rejects(importCachedProcessing(options), {
+        code: "schema_violation",
+      });
+      if (binary) {
+        const original = await readFile(join(root, "captions.json"));
+        const message = fromBinary(CaptionsArtifactSchema, original);
+        message.segmentsSha256 = "f".repeat(64);
+        const captionHash = await write(
+          "captions.json",
+          toBinary(CaptionsArtifactSchema, message),
+        );
+        await write("import.json", {
+          ...v2,
+          projection: { ...v2.projection, "captions.json": captionHash },
+        });
+        await assert.rejects(
+          importCachedProcessing(options),
+          /captions_segments_mismatch/,
+        );
+        await write("captions.json", original);
+      }
+      await write("import.json", v2);
+      assert.equal((await importCachedProcessing(options)).replayed, false);
+      assert.equal((await importCachedProcessing(options)).replayed, true);
+      const segments = decodeSegments(
+        await readFile(join(root, "segments.json")),
+        "artifacts.segments.v2",
+      );
+      assert.ok(segments.valid);
+      const segment = (segments.value as ImportedSegments).rows[0];
+      assert.ok(segment);
+      const mark = await recordSegmentMark(
+        db.app,
+        storedSegmentIds(db.app, s3ObjectReader(bucket.config, { client })),
+        {
+          recordingId: manifest.recordingId,
+          segmentId: segment.segment_id,
+          reviewerUserId: SEED.users.staff.id,
+          command: {
+            markId: randomUUID(),
+            jobId: manifest.jobId,
+            segmentsSha256: manifest.projection["segments.json"],
+            expectedRevision: 0,
+            verdict: "good",
+          },
         },
-      },
-    ]);
-    await write("import.json", {
-      ...v2,
-      originatingRecipe: {
-        ...originatingRecipe,
-        recipe_sha256: "b".repeat(64),
-      },
-    });
-    await assert.rejects(importCachedProcessing(options), /different import/);
-  } finally {
-    client.destroy();
-    await Promise.all([
-      db.close(),
-      bucket.remove(),
-      rm(root, { recursive: true, force: true }),
-    ]);
-  }
-});
+      );
+      assert.equal(mark.revision, 1);
+      const operations = await getClipOperations(
+        db.app,
+        SEED.users.staff.id,
+        manifest.recordingId,
+        manifest.recordingId,
+      );
+      assert.equal(operations?.status, "partially_complete");
+      const counts = await db.app.query(
+        "SELECT failed_window_count, caption_failed_count FROM jobs WHERE id = $1",
+        [manifest.jobId],
+      );
+      assert.deepEqual(counts.rows, [
+        {
+          failed_window_count: manifest.counts.failedWindows,
+          caption_failed_count: 1,
+        },
+      ]);
+      const caption = operations.stages.find(
+        ({ stage }) => stage === "caption",
+      );
+      assert.equal(caption?.importedEvidence?.model, "Test captioner");
+      assert.equal(caption.latest, null);
+      assert.deepEqual(caption.attempts, []);
+      const { rows } = await db.app.query(
+        "SELECT originating_recipe_ref FROM cached_processing_imports WHERE job_id = $1",
+        [manifest.jobId],
+      );
+      assert.deepEqual(rows, [
+        {
+          originating_recipe_ref: {
+            kind: originatingRecipe.kind,
+            recipeId: originatingRecipe.recipe_id,
+            recipeSha256: originatingRecipe.recipe_sha256,
+          },
+        },
+      ]);
+      await write("import.json", {
+        ...v2,
+        originatingRecipe: {
+          ...originatingRecipe,
+          recipe_sha256: "b".repeat(64),
+        },
+      });
+      await assert.rejects(importCachedProcessing(options), /different import/);
+    } finally {
+      client.destroy();
+      await Promise.all([
+        db.close(),
+        bucket.remove(),
+        rm(root, { recursive: true, force: true }),
+      ]);
+    }
+  });
+}

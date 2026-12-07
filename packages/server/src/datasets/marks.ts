@@ -2,7 +2,7 @@ import { executeSql } from "../database.js";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, max } from "drizzle-orm";
 import { segmentMarks } from "../db/schema/review.js";
-import { sha256Hex } from "@stateaction/contracts";
+import { decodeSegments, sha256Hex } from "@stateaction/contracts";
 import type {
   SegmentMark,
   SegmentMarkCommand,
@@ -49,12 +49,17 @@ export function storedSegmentIds(
   return async ({ jobId, segmentsSha256 }) => {
     const hit = cache.get(`${jobId}:${segmentsSha256}`);
     if (hit) return hit;
-    const { rows } = await executeSql<{ object_key: string; size: string }>(
+    const { rows } = await executeSql<{
+      object_key: string;
+      size: string;
+      job_kind: string;
+    }>(
       pool,
-      `SELECT object_key, size_bytes::text AS size FROM files
-       WHERE job_id = $1 AND role = 'segments_json' AND purpose = 'output'
-         AND sha256 = $2 AND state IN ('completed', 'verified')
-       ORDER BY created_at DESC, id DESC LIMIT 1`,
+      `SELECT f.object_key, f.size_bytes::text AS size, j.kind AS job_kind
+       FROM files f JOIN jobs j ON j.id = f.job_id
+       WHERE f.job_id = $1 AND f.role = 'segments_json' AND f.purpose = 'output'
+         AND f.sha256 = $2 AND f.state IN ('completed', 'verified')
+       ORDER BY f.created_at DESC, f.id DESC LIMIT 1`,
       [jobId, segmentsSha256],
     );
     const file = rows[0];
@@ -71,17 +76,17 @@ export function storedSegmentIds(
       sha256Hex(bytes) !== segmentsSha256
     )
       throw new CatalogError("conflict", "Segments file failed verification");
-    const ids = new Set<string>();
-    try {
-      const doc = JSON.parse(new TextDecoder().decode(bytes)) as {
-        rows?: { segment_id?: unknown }[];
-      };
-      if (!Array.isArray(doc.rows)) throw new Error("rows");
-      for (const row of doc.rows)
-        if (typeof row?.segment_id === "string") ids.add(row.segment_id);
-    } catch {
+    const contract =
+      file.job_kind === "cached_import"
+        ? "artifacts.segments.v2"
+        : "artifacts.segments.v1";
+    const result = decodeSegments(bytes, contract);
+    if (!result.valid)
       throw new CatalogError("conflict", "Segments file failed verification");
-    }
+    const { rows: segments } = result.value as {
+      rows: { segment_id: string }[];
+    };
+    const ids = new Set(segments.map((row) => row.segment_id));
     if (cache.size >= 8) cache.delete(cache.keys().next().value as string);
     cache.set(`${jobId}:${segmentsSha256}`, ids);
     return ids;

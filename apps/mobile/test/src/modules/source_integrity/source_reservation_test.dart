@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
+import "package:stateaction_contracts/stateaction_contracts.dart";
 import "package:stera/src/core/contracts/published_contracts.dart";
 import "package:stera/src/modules/source_integrity/closed_source_ack.dart";
 import "package:stera/src/modules/source_integrity/posix_fd_hash_backend.dart";
@@ -100,11 +101,10 @@ void main() {
         .toSet();
     expect(ids, server.values.toSet());
     expect(ids, hasLength(3));
-    final manifest =
-        jsonDecode(File(plan.manifestPath).readAsStringSync()) as Map;
-    final listed = (manifest["files"] as List).map(
-      (f) => (f as Map)["file_id"],
+    final manifest = RecordingSource.fromBuffer(
+      File(plan.manifestPath).readAsBytesSync(),
     );
+    final listed = manifest.files.map((f) => f.fileId);
     expect(listed.toSet(), server.values.toSet()..remove(_manifestId(j)));
     expect(manifest.toString(), isNot(contains(_manifestId(j)!)));
     // Local planning ids never reach the wire.
@@ -122,7 +122,7 @@ void main() {
         requests.clear();
         if (journalFile.existsSync()) journalFile.deleteSync();
         for (final f in temp.listSync().whereType<File>().where(
-          (f) => f.path.endsWith(".source-manifest.json"),
+          (f) => f.path.endsWith(".source-manifest.pb"),
         )) {
           f.deleteSync();
         }

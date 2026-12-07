@@ -1,3 +1,5 @@
+import { decodeMediaGrantSuccess } from "@stateaction/contracts";
+import { reviewClipRoutes } from "../src/datasets/http.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -322,6 +324,32 @@ test("review browsing scopes selected results, search, membership and signed pos
     (await issueReviewClipPoster(broker, customer)).url,
     "https://objects.invalid/poster",
   );
+  const posters = reviewClipRoutes({
+    ...broker,
+    reader: undefined as never,
+    authenticate: async () => ({
+      ok: true,
+      principal: { userId: customer.viewerUserId },
+    }),
+  });
+  const show = (headers: Record<string, string> = {}) =>
+    posters.poster(
+      new Request("http://x/poster?dataset=" + customer.datasetId, {
+        headers,
+      }),
+      customer.clipId,
+    );
+  const json = (await (await show()).json()).data;
+  const wire = await show({ accept: "application/x-protobuf" });
+  assert.equal(wire.headers.get("content-type"), "application/x-protobuf");
+  assert.match(wire.headers.get("cache-control")!, /no-store/);
+  const grant = decodeMediaGrantSuccess(
+    new Uint8Array(await wire.arrayBuffer()),
+    "thumbnail_jpeg",
+  );
+  assert.deepEqual({ ...grant, expiresAt: json.expiresAt }, json);
+  assert.equal(signed, 3);
+  signed = 1;
   await db.app.query(
     `INSERT INTO clip_result_selections (clip_id, seq, job_id, selected_by, reason, kind)
      VALUES ($1, 2, $2, $3, 'Fixture reselection', 'manual')`,

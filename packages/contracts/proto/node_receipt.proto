@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package stateaction.capture;
+
+import "recording.proto";
+import "result_manifest.proto";
+
+option java_multiple_files = true;
+
+// A successful recipe node's receipt commits to the exact stored bytes.
+message NodeReceipt {
+  // The stored discriminator is stateaction.recipe-node-receipt.
+  string kind = 1;
+  string job_id = 2;
+  string recipe_ref = 3;
+  string recipe_sha256 = 4;
+  string node_id = 5;
+  string module = 6;
+  string recording_id = 7;
+  string source_file_id = 8;
+  string source_manifest_sha256 = 9;
+  string source_sha256 = 10;
+  string claim_ref = 11;
+  string execution_ref = 12;
+  NodeReceiptBinding binding = 13;
+  optional string clip_id = 14;
+  oneof observed_gpu_value {
+    string observed_gpu = 15;
+    // The explicit null marker is always true.
+    bool observed_gpu_null = 16;
+  }
+  string request_sha256 = 17;
+  string status = 18;
+  repeated NodeReceiptPort outputs = 19;
+  repeated GraphResultCount counts = 20;
+  NodeReceiptHandMetadata hand_metadata = 21;
+}
+
+message NodeReceiptBinding {
+  string mode = 1;
+  string module_lock_sha256 = 2;
+  string definition_sha256 = 3;
+  string image_sha256 = 4;
+  string code_revision = 5;
+  optional string function_id = 6;
+  optional string definition_id = 7;
+  optional string image_id = 8;
+  optional string volume_manifest_sha256 = 9;
+  optional string model_sha256 = 10;
+  optional string prompt_sha256 = 11;
+  optional string model_revision = 12;
+  optional string volume_name = 13;
+  optional uint32 volume_version = 14;
+  optional string definition_format = 15;
+  optional string params_sha256 = 16;
+  oneof gpu_value {
+    string gpu = 17;
+    // The explicit null marker is always true.
+    bool gpu_null = 18;
+  }
+  optional uint32 max_containers = 19;
+  optional uint32 max_billed_seconds = 20;
+  optional uint32 micro_usd_per_cpu_second = 21;
+  optional uint32 micro_usd_per_gpu_second = 22;
+  optional uint32 max_cpu_milli = 23;
+  optional uint32 max_memory_mib = 24;
+  optional string app_name = 25;
+  optional string environment = 26;
+}
+
+message NodeReceiptPort {
+  string port = 1;
+  string kind = 2;
+  repeated NodeReceiptFile files = 3;
+}
+
+message NodeReceiptFile {
+  string logical_file = 1;
+  string name = 2;
+  uint64 size_bytes = 3;
+  string sha256 = 4;
+}
+
+message NodeReceiptHandMetadata {
+  GraphResultProvenance provenance = 1;
+  repeated GraphResultCheck checks = 2;
+  repeated GraphResultSource verified_sources = 3;
+  // The receipt chunk has no files field. Graph publication resolves the
+  // final IDs from the separately corroborated output inventory.
+  repeated GraphResultChunk clips = 4;
+  repeated string limitations = 5;
+  optional bool metric_accuracy_validated = 6;
+  GraphResultAttestation attestation = 7;
+  SimulationProvenance simulation = 8;
+}

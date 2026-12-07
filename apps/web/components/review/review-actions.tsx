@@ -7,18 +7,21 @@ import type {
   ClipReviewReceipt,
   ClipReviewStateV2,
 } from "@stateaction/server/datasets";
+import {
+  decodeDatasetCreated,
+  decodeDatasetPicker,
+  encodeDatasetCreate,
+} from "@stateaction/contracts/dataset-browser";
+import { encodeReviewDecisionCommand } from "@stateaction/contracts/review-commands";
 import { browserApi, BrowserApiError } from "../data-browser/client";
+import { postReviewCommand } from "../../lib/review/command-client";
 
 const BUTTON =
   "min-h-11 rounded-lg border border-line bg-white px-3 text-sm font-semibold hover:bg-field disabled:opacity-50";
 const FIELD =
   "min-h-11 min-w-0 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm";
 type Dataset = ClipReviewStateV2["availableDatasets"][number];
-type PickerResults = {
-  matches: Dataset[];
-  saved: Dataset[];
-  exactMatch: boolean;
-};
+type PickerResults = ReturnType<typeof decodeDatasetPicker>;
 type Preferences = {
   recent: string[];
   pinned: string[];
@@ -193,7 +196,8 @@ export function ReviewActions({
   useEffect(() => {
     if (!ready || !savedParams) return;
     const controller = new AbortController();
-    void browserApi<PickerResults>(pickerPath + "?" + savedParams, {
+    void browserApi(pickerPath + "?" + savedParams, {
+      protobuf: { decode: decodeDatasetPicker },
       signal: controller.signal,
     })
       .then(({ saved }) => {
@@ -208,7 +212,8 @@ export function ReviewActions({
     const controller = new AbortController();
     const timeout = setTimeout(() => {
       const params = new URLSearchParams({ q: searchTerm });
-      void browserApi<PickerResults>(pickerPath + "?" + params, {
+      void browserApi(pickerPath + "?" + params, {
+        protobuf: { decode: decodeDatasetPicker },
         signal: controller.signal,
       })
         .then((results) => {
@@ -279,10 +284,13 @@ export function ReviewActions({
     setBusy(true);
     setError("");
     try {
-      const dataset = await browserApi<{ datasetId: string; revision: number }>(
-        "/api/v1/datasets",
-        { method: "POST", body: { datasetId: crypto.randomUUID(), name } },
-      );
+      const dataset = await browserApi("/api/v1/datasets", {
+        method: "POST",
+        protobuf: {
+          body: encodeDatasetCreate({ datasetId: crypto.randomUUID(), name }),
+          decode: decodeDatasetCreated,
+        },
+      });
       setAddedDatasets((previous) => [
         ...previous,
         { ...dataset, name, member: false, shared: false },
@@ -354,9 +362,10 @@ export function ReviewActions({
       selectionRevision: state.selectionRevision,
     };
     try {
-      const receipt = await browserApi<ClipReviewReceipt>(
+      const receipt = await postReviewCommand(
+        "decision",
         decisionPath(state.clipId),
-        { method: "POST", body: command },
+        encodeReviewDecisionCommand(command),
       );
       const undoable = action.action === "add" || action.action === "reject";
       const nextNotice: Notice | null = undoable
@@ -426,9 +435,10 @@ export function ReviewActions({
     if (!notice || busy) return;
     setBusy(true);
     try {
-      const response = await browserApi<ClipReviewReceipt>(
+      const response = await postReviewCommand(
+        "decision",
         decisionPath(notice.clipId),
-        { method: "POST", body: notice.undo },
+        encodeReviewDecisionCommand(notice.undo),
       );
       if (notice.clipId === state.clipId) {
         onUpdated(response);

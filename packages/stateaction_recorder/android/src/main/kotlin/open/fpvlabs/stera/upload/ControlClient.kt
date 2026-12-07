@@ -1,10 +1,16 @@
 package open.fpvlabs.stera.upload
 
+import com.google.protobuf.InvalidProtocolBufferException
 import java.io.IOException
 import java.util.Locale
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import stateaction.capture.Me
+import stateaction.capture.PartReceipt
+import stateaction.capture.PartsReceipts
+import stateaction.capture.PartsSign
+import stateaction.capture.UploadSuccess
+import stateaction.capture.UploadTransition
 
 /**
  * Exact-origin rules. Production and Tailscale/Render origins must be HTTPS.
@@ -232,7 +238,15 @@ class ControlClient(
         ControlClient(origin, expectedOwnerId, jar, transport, token, partSize).also { it.pinnedEpoch = pinnedEpoch }
 
     fun me(): MeResult {
-        val data = request("GET", "/api/v1/me", null)
+        val response = request("GET", "/api/v1/me", UploadControlCodec.MEDIA_TYPE, null)
+        if (jar.lease(expectedOwnerId, origin)?.epoch != pinnedEpoch) {
+            throw ControlException(ControlKind.STALE_SESSION, 0, "session_changed")
+        }
+        if (UploadControlCodec.MEDIA_TYPE.equals(response.contentType?.substringBefore(';')?.trim(), ignoreCase = true)) {
+            return protobufMe(response)
+        }
+        val data = json(response).optJSONObject("data")
+            ?: throw ControlException(ControlKind.PERMANENT, response.status, "malformed_envelope")
         try {
             val user = data.getJSONObject("user")
             val access = data.getJSONObject("access")
@@ -245,58 +259,91 @@ class ControlClient(
         }
     }
 
-    fun getPlan(fileId: String): UploadPlan = plan(request("GET", "/api/v1/uploads/${id(fileId)}", null))
+    private fun protobufMe(response: HttpResponse): MeResult {
+        fun malformed(): Nothing = throw ControlException(ControlKind.PERMANENT, response.status, "malformed_me")
+        if (response.body.size > 16 * 1024) malformed()
+        val me = try {
+            Me.parseFrom(response.body)
+        } catch (_: InvalidProtocolBufferException) {
+            malformed()
+        }
+        val user = me.user
+        val access = me.access
+        val roles = access.rolesList
+        val active = access.status == "active"
+        val canonicalRoles = listOf("collector", "staff", "customer")
+        if (!isUuid(me.requestId) || !me.hasUser() || !me.hasAccess() || !me.hasSession() ||
+            !Regex("^[A-Za-z0-9][A-Za-z0-9._~:-]{0,127}$").matches(user.id) ||
+            user.email.codePointCount(0, user.email.length) > 320 || !Regex("^[^@]+@[^@]+$").matches(user.email) ||
+            !user.hasName() || user.name.codePointCount(0, user.name.length) > 256 ||
+            Rfc3339.parse(me.session.expiresAt) == null ||
+            access.status !in setOf("active", "pending", "disabled") ||
+            active != roles.isNotEmpty() || roles != canonicalRoles.filter { it in roles }
+        ) malformed()
+        return MeResult(user.id, active && "collector" in roles)
+    }
 
-    fun reconcile(fileId: String, epoch: Int): UploadPlan = plan(transition(fileId, "reconcile", epoch))
+    fun getPlan(fileId: String): UploadPlan =
+        plan(upload("GET", "/api/v1/uploads/${id(fileId)}", null, UploadSuccess.DataCase.PLAN))
 
-    fun complete(fileId: String, epoch: Int): UploadPlan = plan(transition(fileId, "complete", epoch))
+    fun reconcile(fileId: String, epoch: Int): UploadPlan = transition(fileId, "reconcile", epoch)
+
+    fun complete(fileId: String, epoch: Int): UploadPlan = transition(fileId, "complete", epoch)
 
     /** Signs 1..32 part numbers; the answer is checked against the frozen [plan]. */
     fun sign(plan: UploadPlan, parts: List<Int>, allowPlainHttp: Boolean): List<SignedPart> {
-        val body = JSONObject().put("expectedTransportEpoch", plan.transportEpoch)
-            .put("partNumbers", JSONArray(parts))
-        val data = request("POST", "/api/v1/uploads/${id(plan.fileId)}/parts/sign", body)
+        val body = PartsSign.newBuilder().setExpectedTransportEpoch(plan.transportEpoch).addAllPartNumbers(parts)
+        val data = upload(
+            "POST", "/api/v1/uploads/${id(plan.fileId)}/parts/sign",
+            body.build().toByteArray(), UploadSuccess.DataCase.SIGNED,
+        ).signed
         try {
-            return SignedPart.parseAll(data, plan, parts, allowPlainHttp)
+            return SignedPart.parseAll(UploadControlCodec.signed(data), plan, parts, allowPlainHttp)
         } catch (e: PlanException) {
             throw ControlException(ControlKind.PERMANENT, 200, e.code)
         }
     }
 
     fun receipts(plan: UploadPlan, receipts: List<ReceiptEntry>) {
-        val arr = JSONArray()
+        val body = PartsReceipts.newBuilder().setExpectedTransportEpoch(plan.transportEpoch)
         for (r in receipts) {
-            arr.put(JSONObject().put("partNumber", r.partNumber).put("etag", r.etag).put("sizeBytes", r.sizeBytes.toString()))
+            body.addReceipts(PartReceipt.newBuilder().setPartNumber(r.partNumber).setEtag(r.etag).setSizeBytes(r.sizeBytes))
         }
-        request(
+        val result = upload(
             "PUT", "/api/v1/uploads/${id(plan.fileId)}/parts/receipts",
-            JSONObject().put("expectedTransportEpoch", plan.transportEpoch).put("receipts", arr),
-        )
+            body.build().toByteArray(), UploadSuccess.DataCase.RECEIPTS,
+        ).receipts
+        UploadControlCodec.validateReceipts(result, plan, receipts)
     }
 
-    private fun transition(fileId: String, name: String, epoch: Int): JSONObject =
-        request("POST", "/api/v1/uploads/${id(fileId)}/$name", JSONObject().put("expectedTransportEpoch", epoch))
+    private fun transition(fileId: String, name: String, epoch: Int): UploadPlan {
+        val body = UploadTransition.newBuilder().setExpectedTransportEpoch(epoch).build().toByteArray()
+        return plan(upload("POST", "/api/v1/uploads/${id(fileId)}/" + name, body, UploadSuccess.DataCase.PLAN))
+    }
+
+    private fun upload(method: String, path: String, body: ByteArray?, expected: UploadSuccess.DataCase): UploadSuccess =
+        UploadControlCodec.decode(request(method, path, UploadControlCodec.MEDIA_TYPE, body), expected)
 
     private fun id(fileId: String): String {
         if (!isUuid(fileId)) throw ControlException(ControlKind.PERMANENT, 0, "bad_file_id")
         return fileId
     }
 
-    private fun plan(data: JSONObject): UploadPlan = try {
-        UploadPlan.fromJson(data, partSize)
+    private fun plan(success: UploadSuccess): UploadPlan = try {
+        UploadPlan.fromJson(UploadControlCodec.plan(success.plan), partSize)
     } catch (e: PlanException) {
         throw ControlException(ControlKind.PERMANENT, 200, e.code)
     }
 
-    private fun request(method: String, path: String, body: JSONObject?): JSONObject {
+    private fun request(method: String, path: String, mediaType: String, body: ByteArray?): HttpResponse {
         cancel.check()
         val headers = LinkedHashMap<String, String>()
-        headers["accept"] = "application/json"
+        headers["accept"] = mediaType
         headers["x-stateaction-client"] = "android"
         if (method != "GET") {
             // Better Auth refuses cookie-bearing mutations without the exact backend Origin.
             headers["origin"] = origin
-            headers["content-type"] = "application/json"
+            headers["content-type"] = mediaType
         }
         val lease = synchronized(this) {
             val l = jar.lease(expectedOwnerId, origin)
@@ -310,7 +357,7 @@ class ControlClient(
         }
         jar.cookieHeader(lease, path)?.let { headers["cookie"] = it }
         val resp = try {
-            transport.control(method, origin + path, headers, body?.toString()?.toByteArray(Charsets.UTF_8), cancel)
+            transport.control(method, origin + path, headers, body, cancel)
         } catch (e: CancelledException) {
             throw e
         } catch (e: IOException) {
@@ -319,15 +366,8 @@ class ControlClient(
         // Rotated cookies are applied even on failure (a 401 may clear them).
         jar.ingest(lease, resp.setCookies)
         if (resp.body.size > Limits.MAX_CONTROL_RESPONSE_BYTES) throw ControlException(ControlKind.PERMANENT, resp.status, "response_too_large")
-        val json = try {
-            if (resp.body.isEmpty()) JSONObject() else JSONObject(String(resp.body, Charsets.UTF_8))
-        } catch (e: JSONException) {
-            JSONObject()
-        }
-        if (resp.status in 200..299) {
-            return json.optJSONObject("data") ?: throw ControlException(ControlKind.PERMANENT, resp.status, "malformed_envelope")
-        }
-        val err = json.optJSONObject("error")
+        if (resp.status in 200..299) return resp
+        val err = json(resp).optJSONObject("error")
         val code = err?.optString("code", "")?.takeIf { it.matches(Regex("^[a-z_]{1,40}$")) } ?: "control_failed"
         val retryable = err?.optBoolean("retryable", false) ?: false
         val kind = when {
@@ -339,5 +379,11 @@ class ControlClient(
             else -> ControlKind.PERMANENT
         }
         throw ControlException(kind, resp.status, code)
+    }
+
+    private fun json(response: HttpResponse): JSONObject = try {
+        if (response.body.isEmpty()) JSONObject() else JSONObject(String(response.body, Charsets.UTF_8))
+    } catch (_: JSONException) {
+        JSONObject()
     }
 }

@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package stateaction.capture;
+
+option java_multiple_files = true;
+
+message Device {
+  string model = 1;
+  string os_version = 2;
+  string app_version = 3;
+}
+
+message ProvenanceSource {
+  string status = 1;
+  optional string label = 2;
+}
+
+message Provenance {
+  ProvenanceSource camera = 1;
+  ProvenanceSource encoder = 2;
+  ProvenanceSource clock = 3;
+}
+
+message SimulationProvenance {
+  string qualification = 1;
+  string mapped_timeline_semantics = 2;
+  optional bool production_qualified = 3;
+  Provenance provenance = 4;
+}
+
+message RecordingCreate {
+  string client_recording_id = 1;
+  string capture_format = 2;
+  string rgb_profile = 3;
+  string started_at = 4;
+  Device device = 5;
+  SimulationProvenance simulation = 6;
+}
+
+message InventoryFile {
+  string file_id = 1;
+  string role = 2;
+  uint64 size_bytes = 3;
+  string sha256 = 4;
+  optional bool required = 5;
+}
+
+message RecordingSeal {
+  repeated InventoryFile files = 1;
+}
+
+message RecordingFile {
+  string file_id = 1;
+  string role = 2;
+  uint64 size_bytes = 3;
+  string sha256 = 4;
+  optional bool required = 5;
+  string state = 6;
+}
+
+message Recording {
+  string recording_id = 1;
+  string client_recording_id = 2;
+  string owner_user_id = 3;
+  string status = 4;
+  string rgb_profile = 5;
+  string created_at = 6;
+  repeated RecordingFile files = 7;
+  repeated string missing_required_roles = 8;
+  SimulationProvenance simulation = 9;
+}
+
+message RecordingRegistration {
+  Recording recording = 1;
+  string collection_permission_ref = 2;
+}
+
+message RecordingSuccess {
+  string request_id = 1;
+  oneof data {
+    RecordingRegistration registration = 2;
+    Recording recording = 3;
+  }
+}

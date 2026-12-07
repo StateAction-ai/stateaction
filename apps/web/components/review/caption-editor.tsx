@@ -8,6 +8,11 @@ import type {
 } from "@stateaction/server/datasets";
 import type { Card } from "../../lib/review/types";
 import { browserApi, BrowserApiError } from "../data-browser/client";
+import {
+  decodeCaptionHistory,
+  encodeCaptionCorrectionCommand,
+} from "@stateaction/contracts/review-commands";
+import { postReviewCommand } from "../../lib/review/command-client";
 
 const BUTTON =
   "min-h-11 rounded-lg border border-line bg-white px-2.5 text-xs font-semibold hover:bg-field disabled:opacity-50";
@@ -79,6 +84,7 @@ export function CaptionEditor({
       try {
         const rows = await browserApi<CaptionCorrection[]>(
           historyPath + (before === undefined ? "" : "&before=" + before),
+          { protobuf: { decode: decodeCaptionHistory } },
         );
         setHistory((previous) =>
           before === undefined ? rows : [...(previous ?? []), ...rows],
@@ -133,9 +139,11 @@ export function CaptionEditor({
         expectedMarkRevision: markRevision,
         ...(action === "edit" ? { action, text: trimmed } : { action }),
       };
-      const { correction: response } = await browserApi<{
-        correction: CaptionCorrection;
-      }>(path, { method: "POST", body: command });
+      const { correction: response } = await postReviewCommand(
+        "caption",
+        path,
+        encodeCaptionCorrectionCommand(command),
+      );
       setHistory([response, ...prior]);
       setEditing(false);
       setSaved(action !== "undo");

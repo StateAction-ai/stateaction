@@ -2,12 +2,17 @@
 
 import asyncio
 import json
+import os
 import re
 from functools import cache
 
 from modal._utils.async_utils import synchronize_api
 from modal._utils.function_utils import _create_input
 from modal_proto import api_pb2 as wire
+from stateaction_contracts.node_process import (
+    MODAL_BOOTSTRAP_MAX_BYTES,
+    encode_modal_bootstrap,
+)
 from stateaction_contracts.validate import _api_dir
 from stateaction_modal_verifier.verifier import (
     Bounds,
@@ -21,7 +26,7 @@ from .config import HAND_POSE, modal_credentials
 from .modal_controller import SpawnCancelled, SpawnNotSent
 from .results import call_id_valid
 
-MAX_BOOTSTRAP_BYTES = 8192
+MAX_BOOTSTRAP_BYTES = MODAL_BOOTSTRAP_MAX_BYTES
 POLL_SECONDS = 1
 
 
@@ -167,12 +172,18 @@ class ModalExecutor:
                         digest = verified.runtime_definition_sha256
                         if not re.fullmatch(r"[0-9a-f]{64}", digest):
                             raise SpawnNotSent()
-                        payload = bootstrap_bytes(
-                            {
-                                **bootstrap,
-                                "functionId": verified.function_id,
-                                "runtimeDefinitionSha256": digest,
-                            }
+                        node_bootstrap = {
+                            **bootstrap,
+                            "functionId": verified.function_id,
+                            "runtimeDefinitionSha256": digest,
+                        }
+                        typed_pins = os.environ.get(
+                            "STATEACTION_MODAL_NODE_PROTOBUF_DEFINITIONS", ""
+                        ).split(",")
+                        payload = (
+                            encode_modal_bootstrap(node_bootstrap).encode()
+                            if digest in typed_pins
+                            else bootstrap_bytes(node_bootstrap)
                         )
                         if len(payload) > MAX_BOOTSTRAP_BYTES:
                             raise SpawnNotSent()

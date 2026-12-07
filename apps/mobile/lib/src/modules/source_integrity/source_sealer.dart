@@ -1,4 +1,5 @@
 import "dart:convert";
+import "dart:ffi";
 import "dart:io";
 import "dart:typed_data";
 
@@ -12,6 +13,7 @@ import "file_identity.dart";
 import "session_path.dart";
 import "source_journal.dart";
 import "source_limits.dart";
+import "source_manifest_protobuf.dart";
 import "stable_hasher.dart";
 
 /// Registration has not completed for this owner/origin; the recording stays
@@ -69,6 +71,23 @@ class FileReservationRequest {
 /// differs from the request.
 typedef ReserveFile = Future<String> Function(FileReservationRequest request);
 
+enum _ManifestEncoding {
+  json,
+  protobuf;
+
+  String pathFor(SourceJournal journal) => switch (this) {
+    json => "${journal.file.path}.source-manifest.json",
+    protobuf => "${journal.file.path}.source-manifest.pb",
+  };
+
+  static _ManifestEncoding fromBuilt(Map<String, Object?> built) =>
+      switch (built["encoding"]) {
+        null => json,
+        "protobuf" => protobuf,
+        _ => throw const SourceConflict("manifest/encoding"),
+      };
+}
+
 class SourceSealer {
   SourceSealer({required this.registry, required this.hasher, Uuid? uuid})
     : _uuid = uuid ?? const Uuid();
@@ -82,8 +101,13 @@ class SourceSealer {
   bool _sourceV2(SourceJournal journal) =>
       journal.createRequest["schema"] == "stateaction.recording_create.v2";
 
-  String manifestPathFor(SourceJournal j) =>
-      "${j.file.path}.source-manifest.json";
+  String manifestPathFor(SourceJournal j) {
+    final built = j.stateData("manifest_built");
+    return (built == null
+            ? _ManifestEncoding.protobuf
+            : _ManifestEncoding.fromBuilt(built))
+        .pathFor(j);
+  }
 
   /// Freezes the owner-bound server registration into the journal. Rejects a
   /// response for another owner or client recording id.
@@ -424,25 +448,50 @@ class SourceSealer {
     }
 
     final manifest = _manifest(journal, reg, closed, recorded, facts);
-    final bytes = utf8.encode(canonicalJson(manifest));
-    if (bytes.length > SourceLimits.maxManifestBytes) {
+    final jsonBytes = utf8.encode(canonicalJson(manifest));
+    if (jsonBytes.length > SourceLimits.maxManifestBytes) {
       throw const NotUploadReady("manifest_too_large");
     }
     final v = registry.validateBytes(
       _sourceV2(journal)
           ? "artifacts.recording-source.v2"
           : "artifacts.recording-source.v1",
-      bytes,
+      jsonBytes,
     );
     if (!v.valid) throw NotUploadReady("manifest_invalid_${v.code}");
+
+    final priorBuilt = journal.stateData("manifest_built");
+    final legacyPath = _ManifestEncoding.json.pathFor(journal);
+    final protoPath = _ManifestEncoding.protobuf.pathFor(journal);
+    final legacyExists = await _manifestExists(legacyPath);
+    final protoExists = await _manifestExists(protoPath);
+    final _ManifestEncoding encoding;
+    try {
+      encoding = priorBuilt == null
+          ? (legacyExists ? _ManifestEncoding.json : _ManifestEncoding.protobuf)
+          : _ManifestEncoding.fromBuilt(priorBuilt);
+    } on SourceConflict catch (e) {
+      throw await journal.recordConflict(ctx, e.subject);
+    }
+    if ((encoding == _ManifestEncoding.protobuf && legacyExists) ||
+        (encoding == _ManifestEncoding.json && protoExists)) {
+      throw await journal.recordConflict(ctx, "manifest/encoding");
+    }
+    final path = encoding.pathFor(journal);
+    final bytes = switch (encoding) {
+      _ManifestEncoding.json => jsonBytes,
+      _ManifestEncoding.protobuf => encodeSourceManifest(manifest),
+    };
+    if (bytes.length > SourceLimits.maxManifestBytes) {
+      throw const NotUploadReady("manifest_too_large");
+    }
     final manifestSha = sha256.convert(bytes).toString();
-    final path = manifestPathFor(journal);
     final built = {
       "manifestFileId": closed["manifestFileId"],
       "sha256": manifestSha,
       "sizeBytes": bytes.length.toString(),
+      if (encoding == _ManifestEncoding.protobuf) "encoding": "protobuf",
     };
-    final priorBuilt = journal.stateData("manifest_built");
     if (priorBuilt != null &&
         canonicalJson(priorBuilt) != canonicalJson(built)) {
       throw await journal.recordConflict(
@@ -452,38 +501,12 @@ class SourceSealer {
         observed: built,
       );
     }
-    // Never overwrite an existing manifest: identical bytes are reused, any
-    // other bytes are a conflict and stay exactly as found.
     final onDisk = File(path);
-    if (await onDisk.exists()) {
-      final bounded = BytesBuilder(copy: false);
-      const limit = SourceLimits.maxManifestBytes;
-      await for (final chunk in onDisk.openRead(0, limit + 1)) {
-        bounded.add(chunk);
-      }
-      if (bounded.length > limit) {
-        throw await journal.recordConflict(
-          ctx,
-          "manifest/file",
-          recorded: built,
-          observed: {"sizeBytesAtLeast": bounded.length.toString()},
-        );
-      }
-      final existing = bounded.takeBytes();
-      final existingSha = sha256.convert(existing).toString();
-      if (existingSha != manifestSha) {
-        throw await journal.recordConflict(
-          ctx,
-          "manifest/file",
-          recorded: built,
-          observed: {
-            "sha256": existingSha,
-            "sizeBytes": existing.length.toString(),
-          },
-        );
-      }
-    } else {
-      await _writeAtomic(path, bytes);
+    final exists = encoding == _ManifestEncoding.json
+        ? legacyExists
+        : protoExists;
+    if (exists || !await _installManifest(onDisk, bytes)) {
+      await _verifyExistingManifest(ctx, journal, onDisk, bytes, built);
     }
     await journal.advance(ctx, "manifest_built", built);
     if (reserve != null) {
@@ -582,15 +605,98 @@ class SourceSealer {
     "provenance": value["provenance"],
   };
 
-  static Future<void> _writeAtomic(String path, List<int> bytes) async {
-    final tmp = File("$path.${const Uuid().v4()}.tmp");
-    final raf = await tmp.open(mode: FileMode.write);
-    try {
-      await raf.writeFrom(bytes);
-      await raf.flush();
-    } finally {
-      await raf.close();
+  static Future<bool> _manifestExists(String path) async =>
+      await FileSystemEntity.type(path, followLinks: false) !=
+      FileSystemEntityType.notFound;
+
+  static Future<void> _verifyExistingManifest(
+    OwnerContext ctx,
+    SourceJournal journal,
+    File file,
+    List<int> expected,
+    Map<String, Object?> built,
+  ) async {
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw await journal.recordConflict(ctx, "manifest/file");
     }
-    await tmp.rename(path);
+    final bounded = BytesBuilder(copy: false);
+    const limit = SourceLimits.maxManifestBytes;
+    await for (final chunk in file.openRead(0, limit + 1)) {
+      bounded.add(chunk);
+    }
+    if (bounded.length > limit) {
+      throw await journal.recordConflict(
+        ctx,
+        "manifest/file",
+        recorded: built,
+        observed: {"sizeBytesAtLeast": bounded.length.toString()},
+      );
+    }
+    final existing = bounded.takeBytes();
+    if (existing.length != expected.length ||
+        existing.indexed.any((item) => item.$2 != expected[item.$1])) {
+      throw await journal.recordConflict(
+        ctx,
+        "manifest/file",
+        recorded: built,
+        observed: {
+          "sha256": sha256.convert(existing).toString(),
+          "sizeBytes": existing.length.toString(),
+        },
+      );
+    }
+  }
+
+  static Future<bool> _installManifest(File path, List<int> bytes) async {
+    final tmp = File("${path.path}.${const Uuid().v4()}.tmp");
+    await tmp.create(exclusive: true);
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      if (_linkManifest(tmp.path, path.path)) return true;
+      if (await _manifestExists(path.path)) return false;
+      throw FileSystemException("Could not publish source manifest", path.path);
+    } finally {
+      await tmp.delete();
+    }
+  }
+
+  static final _libc = Platform.isAndroid
+      ? DynamicLibrary.open("libc.so")
+      : DynamicLibrary.process();
+
+  // Publish flushed bytes atomically. An existing destination makes link fail.
+  static bool _linkManifest(String from, String to) {
+    final link = _libc
+        .lookupFunction<
+          Int32 Function(Pointer<Uint8>, Pointer<Uint8>),
+          int Function(Pointer<Uint8>, Pointer<Uint8>)
+        >("link");
+    final malloc = _libc
+        .lookupFunction<
+          Pointer<Uint8> Function(IntPtr),
+          Pointer<Uint8> Function(int)
+        >("malloc");
+    final free = _libc
+        .lookupFunction<
+          Void Function(Pointer<Uint8>),
+          void Function(Pointer<Uint8>)
+        >("free");
+    final source = utf8.encode(from);
+    final destination = utf8.encode(to);
+    final length = source.length + destination.length + 2;
+    final paths = malloc(length);
+    if (paths == nullptr) throw StateError("Could not allocate manifest paths");
+    try {
+      final view = paths.asTypedList(length);
+      final offset = source.length + 1;
+      view.setRange(0, source.length, source);
+      view[source.length] = 0;
+      view.setRange(offset, offset + destination.length, destination);
+      view[length - 1] = 0;
+      return link(paths, paths + offset) == 0;
+    } finally {
+      free(paths);
+    }
   }
 }

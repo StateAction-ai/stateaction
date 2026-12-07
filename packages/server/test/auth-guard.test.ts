@@ -95,3 +95,33 @@ test("a native JSON mutation without Origin passes the origin step", async () =>
   );
   assert.equal(result.ok, true);
 });
+
+test("Protobuf mutations require route opt-in and the same origin and client checks", async () => {
+  const request = (headers: Record<string, string>) =>
+    new Request("https://app.example/api/v1/recordings", {
+      method: "POST",
+      headers: { "content-type": "application/x-protobuf", ...headers },
+      body: new Uint8Array([10, 0]),
+    });
+  const native = { "x-stateaction-client": "android" };
+  const options = { allowProtobufBody: true };
+  assert.equal((await authenticateHuman(request(native), deps())).ok, false);
+  assert.equal(
+    (await authenticateHuman(request(native), deps(), options)).ok,
+    true,
+  );
+  assert.equal(
+    (await authenticateHuman(request({}), deps(), options)).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await authenticateHuman(
+        request({ ...native, origin: "https://other.example" }),
+        deps(),
+        options,
+      )
+    ).ok,
+    false,
+  );
+});

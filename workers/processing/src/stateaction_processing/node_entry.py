@@ -12,7 +12,13 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from jsonschema import Draft202012Validator
-from stateaction_contracts import request_sha256, validate_value
+from stateaction_contracts import request_sha256
+from stateaction_contracts.captions import read_captions
+from stateaction_contracts.clip_plan import encode_clip_plan, read_clip_plan
+from stateaction_contracts.frame_map import read_frame_map
+from stateaction_contracts.hand_observations import read_hand_observations
+from stateaction_contracts.hand_presence import read_hand_presence
+from stateaction_contracts.node_receipt import encode_node_receipt
 from stateaction_contracts.recipe_graph import (
     MODULES,
     RecipeRefused,
@@ -21,11 +27,10 @@ from stateaction_contracts.recipe_graph import (
     read_json,
     require,
 )
+from stateaction_contracts.segments import read_segments
 
 from .artifact_types import sha256_file
-from .flora_adapter import canonical_bytes
 from .recipe_adapters import (
-    JSON_ARTIFACTS,
     hand_pose,
     hand_pose_vidihand2,
     plan_source,
@@ -62,12 +67,6 @@ def schema(repo: Path, name: str) -> dict[str, Any]:
     return result
 
 
-def checked_json(path: Path, contract: str) -> dict[str, Any]:
-    value: dict[str, Any] = read_json(path, JSON_LIMIT)
-    require(validate_value(contract, value).valid, "artifact_contract_invalid")
-    return value
-
-
 def copy_checked(root: Path, entry: dict[str, Any], target: Path, cap: int) -> None:
     path = root / entry["name"]
     size = entry["sizeBytes"]
@@ -90,8 +89,16 @@ def copy_checked(root: Path, entry: dict[str, Any], target: Path, cap: int) -> N
     )
 
 
+def checked_clip_plan(path: Path) -> dict[str, Any]:
+    try:
+        plan: dict[str, Any] = read_clip_plan(path)
+        return plan
+    except ValueError as error:
+        raise RecipeRefused("artifact_contract_invalid") from error
+
+
 def clip_binding(request: dict[str, Any], path: Path) -> ClipBinding:
-    plan = checked_json(path, JSON_ARTIFACTS["plan"])
+    plan = checked_clip_plan(path)
     spans = plan["spans"]
     require(
         plan["state"] == "succeeded"
@@ -284,7 +291,7 @@ def execute(
             counts = {"frames": plan_doc["frame_count"]}
             if ref == "clip_filter_passthrough@1":
                 output = scratch / "plan.json"
-                output.write_bytes(canonical_bytes(plan_doc))
+                output.write_bytes(encode_clip_plan(plan_doc))
                 files = {"plan": output}
             else:
                 files = {"video": video}
@@ -318,13 +325,8 @@ def execute(
         }
         if hand_metadata is not None:
             receipt["handMetadata"] = hand_metadata
-        payload = canonical_bytes(receipt)
-        require(
-            len(payload) <= METADATA_LIMIT
-            and Draft202012Validator(schema(repo, "node-receipt.v2")).is_valid(receipt),
-            "receipt_schema",
-        )
-        (bundle / "receipt.json").write_bytes(payload)
+        payload = encode_node_receipt(receipt)
+        (bundle / "receipt.pb").write_bytes(payload)
         result_dir.mkdir()
         before_publish()
         bundle.rename(result_dir / "result")
@@ -389,8 +391,18 @@ def describe_outputs(kind: str, files: dict[str, Path], bundle: Path) -> dict[st
             and total <= OUTPUT_LIMIT,
             "output_size_or_kind",
         )
-        if contract := JSON_ARTIFACTS.get(base):
-            checked_json(path, contract)
+        if base == "frame_map":
+            read_frame_map(path)
+        elif base == "observations":
+            read_hand_observations(path)
+        elif base == "plan":
+            checked_clip_plan(path)
+        elif base == "segments":
+            read_segments(path)
+        elif base == "captions":
+            read_captions(path)
+        elif base == "hand_presence":
+            read_hand_presence(path)
         elif base in {"windows", "replay_provenance"}:
             read_json(path, JSON_LIMIT)
         name = f"{role}{path.suffix}"

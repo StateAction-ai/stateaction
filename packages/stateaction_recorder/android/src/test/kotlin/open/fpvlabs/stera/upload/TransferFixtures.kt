@@ -8,6 +8,15 @@ import java.util.concurrent.atomic.AtomicInteger
 import open.fpvlabs.stera.source_integrity.FdIdentity
 import org.json.JSONArray
 import org.json.JSONObject
+import stateaction.capture.Me
+import stateaction.capture.PartsReceipts
+import stateaction.capture.PartsSign
+import stateaction.capture.PartsSigned
+import stateaction.capture.ReceiptsResult
+import stateaction.capture.SignedPart as WireSignedPart
+import stateaction.capture.UploadPlan as WireUploadPlan
+import stateaction.capture.UploadSuccess
+import stateaction.capture.UploadTransition
 
 const val OWNER = "owner_a_0123456789"
 const val OTHER = "owner_b_0123456789"
@@ -107,20 +116,33 @@ class FakeBackend(
     /** `Set-Cookie` values attached to every control response. */
     @Volatile var responseSetCookies: List<String> = emptyList()
 
+    var transformControlResponse: (HttpResponse) -> HttpResponse = { it }
+
     private fun envelope(data: JSONObject, status: Int = 200) =
-        HttpResponse(status, JSONObject().put("data", data).put("requestId", "33333333-3333-4333-8333-333333333333").toString().toByteArray(), emptyList())
+        HttpResponse(status, JSONObject().put("data", data).put("requestId", "33333333-3333-4333-8333-333333333333").toString().toByteArray(), emptyList(), "application/json")
 
     private fun error(status: Int, code: String, retryable: Boolean = false) = HttpResponse(
         status,
         JSONObject().put("error", JSONObject().put("code", code).put("message", "x").put("retryable", retryable))
             .put("requestId", "33333333-3333-4333-8333-333333333333").toString().toByteArray(),
         emptyList(),
+        "application/json",
     )
 
-    private fun planJson(): JSONObject = UploadPlan(
-        plan.fileId, plan.recordingId, plan.role, plan.sizeBytes, plan.sha256, serverEpoch, plan.partCount,
-        serverState, plan.transportExpiresAtMs, plan.partSizeBytes,
-    ).toJson()
+    private fun binary(data: UploadSuccess.Builder): HttpResponse = HttpResponse(
+        200, data.setRequestId("33333333-3333-4333-8333-333333333333").build().toByteArray(),
+        emptyList(), UploadControlCodec.MEDIA_TYPE,
+    )
+
+    private fun planResponse(): HttpResponse = binary(
+        UploadSuccess.newBuilder().setPlan(
+            WireUploadPlan.newBuilder()
+                .setFileId(plan.fileId).setRecordingId(plan.recordingId).setRole(plan.role)
+                .setSizeBytes(plan.sizeBytes).setSha256(plan.sha256).setTransportEpoch(serverEpoch)
+                .setPartSizeBytes(plan.partSizeBytes).setPartCount(plan.partCount).setState(serverState)
+                .setTransportExpiresAt(Rfc3339.format(plan.transportExpiresAtMs)),
+        ),
+    )
 
     override fun control(method: String, url: String, headers: Map<String, String>, body: ByteArray?, cancel: CancelToken): HttpResponse {
         cancel.check()
@@ -132,66 +154,69 @@ class FakeBackend(
             outageHits.incrementAndGet()
             return error(503, "unavailable", retryable = true)
         }
-        val r = controlInner(method, path, body)
-        return if (responseSetCookies.isEmpty()) r else HttpResponse(r.status, r.body, responseSetCookies)
+        val mediaType = UploadControlCodec.MEDIA_TYPE
+        check(headers["accept"] == mediaType)
+        if (method == "GET") check(body == null) else check(headers["content-type"] == mediaType)
+        val r = transformControlResponse(controlInner(method, path, body))
+        return if (responseSetCookies.isEmpty()) r else HttpResponse(r.status, r.body, responseSetCookies, r.contentType)
     }
 
     private fun controlInner(method: String, path: String, body: ByteArray?): HttpResponse {
         if (path == "/api/v1/me") {
             if (meStatus != 200) return error(meStatus, "unauthenticated")
-            return envelope(
-                JSONObject().put("user", JSONObject().put("id", meUser).put("email", "a@b.c").put("name", "n"))
-                    .put("access", JSONObject().put("status", "active").put("roles", JSONArray().put("collector")))
-                    .put("session", JSONObject().put("expiresAt", "2030-01-01T00:00:00Z")),
-            )
-        }
-        val req = if (body == null) JSONObject() else JSONObject(String(body))
-        if (method != "GET") {
-            val e = req.optInt("expectedTransportEpoch", -1)
-            if (e != serverEpoch) return error(409, "conflict")
+            val me = Me.newBuilder()
+                .setRequestId("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+                .setUser(Me.User.newBuilder().setId(meUser).setEmail("a@b.c").setName(""))
+                .setAccess(Me.Access.newBuilder().setStatus("active").addRoles("collector"))
+                .setSession(Me.Session.newBuilder().setExpiresAt("2030-01-01T00:00:00Z"))
+                .build()
+            return HttpResponse(200, me.toByteArray(), emptyList(), UploadControlCodec.MEDIA_TYPE)
         }
         return when {
-            method == "GET" && path == "/api/v1/uploads/$FILE_ID" -> envelope(planJson())
+            method == "GET" && path == "/api/v1/uploads/$FILE_ID" -> planResponse()
             path.endsWith("/parts/sign") -> {
+                val req = PartsSign.parseFrom(checkNotNull(body))
+                if (req.expectedTransportEpoch != serverEpoch) return error(409, "conflict")
                 signCalls.incrementAndGet()
-                val arr = req.getJSONArray("partNumbers")
-                val parts = JSONArray()
-                for (i in 0 until arr.length()) {
-                    val n = arr.getInt(i)
-                    parts.put(
-                        JSONObject().put("partNumber", n).put("method", "PUT")
-                            .put("url", "https://s3.test/bucket/key?part=$n&exp=${clock.nowMs() + urlTtlMs}&sig=secret$n")
-                            .put("headers", JSONObject().put("content-length", plan.partLength(n).toString()))
-                            .put("offsetBytes", plan.partOffset(n).toString())
-                            .put("lengthBytes", plan.partLength(n).toString())
-                            .put("expiresAt", Rfc3339.format(clock.nowMs() + urlTtlMs)),
+                val signed = PartsSigned.newBuilder().setTransportEpoch(serverEpoch)
+                for (n in req.partNumbersList) {
+                    signed.addParts(
+                        WireSignedPart.newBuilder().setPartNumber(n).setMethod("PUT")
+                            .setUrl("https://s3.test/bucket/key?part=$n&exp=${clock.nowMs() + urlTtlMs}&sig=secret$n")
+                            .putHeaders("content-length", plan.partLength(n).toString())
+                            .setOffsetBytes(plan.partOffset(n))
+                            .setLengthBytes(plan.partLength(n))
+                            .setExpiresAt(Rfc3339.format(clock.nowMs() + urlTtlMs)),
                     )
                 }
-                envelope(JSONObject().put("transportEpoch", serverEpoch).put("parts", parts))
+                binary(UploadSuccess.newBuilder().setSigned(signed))
             }
             path.endsWith("/parts/receipts") -> {
-                val arr = req.getJSONArray("receipts")
-                for (i in 0 until arr.length()) {
-                    val r = arr.getJSONObject(i)
-                    val n = r.getInt("partNumber")
-                    if (etags[n] != r.getString("etag") || r.getString("sizeBytes") != plan.partLength(n).toString()) {
+                val req = PartsReceipts.parseFrom(checkNotNull(body))
+                if (req.expectedTransportEpoch != serverEpoch) return error(409, "conflict")
+                val ack = ReceiptsResult.newBuilder().setTransportEpoch(serverEpoch)
+                for (r in req.receiptsList) {
+                    val n = r.partNumber
+                    if (etags[n] != r.etag || r.sizeBytes != plan.partLength(n)) {
                         return error(409, "conflict")
                     }
-                    receipts[n] = r.getString("etag")
+                    if (receipts.put(n, r.etag) == r.etag) ack.addAlreadyJournaled(n) else ack.addJournaled(n)
                 }
-                envelope(JSONObject().put("ok", true))
+                binary(UploadSuccess.newBuilder().setReceipts(ack))
             }
             path.endsWith("/reconcile") -> {
+                if (UploadTransition.parseFrom(checkNotNull(body)).expectedTransportEpoch != serverEpoch) return error(409, "conflict")
                 // The server heals receipts from the provider listing.
                 for ((n, tag) in etags) receipts.putIfAbsent(n, tag)
-                envelope(planJson())
+                planResponse()
             }
             path.endsWith("/complete") -> {
+                if (UploadTransition.parseFrom(checkNotNull(body)).expectedTransportEpoch != serverEpoch) return error(409, "conflict")
                 completeCalls.incrementAndGet()
                 if (receipts.size != plan.partCount) return error(409, "conflict")
                 serverState = "completed"
                 if (completeLost) { completeLost = false; throw IOException("response lost after the server completed") }
-                envelope(planJson())
+                planResponse()
             }
             else -> error(404, "not_found")
         }

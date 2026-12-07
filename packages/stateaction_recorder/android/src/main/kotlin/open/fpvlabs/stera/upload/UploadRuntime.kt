@@ -30,13 +30,6 @@ object NativeUploadFeature {
     fun allowCleartextLoopback(context: Context): Boolean = flag(context, CLEARTEXT_KEY)
 }
 
-class EnqueueRequest(
-    val ownerId: String,
-    val ownerGeneration: Long,
-    val planJson: String,
-    val source: SourceBinding,
-)
-
 /** Result of an operation the bridge reports verbatim (stable codes, no secrets). */
 class OpResult(val ok: Boolean, val code: String?, val task: TaskRecord? = null, val value: Long = 0)
 
@@ -300,7 +293,7 @@ class UploadRuntime private constructor(private val context: Context) {
         if (g.generation != req.ownerGeneration) return OpResult(false, "stale_owner_generation")
         val origin = g.backendOrigin ?: return OpResult(false, "owner_not_bound")
         val plan = try {
-            UploadPlan.parse(req.planJson)
+            req.decodePlan()
         } catch (e: PlanException) {
             return OpResult(false, e.code)
         }

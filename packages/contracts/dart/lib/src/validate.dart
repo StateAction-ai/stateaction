@@ -49,9 +49,9 @@ class _Entry {
   final List<Rule> rules;
 }
 
-/// Validators built from the current catalog (api/catalog.v23.json, an exact
-/// superset of the immutable catalog.v18.json, catalog.v17.json, catalog.v16.json, catalog.v15.json, catalog.v14.json, catalog.v10.json, catalog.v9.json, catalog.v8.json, catalog.v7.json, catalog.v6.json, catalog.v5.json, catalog.v4.json, catalog.v3.json, catalog.v2.json and catalog.v1.json) and the
-/// schema documents it lists.
+/// Validators built from a catalog and the schema documents it lists. The active
+/// registry is api/catalog.json; api/catalog.v1.json to catalog.v25.json are
+/// immutable history that readers may still load.
 /// [readSchema] receives catalog-relative paths (for example `http/x.v1.schema.json`).
 class ContractRegistry {
   ContractRegistry._(this._entries, this._maxDepth);

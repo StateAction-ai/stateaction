@@ -1,10 +1,13 @@
+import { fromJson, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import {
+  RecordingSourceSchema,
   requestSha256,
   validateValue,
   type InventoryFile,
+  type RecordingSource,
 } from "@stateaction/contracts";
 import {
   checkSourceDeclaration,
@@ -18,24 +21,24 @@ const sha = (v: string | Uint8Array) =>
   createHash("sha256").update(v).digest("hex");
 
 function fixture() {
-  const recordingId = randomUUID();
+  const recordingId = "00000000-0000-4000-8000-000000000001";
   const files: InventoryFile[] = [
     {
-      fileId: randomUUID(),
+      fileId: "00000000-0000-4000-8000-000000000002",
       role: "source_mcap",
       sizeBytes: "100",
       sha256: sha("mcap"),
       required: true,
     },
     {
-      fileId: randomUUID(),
+      fileId: "00000000-0000-4000-8000-000000000003",
       role: "recorder_metadata",
       sizeBytes: "20",
       sha256: sha("meta"),
       required: true,
     },
     {
-      fileId: randomUUID(),
+      fileId: "00000000-0000-4000-8000-000000000004",
       role: "calibration",
       sizeBytes: "30",
       sha256: sha("cal"),
@@ -45,7 +48,7 @@ function fixture() {
   const doc = {
     schema: "stateaction.recording_source.v1",
     recording_id: recordingId,
-    client_recording_id: randomUUID(),
+    client_recording_id: "00000000-0000-4000-8000-000000000005",
     owner_user_id: "ba_owner:1",
     capture_format: "stateaction.capture.v1",
     rgb_profile: "h264_mcap_v1",
@@ -78,7 +81,7 @@ function fixture() {
   };
   const bytes = Buffer.from(JSON.stringify(doc));
   const manifest: InventoryFile = {
-    fileId: randomUUID(),
+    fileId: "00000000-0000-4000-8000-000000000006",
     role: "source_manifest",
     sizeBytes: String(bytes.byteLength),
     sha256: sha(bytes),
@@ -225,6 +228,235 @@ test("declaration defects map to stable codes", () => {
     ok: false,
     code: "manifest_too_large",
   });
+});
+
+function binaryFixture() {
+  const f = fixture();
+  const document = {
+    ...f.doc,
+    schema: "stateaction.recording_source.v2",
+    counts: {
+      ...f.doc.counts,
+      dropped_video_frames: "0",
+      motion_events: "9007199254740993",
+    },
+  };
+  const source = fromJson(
+    RecordingSourceSchema,
+    { ...document, kind: "stateaction.recording_source" },
+    { ignoreUnknownFields: true },
+  );
+  return { ...f, document, source };
+}
+
+function checkPinnedBytes(bytes: Uint8Array, expect: DeclarationExpectation) {
+  const sizeBytes = String(bytes.byteLength);
+  const sourceManifestSha256 = sha(bytes);
+  return checkSourceDeclaration(bytes, {
+    ...expect,
+    sizeBytes,
+    sourceManifestSha256,
+    seal: expect.seal.map((file) =>
+      file.role === "source_manifest"
+        ? { ...file, sizeBytes, sha256: sourceManifestSha256 }
+        : file,
+    ),
+  });
+}
+
+test("stored Protobuf and JSON v2 yield the same admission evidence", () => {
+  const { document, source, expect } = binaryFixture();
+  const json = checkPinnedBytes(Buffer.from(JSON.stringify(document)), expect);
+  assert.ok(json.ok);
+  assert.equal(json.evidence.counts.motion_events, "9007199254740993");
+  const bytes = toBinary(RecordingSourceSchema, source);
+  assert.deepEqual(checkPinnedBytes(bytes, expect), json);
+});
+
+test("Protobuf admission checks the original stored length and digest", () => {
+  const { source, expect } = binaryFixture();
+  const bytes = toBinary(RecordingSourceSchema, source);
+  const pinned = {
+    ...expect,
+    sizeBytes: String(bytes.byteLength),
+    sourceManifestSha256: sha(bytes),
+  };
+  assert.ok(checkSourceDeclaration(bytes, pinned).ok);
+  assert.deepEqual(checkSourceDeclaration(bytes.subarray(0, -1), pinned), {
+    ok: false,
+    code: "manifest_size_mismatch",
+  });
+  const corrupt = new Uint8Array(bytes);
+  corrupt[corrupt.length - 1] = corrupt[corrupt.length - 1]! ^ 1;
+  assert.deepEqual(checkSourceDeclaration(corrupt, pinned), {
+    ok: false,
+    code: "manifest_digest_mismatch",
+  });
+});
+
+test("unrecognized binary and malformed legacy JSON keep the JSON fallback errors", () => {
+  const { document, source, expect } = binaryFixture();
+  for (const bytes of [
+    Buffer.from("{not valid JSON"),
+    Uint8Array.of(0x0a, 0xff),
+    toBinary(RecordingSourceSchema, { ...source, kind: "" }),
+    toBinary(RecordingSourceSchema, {
+      ...source,
+      kind: "stateaction.recording_source.v2",
+    }),
+  ]) {
+    assert.deepEqual(checkPinnedBytes(bytes, expect), {
+      ok: false,
+      code: "manifest_malformed_json",
+    });
+  }
+  assert.deepEqual(
+    checkPinnedBytes(
+      Buffer.from(
+        JSON.stringify({
+          ...document,
+          schema: "stateaction.recording_source.v3",
+        }),
+      ),
+      expect,
+    ),
+    { ok: false, code: "manifest_unsupported_version" },
+  );
+});
+
+test("recognized Protobuf uses the published source validation and rejection codes", () => {
+  const cases: [string, (source: RecordingSource) => void, string][] = [
+    [
+      "missing false flag",
+      (s) => {
+        delete s.files[2]!.required;
+      },
+      "manifest_schema_violation",
+    ],
+    [
+      "missing zero counter",
+      (s) => {
+        delete s.counts!.droppedVideoFrames;
+      },
+      "manifest_schema_violation",
+    ],
+    [
+      "missing channel count",
+      (s) => {
+        delete s.channels[0]!.messageCount;
+      },
+      "manifest_schema_violation",
+    ],
+    [
+      "counter above signed bound",
+      (s) => {
+        s.counts!.motionEvents = 9223372036854775808n;
+      },
+      "manifest_schema_violation",
+    ],
+    [
+      "missing permission",
+      (s) => {
+        s.collectionPermissionRef = "";
+      },
+      "manifest_schema_violation",
+    ],
+    [
+      "unclosed",
+      (s) => {
+        s.closeStatus = "unclosed";
+      },
+      "source_not_closed",
+    ],
+    [
+      "identity",
+      (s) => {
+        s.ownerUserId = "someone-else";
+      },
+      "identity_mismatch",
+    ],
+    [
+      "permission",
+      (s) => {
+        s.collectionPermissionRef = "another-permission";
+      },
+      "permission_ref_mismatch",
+    ],
+    [
+      "inventory",
+      (s) => {
+        s.files[0]!.sizeBytes += 1n;
+      },
+      "seal_reference_mismatch",
+    ],
+  ];
+  for (const [name, mutate, code] of cases) {
+    const { source, expect } = binaryFixture();
+    mutate(source);
+    assert.deepEqual(
+      checkPinnedBytes(toBinary(RecordingSourceSchema, source), expect),
+      { ok: false, code },
+      name,
+    );
+  }
+});
+
+test("stored Protobuf retains the v2 simulator and ROS channel evidence", () => {
+  const f = binaryFixture();
+  const simulation = {
+    schema: "stateaction.simulation_provenance.v1",
+    qualification: "simulation_only",
+    mapped_timeline_semantics: "simulation_transport_only",
+    production_qualified: false,
+    provenance: {
+      camera: { status: "known", label: "android-emulator-virtualscene" },
+      encoder: { status: "unknown" },
+      clock: { status: "known", label: "host-receipt-transport-only" },
+    },
+  };
+  const document = {
+    ...f.document,
+    rgb_profile: "h264_mcap_simulation_v1",
+    simulation,
+    channels: [
+      {
+        ...f.document.channels[0]!,
+        message_encoding: "cdr",
+        schema_name: "geometry_msgs/msg/PoseStamped",
+      },
+    ],
+  };
+  const expect = {
+    ...f.expect,
+    rgbProfile: document.rgb_profile,
+    supportedRgbProfiles: [document.rgb_profile],
+  };
+  const source = fromJson(
+    RecordingSourceSchema,
+    { ...document, kind: "stateaction.recording_source" },
+    { ignoreUnknownFields: true },
+  );
+  const json = checkPinnedBytes(Buffer.from(JSON.stringify(document)), expect);
+  assert.ok(json.ok);
+  assert.deepEqual(
+    checkPinnedBytes(toBinary(RecordingSourceSchema, source), expect),
+    json,
+  );
+  assert.deepEqual(
+    checkPinnedBytes(toBinary(RecordingSourceSchema, source), {
+      ...expect,
+      supportedRgbProfiles: [],
+    }),
+    { ok: false, code: "profile_unsupported" },
+  );
+  delete source.simulation!.productionQualified;
+  assert.deepEqual(
+    checkPinnedBytes(toBinary(RecordingSourceSchema, source), expect),
+    {
+      ok: false,
+      code: "manifest_schema_violation",
+    },
+  );
 });
 
 test("admission settings are explicit configuration", () => {

@@ -17,6 +17,7 @@ import { admissionDepsFromEnv } from "./runtime.js";
 export function collectorAuthenticator(
   get: () => AuthRuntime = authRuntime,
   role: "collector" | "staff" = "collector",
+  options: { allowProtobufBody?: boolean } = {},
 ): AuthenticateCollector {
   return async (request) => {
     let runtime: AuthRuntime;
@@ -29,6 +30,7 @@ export function collectorAuthenticator(
     }
     const result = await authenticateHuman(request, runtime.guard, {
       anyRole: [role],
+      allowProtobufBody: options.allowProtobufBody ?? false,
     });
     if (!result.ok) return result;
     return {
@@ -45,7 +47,7 @@ export function selectCaptureRecipe(get: () => AuthRuntime = authRuntime) {
     try {
       return await captureRecipeSelectionRoute(
         () => admissionDepsFromEnv(get().pool),
-        collectorAuthenticator(get, "staff"),
+        collectorAuthenticator(get, "staff", { allowProtobufBody: true }),
         request,
         recordingId,
       );
@@ -80,7 +82,9 @@ export function recordingRouteHandlers(get: () => AuthRuntime = authRuntime) {
     const runtime = get();
     return (holder[KEY] = recordingRoutes({
       ...admissionDepsFromEnv(runtime.pool),
-      authenticateCollector: collectorAuthenticator(get),
+      authenticateCollector: collectorAuthenticator(get, "collector", {
+        allowProtobufBody: true,
+      }),
     }));
   };
   const guarded =

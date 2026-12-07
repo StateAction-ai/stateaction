@@ -1,4 +1,4 @@
-import type { ClipHandFrames } from "@stateaction/server/annotations";
+import type { ClipHandFrames } from "@stateaction/contracts/hand-frames";
 import type { LaneSpan, ReviewModel } from "./types.ts";
 
 export type ClipPtsRange = { first: number; last: number };
