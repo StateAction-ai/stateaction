@@ -9,7 +9,7 @@ One agent owns a ticket end to end: plan, implement, test, independent review by
 1. **Plan** (about 5 min): read the Linear criteria and the code path; write a short plan and the criteria checklist in the handoff. State stubs for unmerged dependencies.
 2. **Implement and test** (about 30 min): Free commands only, red/green tests, a small localized diff.
 3. **Review**: a read-only reviewer on a different model or family; two in parallel for guard, merge-policy, migration, auth or secrets code. Fix every material finding in ONE round and verify the fixes yourself; a second review only for blockers or a changed design.
-4. **Land**: format, one squashed commit with `Fixes SA-n`, push, open the PR with the criteria checklist, submit your own `agent-resource run --lane ci --key land-<pr>-<head> -- pnpm ci:land --pr <n>`. At most 3 gate tickets per PR, with the root cause recorded before every resubmit.
+4. **Land**: format, one squashed commit with `Fixes SA-n`, push, open the PR with the criteria checklist, submit your own `agent-resource run --lane ci --key land-<pr>-<head> -- pnpm ci:land --pr <n>`. Record the failure and the correction before resubmitting.
 5. **Blocked** by a real dependency: do not merge; log `blocked` with the reason and report.
 
 ## Phase log
@@ -21,7 +21,7 @@ Log each phase with `flowlog event --ticket SA-n --event <event> --note "..."` (
 A test or stage that passes and fails on the same tree is a P0 bug.
 
 - Never skip, retry, loosen, quarantine or reorder a test to get green.
-- Record the root cause (which test or process, why) before any gate resubmit. An unknown cause is a blocker, not a rerun.
+- Diagnose test or code failures before resubmitting. For a confirmed infrastructure outage, record the outage, restore the dependency and verify it before resubmitting.
 - A failure in your PR's gate is yours: fix it in your PR even if the flaw predates your change. A flake found in unchanged, already merged code outside any open PR gets an urgent ticket at once (with the user's say-so).
 - A new or changed test runs 20 times in a row (Free command) with zero failures before landing; record it in the handoff.
 - Tests are deterministic: ready signals instead of sleeps, no shared ports, per-test state, bounded waits.

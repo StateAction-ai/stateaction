@@ -2,28 +2,18 @@ import { executeSql } from "../database.js";
 import { createHash } from "node:crypto";
 import {
   contractMaxBytes,
-  validateBytes,
+  decodeFrameMap,
+  decodeHandObservations,
   type FrameMapV1,
   type HandObservationsV1,
 } from "@stateaction/contracts";
+import type { ClipHandFrames } from "@stateaction/contracts/hand-frames";
 import { ObjectReadUnavailableError } from "../admission/object-reader.js";
 import { ObjectTooLargeError } from "../admission/recordings.js";
 import { TransportError } from "../transport/errors.js";
 import type { AnnotationDeps, BoundClipResult } from "./annotations.js";
 
-export type ClipHandFrames = {
-  raster: { width: number; height: number };
-  frames: {
-    ptsUs: number;
-    sourceFrameId: string;
-    timestampNs: string;
-    hands: {
-      side: "left" | "right";
-      points: ([number, number] | null)[];
-      points3d?: ([number, number, number] | null)[];
-    }[];
-  }[];
-};
+export type { ClipHandFrames };
 
 function invalidFrames(): never {
   throw new TransportError(
@@ -135,10 +125,12 @@ async function readArtifact(deps: AnnotationDeps, file: FileRow) {
     createHash("sha256").update(bytes).digest("hex") !== file.sha256
   )
     invalidFrames();
-  const result = validateBytes(contract, bytes);
-  if (!result.valid) invalidFrames();
-  const value = result.value as FrameMapV1 | HandObservationsV1;
+  const value =
+    file.part === "hands"
+      ? decodeHandObservations(bytes)
+      : decodeFrameMap(bytes);
   if (
+    !value ||
     value.clip_id !== file.producer_clip_id ||
     value.job_id !== file.producer_job_id
   )

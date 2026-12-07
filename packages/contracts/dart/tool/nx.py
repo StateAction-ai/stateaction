@@ -35,6 +35,11 @@ def main() -> None:
         run("dart", "analyze", "--fatal-infos")
     elif target == "test":
         run("dart", "pub", "get", "--enforce-lockfile")
+        subprocess.run(
+            ["pnpm", "--filter", "@stateaction/contracts", "proto:check", "dart"],
+            cwd=ROOT,
+            check=True,
+        )
         report = PACKAGE / "build" / "conformance-report.json"
         report.parent.mkdir(exist_ok=True)
         run("dart", "run", "tool/conformance.dart", str(report))

@@ -1499,7 +1499,7 @@ def run(ctx: NodeContext) -> Outputs:
     # raise ModuleError("model_load_failed") for a node-level failure
 ```
 
-**Receipt** (`jobs.node-receipt.v1`, written by the runner): node, module ref,
+**Receipt** (proposed runner contract; the active [node receipt schema](../../packages/contracts/recipe/node-receipt.v2.schema.json) is checked by the worker): node, module ref,
 manifest and image digests, fingerprint, params digest, input digests, outputs
 `{name: [{fileId, type, sha256, bytes, count}]}`, merged provenance (static pins
 

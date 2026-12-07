@@ -128,3 +128,38 @@ test("non-JSON and invalid bodies keep their 422 mapping", async () => {
     "invalid_request",
   );
 });
+
+const protobufHeaders = {
+  "content-type": "application/x-protobuf",
+  accept: "application/x-protobuf",
+};
+
+test("malformed Protobuf create and seal requests return safe JSON before database work", async () => {
+  const bytes = Uint8Array.of(255);
+  const requestId = "11111111-1111-4111-8111-111111111111";
+  const results = await Promise.all([
+    routes.create(post(bytes, protobufHeaders)),
+    routes.seal(post(bytes, protobufHeaders), requestId),
+  ]);
+  for (const res of results) {
+    assert.equal(res.status, 422);
+    assert.equal(res.headers.get("content-type"), "application/json");
+    assert.equal(res.headers.get("set-cookie"), "better-auth.session_token=x");
+    assert.deepEqual(await res.json(), {
+      requestId,
+      error: {
+        code: "invalid_request",
+        message: "Malformed protobuf request",
+        retryable: false,
+      },
+    });
+  }
+});
+
+test("an oversized streamed Protobuf body is cancelled before decoding", async () => {
+  const { stream, state } = endlessBody();
+  const res = await routes.create(post(stream, protobufHeaders));
+  assert.equal(res.status, 413);
+  assert.equal(state.cancelled, true);
+  assert.equal(state.pulled, MAX_BODY_BYTES + 64 * 1024);
+});

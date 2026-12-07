@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package stateaction.staff;
+
+message StaffJobControl {
+  string request_id = 1;
+  string action = 2;
+  string job_id = 3;
+  string expected_state = 4;
+}
+
+message StaffCaptureRecipeSelect {
+  string recipe_id = 1;
+  string source_manifest_sha256 = 2;
+}
+
+message StaffReviewResultSelect {
+  string job_id = 1;
+  optional uint32 expected_selection_seq = 2;
+  string reason = 3;
+}
+
+message StaffOperation {
+  oneof command {
+    StaffJobControl job_control = 1;
+    StaffCaptureRecipeSelect capture_recipe = 2;
+    StaffReviewResultSelect review_result = 3;
+  }
+}
+
+message StaffJobGuidance {
+  string code = 1;
+  string instruction = 2;
+}
+
+message StaffJobControlResult {
+  string action = 1;
+  string job_id = 2;
+  string state = 3;
+  optional string retry_job_id = 4;
+  optional bool replayed = 5;
+  StaffJobGuidance guidance = 6;
+}
+
+message StaffCaptureRecipeResult {
+  string state = 1;
+  optional string reason = 2;
+  optional string code = 3;
+  repeated string pending_file_ids = 4;
+  optional string job_id = 5;
+  optional string source_manifest_sha256 = 6;
+}
+
+message StaffReviewResult {
+  string job_id = 1;
+  optional uint32 selection_revision = 2;
+}
+
+message StaffOperationSuccess {
+  string request_id = 1;
+  oneof data {
+    StaffJobControlResult job_control = 2;
+    StaffCaptureRecipeResult capture_recipe = 3;
+    StaffReviewResult review_result = 4;
+  }
+}

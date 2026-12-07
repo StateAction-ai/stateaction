@@ -79,6 +79,7 @@ image = (
         "peft==0.18.1",
         "accelerate==1.15.0",
         "jsonschema==4.26.0",
+        "protobuf==7.36.2",
     )
     .run_commands(
         f"git clone --quiet {pins.FLORA_SRC_REPO} {FLORA_SRC}",

@@ -7,6 +7,11 @@ import {
 import { TransportError } from "../transport/errors.js";
 import type { StageRerunPlan } from "./stage-reruns.js";
 import { boundedRun, type JobsDeps } from "./service.js";
+import {
+  proveStoredNodeReceipt,
+  storedNodeReceiptColumns,
+  type StoredNodeReceipt,
+} from "./stored-node-receipt.js";
 
 export type RerunPreparation =
   | { state: "regular" }
@@ -62,6 +67,37 @@ export async function prepareStageRerun(
       "provider_unavailable",
       "Rerun copy service unavailable",
     );
+  }
+  if (graph) {
+    const { rows: retained } = await executeSql<
+      StoredNodeReceipt & {
+        expected_sha: string;
+        expected_fingerprint: string;
+        actual_fingerprint: string | null;
+      }
+    >(
+      deps.pool,
+      `SELECT kept."receiptSha256" AS expected_sha,
+              kept."fingerprintSha256" AS expected_fingerprint,
+              r.fingerprint_sha256 AS actual_fingerprint, ${storedNodeReceiptColumns}
+       FROM job_rerun_plans p
+       CROSS JOIN LATERAL jsonb_to_recordset(p.plan -> 'reuse') AS kept(
+         "nodeId" text, "receiptSha256" text, "fingerprintSha256" text
+       )
+       LEFT JOIN job_recipe_node_results r ON r.job_id = $2 AND r.node_id = kept."nodeId" AND r.state = 'succeeded'
+       LEFT JOIN job_recipe_node_results original ON original.job_id = r.reuse_job_id AND original.node_id = r.node_id
+       WHERE p.job_id = $1`,
+      [jobId, job.derived_from_job_id],
+    );
+    if (
+      retained.some(
+        (row) =>
+          row.receipt_sha256 !== row.expected_sha ||
+          row.actual_fingerprint !== row.expected_fingerprint ||
+          !proveStoredNodeReceipt(row),
+      )
+    )
+      throw new TransportError("conflict", "retry_retained_output_unproved");
   }
   await boundedRun(deps.pool, (tx) =>
     executeSql(

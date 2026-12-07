@@ -1,0 +1,167 @@
+syntax = "proto3";
+
+// Browser write commands of the review console. Each command projects to the
+// shape its JSON contract validates, so authorization, revision and digest
+// fencing and idempotency are the same for both encodings. Fields the JSON
+// contract requires but protobuf could silently zero use explicit presence.
+package stateaction.review;
+
+message ReviewDecisionCommand {
+  message Add {
+    string task_label = 1;
+    optional string notes = 2;
+    map<string, uint32> dataset_revisions = 3;
+  }
+
+  message Remove {
+    string dataset_id = 1;
+    optional uint32 expected_dataset_revision = 2;
+  }
+
+  message Reject {
+    string reason = 1;
+  }
+
+  message Restore {}
+
+  message Undo {
+    string target_command_id = 1;
+  }
+
+  string command_id = 1;
+  optional uint32 expected_review_revision = 2;
+  string job_id = 3;
+  string result_manifest_sha256 = 4;
+  optional uint32 selection_revision = 5;
+  oneof action {
+    Add add = 6;
+    Remove remove = 7;
+    Reject reject = 8;
+    Restore restore = 9;
+    Undo undo = 10;
+  }
+}
+
+message CaptionCorrectionCommand {
+  message Edit {
+    string text = 1;
+  }
+
+  message Omit {}
+
+  message Undo {}
+
+  string correction_id = 1;
+  string segments_sha256 = 2;
+  optional uint32 expected_revision = 3;
+  optional uint32 expected_mark_revision = 4;
+  string job_id = 5;
+  string result_manifest_sha256 = 6;
+  optional uint32 selection_revision = 7;
+  oneof action {
+    Edit edit = 8;
+    Omit omit = 9;
+    Undo undo = 10;
+  }
+}
+
+message SegmentMarkAppend {
+  string mark_id = 1;
+  string job_id = 2;
+  string segments_sha256 = 3;
+  optional uint32 expected_revision = 4;
+  string verdict = 5;
+  optional string issue_type = 6;
+  optional string note = 7;
+}
+
+message ReviewDecisionRecord {
+  uint32 revision = 1;
+  string decision = 2;
+  optional string task_label = 3;
+  optional string notes = 4;
+  string reviewed_at = 5;
+}
+
+message ReviewDecisionReceipt {
+  uint32 review_revision = 1;
+  // Absent when the clip has no decision.
+  ReviewDecisionRecord review = 2;
+  repeated string added = 3;
+  repeated string removed = 4;
+  map<string, uint32> dataset_revisions = 5;
+  bool replayed = 6;
+}
+
+message CaptionCorrectionRecord {
+  string correction_id = 1;
+  string segment_id = 2;
+  uint32 revision = 3;
+  uint32 mark_revision = 4;
+  optional string text = 5;
+  bool not_needed = 6;
+  optional uint32 undo_revision = 7;
+  string reviewer_name = 8;
+  string created_at = 9;
+}
+
+message CaptionCorrectionReceipt {
+  CaptionCorrectionRecord correction = 1;
+  bool replayed = 2;
+}
+
+message SegmentMarkReceipt {
+  string mark_id = 1;
+  string job_id = 2;
+  string segments_sha256 = 3;
+  string segment_id = 4;
+  uint32 revision = 5;
+  string verdict = 6;
+  optional string issue_type = 7;
+  optional string note = 8;
+  string created_at = 9;
+  bool replayed = 10;
+}
+
+// Success only. Problem replies stay JSON.
+message ReviewCommandSuccess {
+  string request_id = 1;
+  oneof data {
+    ReviewDecisionReceipt decision = 2;
+    CaptionCorrectionReceipt caption = 3;
+    SegmentMarkReceipt mark = 4;
+  }
+}
+
+// Review GET replies leave their existing URL queries unchanged.
+message CaptionCorrectionHistory {
+  repeated CaptionCorrectionRecord corrections = 1;
+}
+
+message SegmentMarkRecord {
+  string segment_id = 1;
+  uint32 revision = 2;
+  string verdict = 3;
+  optional string issue_type = 4;
+  optional string note = 5;
+  string created_at = 6;
+  optional string origin_job_id = 7;
+  optional uint32 origin_revision = 8;
+}
+
+message SegmentMarksView {
+  optional string job_id = 1;
+  optional string segments_sha256 = 2;
+  uint32 segment_count = 3;
+  uint32 checked_count = 4;
+  uint32 issue_count = 5;
+  repeated SegmentMarkRecord marks = 6;
+}
+
+message ReviewReadSuccess {
+  string request_id = 1;
+  oneof data {
+    CaptionCorrectionHistory caption_history = 2;
+    SegmentMarksView segment_marks = 3;
+  }
+}

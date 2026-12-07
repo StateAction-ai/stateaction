@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package stateaction.capture;
+
+option java_multiple_files = true;
+
+message SourceUploadCreate {
+  string recording_id = 1;
+  string client_upload_id = 2;
+  string role = 3;
+  uint64 size_bytes = 4;
+  string sha256 = 5;
+}
+
+// The job ID is bound by the URL and the authenticated worker capability.
+message JobOutputCreate {
+  string slot = 1;
+  string role = 2;
+  uint64 size_bytes = 3;
+  string sha256 = 4;
+}
+
+message UploadTransition {
+  uint32 expected_transport_epoch = 1;
+}
+
+message UploadPlan {
+  string file_id = 1;
+  string recording_id = 2;
+  string role = 3;
+  uint64 size_bytes = 4;
+  string sha256 = 5;
+  uint32 transport_epoch = 6;
+  uint64 part_size_bytes = 7;
+  uint32 part_count = 8;
+  string state = 9;
+  string transport_expires_at = 10;
+}
+
+message PartsSign {
+  uint32 expected_transport_epoch = 1;
+  repeated uint32 part_numbers = 2;
+}
+
+message SignedPart {
+  uint32 part_number = 1;
+  string method = 2;
+  string url = 3;
+  map<string, string> headers = 4;
+  optional uint64 offset_bytes = 5;
+  uint64 length_bytes = 6;
+  string expires_at = 7;
+}
+
+message PartsSigned {
+  uint32 transport_epoch = 1;
+  repeated SignedPart parts = 2;
+}
+
+message PartReceipt {
+  uint32 part_number = 1;
+  string etag = 2;
+  uint64 size_bytes = 3;
+}
+
+message PartsReceipts {
+  uint32 expected_transport_epoch = 1;
+  repeated PartReceipt receipts = 2;
+}
+
+message ReceiptsResult {
+  uint32 transport_epoch = 1;
+  repeated uint32 journaled = 2;
+  repeated uint32 already_journaled = 3;
+}
+
+message UploadSuccess {
+  string request_id = 1;
+  oneof data {
+    UploadPlan plan = 2;
+    PartsSigned signed = 3;
+    ReceiptsResult receipts = 4;
+  }
+}

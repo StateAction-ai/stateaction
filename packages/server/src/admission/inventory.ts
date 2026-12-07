@@ -5,11 +5,13 @@ import {
   sha256Hex,
   simulationFromArtifact,
   validateBytes,
+  validateValue,
   type InventoryFile,
   type SimulationProvenance,
   type SimulationProvenanceArtifact,
 } from "@stateaction/contracts";
 import type { CaptureChannel } from "./capture-profiles.js";
+import { decodeSourceManifest } from "./source-manifest-protobuf.js";
 
 /** Bound for the source manifest control document (contract maxBytes). */
 export const SOURCE_MANIFEST_MAX_BYTES = 1048576;
@@ -108,7 +110,7 @@ type Declaration = {
 };
 
 /**
- * Validates the exact stored recording-source/v1 bytes before admission. Only
+ * Validates the exact stored recording-source bytes before admission. Only
  * this bounded control document is read; media/MCAP bytes are never fetched.
  * The worker independently re-verifies the source bytes and evidence later.
  * Failure codes are stable, persisted rejection codes.
@@ -124,12 +126,17 @@ export function checkSourceDeclaration(
     return fail("manifest_size_mismatch");
   if (sha256Hex(bytes) !== expect.sourceManifestSha256)
     return fail("manifest_digest_mismatch");
-  const result = validateBytes(
-    recordingSourceContractFor(peekSchema(bytes)),
-    bytes,
-  );
+  const protobuf = decodeSourceManifest(bytes);
+  const result = protobuf
+    ? validateValue("artifacts.recording-source.v2", protobuf)
+    : validateBytes(recordingSourceContractFor(peekSchema(bytes)), bytes);
   if (!result.valid) {
-    if (result.code === "schema_violation" && unclosed(bytes))
+    if (
+      result.code === "schema_violation" &&
+      (protobuf
+        ? protobuf.close_status !== "" && !CLOSED.has(protobuf.close_status)
+        : unclosed(bytes))
+    )
       return fail("source_not_closed");
     return fail(`manifest_${result.code}`);
   }

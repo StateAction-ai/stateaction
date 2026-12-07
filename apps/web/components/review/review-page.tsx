@@ -7,7 +7,7 @@ import type {
   CaptionCorrection,
   ClipReviewStateV2,
 } from "@stateaction/server/datasets";
-import { browserApi } from "../data-browser/client";
+import { fetchPosterUrl } from "../../lib/review/video-url";
 import {
   applyCaptionOverrides,
   type CaptionOverride,
@@ -120,8 +120,8 @@ export function ReviewPage(props: ReviewPageProps) {
   useEffect(() => {
     if (!props.posterPath) return;
     const controller = new AbortController();
-    browserApi<{ url: string }>(props.posterPath, { signal: controller.signal })
-      .then(({ url }) => {
+    fetchPosterUrl(props.posterPath, { signal: controller.signal })
+      .then((url) => {
         if (!controller.signal.aborted) setPoster(url);
       })
       .catch(() => undefined);

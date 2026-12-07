@@ -1,4 +1,4 @@
-import { privateSignal } from "../../lib/private-state";
+import { privateSignal } from "../../lib/private-state.ts";
 
 const refusal: Record<string, string> = {
   active_job: "A processing attempt is already in progress.",
@@ -32,26 +32,58 @@ export async function postRecordingCommand<T>(
   path: string,
   input: unknown,
 ): Promise<T> {
+  return postRecording<T>(path, JSON.stringify(input));
+}
+
+export function postRecordingProtobuf<T>(
+  path: string,
+  body: Uint8Array<ArrayBuffer>,
+  mediaType: string,
+  decode: (bytes: Uint8Array) => T,
+): Promise<T> {
+  return postRecording(path, body, { mediaType, decode });
+}
+
+async function postRecording<T>(
+  path: string,
+  body: BodyInit | undefined,
+  protobuf?: { mediaType: string; decode: (bytes: Uint8Array) => T },
+): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
     headers: {
-      "content-type": "application/json",
+      "content-type": protobuf?.mediaType ?? "application/json",
       "x-stateaction-client": "web",
+      ...(protobuf
+        ? { accept: protobuf.mediaType + ", application/json" }
+        : {}),
     },
-    body: JSON.stringify(input),
+    ...(body === undefined ? {} : { body }),
     signal: AbortSignal.any([privateSignal(), AbortSignal.timeout(30_000)]),
   }).catch(() => null);
   if (!response)
     throw new Error("The request could not be confirmed. Try again.");
-  const body = (await response.json().catch(() => null)) as {
+  const type = response.headers
+    .get("content-type")
+    ?.split(";", 1)[0]
+    ?.trim()
+    .toLowerCase();
+  if (response.ok && protobuf && type === protobuf.mediaType) {
+    try {
+      return protobuf.decode(new Uint8Array(await response.arrayBuffer()));
+    } catch {
+      throw new Error("The request could not be confirmed. Try again.");
+    }
+  }
+  const envelope = (await response.json().catch(() => null)) as {
     data?: T;
     error?: { message?: string; code?: string };
   } | null;
-  if (response.ok && body?.data !== undefined) return body.data;
-  const message = body?.error?.message;
+  if (response.ok && envelope?.data !== undefined) return envelope.data;
+  const message = envelope?.error?.message;
   throw new Error(
     response.status === 401 || response.status === 403
       ? "Your staff session is required."

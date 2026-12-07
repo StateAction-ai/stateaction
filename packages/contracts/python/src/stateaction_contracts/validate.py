@@ -18,9 +18,9 @@ from referencing.jsonschema import DRAFT202012
 from .canonical import MalformedJsonError, loads_strict
 from .rules import RULES
 
-# Current registry: an exact superset of the immutable catalog.v17.json, which
-# is an exact superset of catalog.v16.json through catalog.v1.json (all immutable).
-CATALOG_FILE = "catalog.v25.json"
+# Active registry, edited in place before v1. catalog.v1.json to catalog.v25.json are
+# immutable history.
+CATALOG_FILE = "catalog.json"
 
 
 def _api_dir() -> Path:

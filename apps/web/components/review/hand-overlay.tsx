@@ -7,7 +7,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import type { ClipHandFrames } from "@stateaction/server/annotations";
+import { loadHandFrames } from "../../lib/review/hand-frames-loader";
+import type { ClipHandFrames } from "@stateaction/contracts/hand-frames";
 import {
   clipForFrame,
   frameAtPts,
@@ -108,12 +109,7 @@ export function HandOverlay({
       try {
         const url = new URL(path, window.location.origin);
         url.searchParams.set("clip", id);
-        const response = await fetch(url, {
-          cache: "no-store",
-          signal: abort.signal,
-        });
-        if (!response.ok) throw new Error("Hand frame request failed");
-        const { data } = (await response.json()) as { data: ClipHandFrames };
+        const data = await loadHandFrames(url, abort.signal);
         if (abort.signal.aborted) return;
         const first = data.frames[0]!.ptsUs;
         const last = data.frames.at(-1)!.ptsUs;

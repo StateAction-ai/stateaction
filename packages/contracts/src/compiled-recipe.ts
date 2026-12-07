@@ -12,22 +12,36 @@ const ajv = new Ajv2020({
 const validateGraph = ajv.compile<CompiledGraph>(graphSchema);
 const validateReceipt = ajv.compile<NodeReceipt>(receiptSchema);
 
-export function readCompiledRecipe(
+/** Check the logical graph and any externally admitted identity. */
+export function readCompiledGraph(
   value: unknown,
+  expected?: { ref: string; sha256: string },
+): CompiledGraph {
+  if (!validateGraph(value))
+    throw new TypeError(
+      expected
+        ? `Invalid compiled recipe schema for ${expected.ref}`
+        : "Invalid compiled recipe schema",
+    );
+  const { recipeSha256, authoring: _authoring, ...body } = value;
+  if (
+    (expected &&
+      (body.recipe !== expected.ref || recipeSha256 !== expected.sha256)) ||
+    requestSha256(body) !== recipeSha256
+  )
+    throw new TypeError(
+      `Compiled recipe identity mismatch for ${expected?.ref ?? body.recipe}`,
+    );
+  return value;
+}
+
+export function readCompiledRecipe(
+  input: unknown,
   ref: string,
   sha256: string,
   locks: ReadonlyMap<string, unknown>,
 ): CompiledGraph {
-  if (!validateGraph(value))
-    throw new TypeError(`Invalid compiled recipe schema for ${ref}`);
-  const { recipeSha256, authoring: _authoring, ...body } = value;
-  if (
-    body.recipe !== ref ||
-    recipeSha256 !== sha256 ||
-    requestSha256(body) !== sha256
-  ) {
-    throw new TypeError(`Compiled recipe identity mismatch for ${ref}`);
-  }
+  const value = readCompiledGraph(input, { ref, sha256 });
   for (const node of Object.values(value.nodes)) {
     const lock = locks.get(node.module);
     if (lock === undefined || requestSha256(lock) !== node.moduleLockSha256)
@@ -39,6 +53,7 @@ export function readCompiledRecipe(
 }
 
 export type NodeReceipt = {
+  counts: Record<string, number>;
   executionRef: string;
   outputs: Record<
     string,

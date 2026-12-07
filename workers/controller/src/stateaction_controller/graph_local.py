@@ -1,8 +1,8 @@
-import json
 from time import time
 from uuid import uuid4
 
 from stateaction_contracts import request_sha256
+from stateaction_contracts.node_process import encode_bootstrap
 
 from .journal import JournalCorrupt, instant, iso
 from .local_controller import supervise
@@ -116,7 +116,7 @@ async def run_local_node(controller, node_id, node, recipe_sha256):
             if lease.live():
                 await send_bootstrap(
                     child,
-                    json.dumps(
+                    encode_bootstrap(
                         {
                             "apiUrl": settings.api_url,
                             "jobId": job_id,
@@ -125,7 +125,7 @@ async def run_local_node(controller, node_id, node, recipe_sha256):
                             "bindingSha256": binding_sha256,
                             "bootstrapToken": token,
                         }
-                    ).encode(),
+                    ),
                 )
         except (OSError, ValueError, RuntimeError):
             if child is None:

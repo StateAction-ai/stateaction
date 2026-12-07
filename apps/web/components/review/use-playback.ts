@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { shouldRestartFromEnd } from "../../lib/review/playback";
+import {
+  confirmedSeekTime,
+  shouldRestartFromEnd,
+} from "../../lib/review/playback";
 import type { VideoSource } from "../../lib/review/types";
 import { fetchVideoUrl, MAX_RENEWALS } from "../../lib/review/video-url";
 
@@ -129,9 +132,12 @@ export function usePlayback(
     const el = videoRef.current;
     if (el && !awaitingMedia.current) {
       commit(
-        Math.min(
-          rangeDuration ?? Infinity,
-          Math.max(0, el.currentTime - offset),
+        confirmedSeekTime(
+          tRef.current,
+          Math.min(
+            rangeDuration ?? Infinity,
+            Math.max(0, el.currentTime - offset),
+          ),
         ),
       );
       renewals.current = 0;

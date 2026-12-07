@@ -3,5 +3,9 @@
 library;
 
 export 'src/canonical.dart';
+export 'src/proto/me.pb.dart';
+export 'src/proto/recording.pb.dart';
+export 'src/proto/source.pb.dart';
+export 'src/proto/upload.pb.dart';
 export 'src/rules.dart' show Violation, checkSealedInventory, handArrayShapes;
 export 'src/validate.dart';

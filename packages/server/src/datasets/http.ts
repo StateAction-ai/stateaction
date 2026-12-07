@@ -6,10 +6,37 @@ import {
   type DatasetMembersAddRequest,
   type DatasetUpdateRequest,
   type SegmentMarkCommand,
+  contractMaxBytes,
+  decodeCaptionCorrectionCommand,
+  decodeReviewDecisionCommand,
+  decodeSegmentMarkCommand,
+  encodeReviewCommandSuccess,
+  encodeCaptionHistory,
+  encodeReviewSegmentMarks,
+  validateValue,
+  type ReviewCommandKind,
+  type ReviewCommandReceipts,
+  decodeMediaGrantRequest,
+  encodeMediaGrantSuccess,
+  type MediaGrant,
 } from "@stateaction/contracts";
+import {
+  decodeDatasetCreate,
+  decodeDatasetRename,
+} from "@stateaction/contracts/dataset-browser";
 import type { Queryable } from "../catalog/catalog.js";
+import {
+  acceptsProtobuf,
+  hasProtobufBody,
+  PROTOBUF_MEDIA_TYPE,
+} from "../protobuf-http.js";
 import { CatalogError, type CatalogErrorCode } from "../catalog/errors.js";
 import type { AnnotationDeps } from "../annotations/annotations.js";
+import { handFramesResponse } from "../annotations/hand-frames-http.js";
+import {
+  decodeStaffOperation,
+  encodeStaffOperationSuccess,
+} from "@stateaction/contracts/staff-operations";
 import { loadSharedClipHandFrames } from "../annotations/shared-review.js";
 import {
   hostedDevProfile,
@@ -17,6 +44,11 @@ import {
 } from "../hosted-dev.js";
 import { TransportError } from "../transport/errors.js";
 import { issueRead, type BrokerDeps, type ReadSigner } from "./broker.js";
+import {
+  datasetBrowserReply,
+  privateBrowserReply,
+  type DatasetRouteReply,
+} from "./browser-http.js";
 import {
   commitCaptionCorrection,
   getCaptionCorrectionHistory,
@@ -87,6 +119,7 @@ export type DatasetPrincipal = { userId: string };
 export type DatasetAuthenticate = (
   request: Request,
   need: "staff" | "member",
+  options?: { allowProtobufBody?: boolean },
 ) => Promise<
   | {
       ok: true;
@@ -149,17 +182,75 @@ function failure(
   );
 }
 
+/** Review commands answer in protobuf when asked to; problems stay JSON. */
+const commandReply =
+  <K extends ReviewCommandKind>(kind: K) =>
+  (
+    request: Request,
+    data: unknown,
+    requestId: string,
+    headers = new Headers(),
+    status = 200,
+  ) => {
+    if (
+      request.method !== "POST" ||
+      !(hasProtobufBody(request) || acceptsProtobuf(request))
+    )
+      return respond({ data, requestId }, status, headers);
+    for (const [k, v] of Object.entries(PRIVATE)) headers.set(k, v);
+    headers.set("Content-Type", PROTOBUF_MEDIA_TYPE);
+    return new Response(
+      encodeReviewCommandSuccess(
+        kind,
+        data as ReviewCommandReceipts[K],
+        requestId,
+      ),
+      { status, headers },
+    );
+  };
+
+/** Media grants answer in protobuf when asked to; problems stay JSON. */
+const grantReply = (
+  request: Request,
+  data: unknown,
+  requestId: string,
+  headers = new Headers(),
+  status = 200,
+) => {
+  if (!(hasProtobufBody(request) || acceptsProtobuf(request)))
+    return respond({ data, requestId }, status, headers);
+  for (const [k, v] of Object.entries(PRIVATE)) headers.set(k, v);
+  headers.set("Content-Type", PROTOBUF_MEDIA_TYPE);
+  return new Response(encodeMediaGrantSuccess(data as MediaGrant, requestId), {
+    status,
+    headers,
+  });
+};
+
+const captionHistoryReply = privateBrowserReply(encodeCaptionHistory);
+const reviewMarksReply = privateBrowserReply(encodeReviewSegmentMarks);
+const captionCommandReply = commandReply("caption");
+
 /** Versioned actions and scoped reads for the canonical review clip. */
 export function reviewClipRoutes(
   deps: AnnotationDeps & BrokerDeps & { authenticate: DatasetAuthenticate },
 ) {
-  async function run(
+  async function run<T>(
     request: Request,
     clipId: string,
     access: "staff" | "member",
-    action: (viewerUserId: string, query: URLSearchParams) => Promise<unknown>,
+    action: (viewerUserId: string, query: URLSearchParams) => Promise<T>,
+    success?: (
+      request: Request,
+      data: T,
+      requestId: string,
+      headers: Headers,
+    ) => Response,
+    allowProtobufBody = false,
   ) {
-    const auth = await deps.authenticate(request, access);
+    const auth = await deps.authenticate(request, access, {
+      allowProtobufBody,
+    });
     if (!auth.ok) {
       if (auth.response.status === 403)
         return failure(
@@ -186,6 +277,10 @@ export function reviewClipRoutes(
         auth.principal.userId,
         new URL(request.url).searchParams,
       );
+      if (success) {
+        for (const [k, v] of Object.entries(PRIVATE)) headers.set(k, v);
+        return success(request, data, requestId, headers);
+      }
       return respond({ data, requestId }, 200, headers);
     } catch (error) {
       if (error instanceof CatalogError || error instanceof RequestError) {
@@ -225,108 +320,178 @@ export function reviewClipRoutes(
 
   return {
     select: (request: Request, clipId: string) =>
-      run(request, clipId, "staff", async (viewerUserId) => {
-        const command = await readContract<{
-          jobId: string;
-          expectedSelectionSeq: number;
-          reason: string;
-        }>(request, "http.recording-result-selection-command.v1");
-        return selectReviewClipResult(deps.pool, {
-          clipId,
-          viewerUserId,
-          ...command,
-        });
-      }),
+      run(
+        request,
+        clipId,
+        "staff",
+        async (viewerUserId) => {
+          const command = await readContract<{
+            jobId: string;
+            expectedSelectionSeq: number;
+            reason: string;
+          }>(request, "http.recording-result-selection-command.v1", (bytes) =>
+            decodeStaffOperation(bytes, "reviewResult"),
+          );
+          return selectReviewClipResult(deps.pool, {
+            clipId,
+            viewerUserId,
+            ...command,
+          });
+        },
+        (request, data, requestId, headers) => {
+          headers.append("Vary", "Accept");
+          if (!(hasProtobufBody(request) || acceptsProtobuf(request)))
+            return Response.json({ data, requestId }, { headers });
+          headers.set("Content-Type", PROTOBUF_MEDIA_TYPE);
+          return new Response(
+            encodeStaffOperationSuccess(
+              { case: "reviewResult", value: data },
+              requestId,
+            ),
+            { headers },
+          );
+        },
+        true,
+      ),
     decision: (request: Request, clipId: string) =>
-      run(request, clipId, "staff", async (viewerUserId, query) => {
-        if (request.method === "GET")
-          return getClipReviewStateV2(deps.pool, {
+      run(
+        request,
+        clipId,
+        "staff",
+        async (viewerUserId, query) => {
+          if (request.method === "GET")
+            return getClipReviewStateV2(deps.pool, {
+              clipId,
+              viewerUserId,
+              selectionRevision: selection(query),
+            });
+          const command = await readContract<ClipReviewCommandV2>(
+            request,
+            "http.clip-review-command.v2",
+            decodeReviewDecisionCommand,
+          );
+          return commitClipReviewV2(deps.pool, {
             clipId,
-            viewerUserId,
-            selectionRevision: selection(query),
+            reviewerUserId: viewerUserId,
+            command,
           });
-        const command = await readContract<ClipReviewCommandV2>(
-          request,
-          "http.clip-review-command.v2",
-        );
-        return commitClipReviewV2(deps.pool, {
-          clipId,
-          reviewerUserId: viewerUserId,
-          command,
-        });
-      }),
+        },
+        commandReply("decision"),
+        true,
+      ),
     caption: (request: Request, clipId: string, segmentId: string) =>
-      run(request, clipId, "staff", async (viewerUserId, query) => {
-        if (!isUuid(segmentId))
-          throw new CatalogError("not_found", "Caption not found");
-        if (request.method === "GET") {
-          const before = query.get("before");
-          if (
-            before !== null &&
-            (!/^[1-9][0-9]{0,9}$/.test(before) || Number(before) > 2147483647)
-          )
-            throw invalid("Invalid caption history revision");
-          return getCaptionCorrectionHistory(deps.pool, {
-            clipId,
-            segmentId,
-            viewerUserId,
-            jobId: query.get("job") ?? "",
-            resultManifestSha256: query.get("manifest") ?? "",
-            selectionRevision: selection(query),
-            ...(before === null ? {} : { beforeRevision: Number(before) }),
-          });
-        }
-        const command = await readContract<CaptionCorrectionCommandV2>(
-          request,
-          "http.caption-correction-command.v2",
-        );
-        return commitCaptionCorrection(deps.pool, storedCaptionSegments(deps), {
-          clipId,
-          segmentId,
-          reviewerUserId: viewerUserId,
-          command,
-        });
-      }),
+      run(
+        request,
+        clipId,
+        "staff",
+        async (viewerUserId, query) => {
+          if (!isUuid(segmentId))
+            throw new CatalogError("not_found", "Caption not found");
+          if (request.method === "GET") {
+            const before = query.get("before");
+            if (
+              before !== null &&
+              (!/^[1-9][0-9]{0,9}$/.test(before) || Number(before) > 2147483647)
+            )
+              throw invalid("Invalid caption history revision");
+            return getCaptionCorrectionHistory(deps.pool, {
+              clipId,
+              segmentId,
+              viewerUserId,
+              jobId: query.get("job") ?? "",
+              resultManifestSha256: query.get("manifest") ?? "",
+              selectionRevision: selection(query),
+              ...(before === null ? {} : { beforeRevision: Number(before) }),
+            });
+          }
+          const command = await readContract<CaptionCorrectionCommandV2>(
+            request,
+            "http.caption-correction-command.v2",
+            decodeCaptionCorrectionCommand,
+          );
+          return commitCaptionCorrection(
+            deps.pool,
+            storedCaptionSegments(deps),
+            {
+              clipId,
+              segmentId,
+              reviewerUserId: viewerUserId,
+              command,
+            },
+          );
+        },
+        (request, data, requestId, headers) =>
+          Array.isArray(data)
+            ? captionHistoryReply(request, data, requestId, headers)
+            : captionCommandReply(request, data, requestId, headers),
+        true,
+      ),
     poster: (request: Request, clipId: string) =>
-      run(request, clipId, "member", (viewerUserId, query) => {
-        const datasetId = query.get("dataset") ?? undefined;
-        return issueReviewClipPoster(deps, { viewerUserId, clipId, datasetId });
-      }),
+      run(
+        request,
+        clipId,
+        "member",
+        (viewerUserId, query) => {
+          const datasetId = query.get("dataset") ?? undefined;
+          return issueReviewClipPoster(deps, {
+            viewerUserId,
+            clipId,
+            datasetId,
+          });
+        },
+        grantReply,
+      ),
     handFrames: (request: Request, clipId: string, datasetId: string) =>
-      run(request, clipId, "member", (viewerUserId, query) =>
-        loadSharedClipHandFrames(deps, {
-          viewerUserId,
-          clipId,
-          datasetId,
-          selectionRevision: selection(query),
-          chunkId: query.get("clip") ?? "",
-        }),
+      run(
+        request,
+        clipId,
+        "member",
+        (viewerUserId, query) =>
+          loadSharedClipHandFrames(deps, {
+            viewerUserId,
+            clipId,
+            datasetId,
+            selectionRevision: selection(query),
+            chunkId: query.get("clip") ?? "",
+          }),
+        handFramesResponse,
       ),
     staffHandFrames: (request: Request, clipId: string) =>
-      run(request, clipId, "staff", (viewerUserId, query) =>
-        loadSharedClipHandFrames(deps, {
-          viewerUserId,
-          clipId,
-          selectionRevision: selection(query),
-          chunkId: query.get("clip") ?? "",
-        }),
+      run(
+        request,
+        clipId,
+        "staff",
+        (viewerUserId, query) =>
+          loadSharedClipHandFrames(deps, {
+            viewerUserId,
+            clipId,
+            selectionRevision: selection(query),
+            chunkId: query.get("clip") ?? "",
+          }),
+        handFramesResponse,
       ),
     video: (request: Request, clipId: string, datasetId: string) =>
-      run(request, clipId, "member", async (viewerUserId, query) => {
-        const binding = await getAuthorizedReviewClip(deps.pool, {
-          viewerUserId,
-          clipId,
-          datasetId,
-        });
-        if (!binding || binding.selectionRevision !== selection(query))
-          throw new CatalogError("not_found", "Clip video not found");
-        return issueReviewClipVideo(deps, {
-          viewerUserId,
-          clipId,
-          datasetId,
-          expectedSelection: binding,
-        });
-      }),
+      run(
+        request,
+        clipId,
+        "member",
+        async (viewerUserId, query) => {
+          const binding = await getAuthorizedReviewClip(deps.pool, {
+            viewerUserId,
+            clipId,
+            datasetId,
+          });
+          if (!binding || binding.selectionRevision !== selection(query))
+            throw new CatalogError("not_found", "Clip video not found");
+          return issueReviewClipVideo(deps, {
+            viewerUserId,
+            clipId,
+            datasetId,
+            expectedSelection: binding,
+          });
+        },
+        grantReply,
+      ),
   };
 }
 
@@ -348,11 +513,17 @@ const isUuid = (v: unknown): v is string =>
 /**
  * Reads a JSON body with a hard byte bound before allocating beyond it, then
  * validates the exact bytes against the catalog.v8 contract (UTF-8, JSON,
- * closed schema). No private route shape exists beyond the contracts.
+ * closed schema). No private route shape exists beyond the contracts. A route
+ * that passes `decode` also takes protobuf, projected to the same contract.
  */
-async function readContract<T>(request: Request, contract: string): Promise<T> {
+async function readContract<T>(
+  request: Request,
+  contract: string,
+  decode?: (bytes: Uint8Array) => unknown,
+): Promise<T> {
   const type = request.headers.get("content-type") ?? "";
-  if (!/^application\/json(\s*;|$)/i.test(type))
+  const binary = decode !== undefined && hasProtobufBody(request);
+  if (!binary && !/^application\/json(\s*;|$)/i.test(type))
     throw invalid("Content-Type must be application/json");
   const declared = request.headers.get("content-length");
   if (
@@ -391,7 +562,18 @@ async function readContract<T>(request: Request, contract: string): Promise<T> {
     bytes.set(c, offset);
     offset += c.byteLength;
   }
-  const result = validateBytes(contract, bytes);
+  let result;
+  if (binary) {
+    if (bytes.byteLength > contractMaxBytes(contract))
+      throw new RequestError("payload_too_large", "Request body is too large");
+    let value: unknown;
+    try {
+      value = decode(bytes);
+    } catch {
+      throw invalid("Malformed protobuf request");
+    }
+    result = validateValue(contract, value);
+  } else result = validateBytes(contract, bytes);
   if (!result.valid)
     throw result.code === "document_too_large"
       ? new RequestError("payload_too_large", "Request body is too large")
@@ -466,19 +648,36 @@ function clipSelectionRevision(request: Request) {
   return selection;
 }
 
+const createdDatasetReply = datasetBrowserReply<{
+  datasetId: string;
+  revision: number;
+}>((value) => ({ case: "created", value }));
+const datasetViewReply = datasetBrowserReply<
+  Awaited<ReturnType<typeof getDataset>>
+>((value) => ({
+  case: "view",
+  value: { ...value, clipCount: BigInt(value.clipCount) },
+}));
+const renamedDatasetReply = datasetBrowserReply<
+  Awaited<ReturnType<typeof renameDatasetRecord>>
+>((value) => ({ case: "renamed", value }));
+
 export function datasetRoutes(deps: DatasetRoutesDeps) {
   if (typeof deps.authenticate !== "function")
     throw new Error("datasetRoutes requires an authenticate boundary");
   const { pool } = deps;
-  const run = async (
+  const run = async <T>(
     request: Request,
     need: "staff" | "member",
     handler: (
       principal: DatasetPrincipal,
-    ) => Promise<{ data: unknown; status?: number }>,
+    ) => Promise<{ data: T; status?: number }>,
     write = false,
+    command?: DatasetRouteReply<T>,
   ): Promise<Response> => {
-    const auth = await deps.authenticate(request, need);
+    const auth = await deps.authenticate(request, need, {
+      allowProtobufBody: command !== undefined,
+    });
     if (!auth.ok) return auth.response;
     const requestId = auth.requestId ?? randomUUID();
     try {
@@ -490,6 +689,8 @@ export function datasetRoutes(deps: DatasetRoutesDeps) {
           auth.headers,
         );
       const { data, status } = await handler(auth.principal);
+      if (command)
+        return command(request, data, requestId, auth.headers, status ?? 200);
       return respond({ data, requestId }, status ?? 200, auth.headers);
     } catch (error) {
       if (error instanceof RequestError)
@@ -514,12 +715,13 @@ export function datasetRoutes(deps: DatasetRoutesDeps) {
     }
   };
 
-  const write = (
+  const write = <T>(
     request: Request,
     handler: (
       principal: DatasetPrincipal,
-    ) => Promise<{ data: unknown; status?: number }>,
-  ) => run(request, "staff", handler, true);
+    ) => Promise<{ data: T; status?: number }>,
+    command?: DatasetRouteReply<T>,
+  ) => run(request, "staff", handler, true, command);
 
   const read = async (
     principal: DatasetPrincipal,
@@ -530,6 +732,7 @@ export function datasetRoutes(deps: DatasetRoutesDeps) {
     const body = await readContract<ClipReadCreateRequest>(
       request,
       "http.clip-read-create.v1",
+      decodeMediaGrantRequest,
     );
     return {
       data: await issueRead(
@@ -552,46 +755,62 @@ export function datasetRoutes(deps: DatasetRoutesDeps) {
         return { data: { datasets: page.items, nextCursor: page.nextCursor } };
       }),
     createDataset: (request: Request) =>
-      write(request, async (p) => {
-        const body = await readContract<DatasetCreateRequest>(
-          request,
-          "http.dataset-create.v1",
-        );
-        if (!body.name.trim()) throw invalid("name must not be blank");
-        const out = await createDatasetRecord(pool, {
-          datasetId: body.datasetId,
-          name: body.name,
-          actorUserId: p.userId,
-        });
-        return {
-          status: out.created ? 201 : 200,
-          data: { datasetId: out.datasetId, revision: out.revision },
-        };
-      }),
-    getDataset: (request: Request, datasetId: string) =>
-      run(request, "member", async (p) => ({
-        data: await getDataset(pool, {
-          viewerUserId: p.userId,
-          datasetId: pathId(datasetId, "datasetId"),
-        }),
-      })),
-    renameDataset: (request: Request, datasetId: string) =>
-      write(request, async (p) => {
-        const id = pathId(datasetId, "datasetId");
-        const body = await readContract<DatasetUpdateRequest>(
-          request,
-          "http.dataset-update.v1",
-        );
-        if (!body.name.trim()) throw invalid("name must not be blank");
-        return {
-          data: await renameDatasetRecord(pool, {
-            datasetId: id,
+      write(
+        request,
+        async (p) => {
+          const body = await readContract<DatasetCreateRequest>(
+            request,
+            "http.dataset-create.v1",
+            decodeDatasetCreate,
+          );
+          if (!body.name.trim()) throw invalid("name must not be blank");
+          const out = await createDatasetRecord(pool, {
+            datasetId: body.datasetId,
             name: body.name,
-            expectedRevision: body.expectedRevision,
             actorUserId: p.userId,
+          });
+          return {
+            status: out.created ? 201 : 200,
+            data: { datasetId: out.datasetId, revision: out.revision },
+          };
+        },
+        createdDatasetReply,
+      ),
+    getDataset: (request: Request, datasetId: string) =>
+      run(
+        request,
+        "member",
+        async (p) => ({
+          data: await getDataset(pool, {
+            viewerUserId: p.userId,
+            datasetId: pathId(datasetId, "datasetId"),
           }),
-        };
-      }),
+        }),
+        false,
+        datasetViewReply,
+      ),
+    renameDataset: (request: Request, datasetId: string) =>
+      write(
+        request,
+        async (p) => {
+          const id = pathId(datasetId, "datasetId");
+          const body = await readContract<DatasetUpdateRequest>(
+            request,
+            "http.dataset-update.v1",
+            decodeDatasetRename,
+          );
+          if (!body.name.trim()) throw invalid("name must not be blank");
+          return {
+            data: await renameDatasetRecord(pool, {
+              datasetId: id,
+              name: body.name,
+              expectedRevision: body.expectedRevision,
+              actorUserId: p.userId,
+            }),
+          };
+        },
+        renamedDatasetReply,
+      ),
     listDatasetClips: (request: Request, datasetId: string) =>
       run(request, "member", async (p) => {
         const id = pathId(datasetId, "datasetId");
@@ -642,13 +861,18 @@ export function datasetRoutes(deps: DatasetRoutesDeps) {
         }),
       })),
     readDatasetClip: (request: Request, datasetId: string, clipId: string) =>
-      run(request, "member", (p) =>
-        read(
-          p,
-          request,
-          pathId(clipId, "clipId"),
-          pathId(datasetId, "datasetId"),
-        ),
+      run(
+        request,
+        "member",
+        (p) =>
+          read(
+            p,
+            request,
+            pathId(clipId, "clipId"),
+            pathId(datasetId, "datasetId"),
+          ),
+        false,
+        grantReply,
       ),
     listClips: (request: Request) =>
       run(request, "staff", async (p) => {
@@ -706,47 +930,66 @@ export function datasetRoutes(deps: DatasetRoutesDeps) {
         return { status: out.replayed ? 200 : 201, data: out.review };
       }),
     readClip: (request: Request, clipId: string) =>
-      run(request, "member", (p) => read(p, request, pathId(clipId, "clipId"))),
+      run(
+        request,
+        "member",
+        (p) => read(p, request, pathId(clipId, "clipId")),
+        false,
+        grantReply,
+      ),
     getSegmentMarks: (request: Request, recordingId: string) =>
-      run(request, "staff", async (p) => {
-        const { version, run } = readQuery(request, ["version", "run"]);
-        const includeOrigins = version === "2";
-        return {
-          data: await getSegmentMarks(pool, {
-            viewerUserId: p.userId,
-            recordingId: pathId(recordingId, "recordingId"),
-            viewJobId: run ? pathId(run, "run") : undefined,
-            includeOrigins,
-          }),
-        };
-      }),
+      run(
+        request,
+        "staff",
+        async (p) => {
+          const { version, run } = readQuery(request, ["version", "run"]);
+          const includeOrigins = version === "2";
+          return {
+            data: await getSegmentMarks(pool, {
+              viewerUserId: p.userId,
+              recordingId: pathId(recordingId, "recordingId"),
+              viewJobId: run ? pathId(run, "run") : undefined,
+              includeOrigins,
+            }),
+          };
+        },
+        false,
+        reviewMarksReply,
+      ),
     postSegmentMark: (
       request: Request,
       recordingId: string,
       segmentId: string,
     ) =>
-      write(request, async (p) => {
-        const rid = pathId(recordingId, "recordingId");
-        const sid = pathId(segmentId, "segmentId");
-        const { clip, selection } = readQuery(request, ["clip", "selection"]);
-        if ((clip === undefined) !== (selection === undefined))
-          throw invalid("A clip and selection revision are required together");
-        const body = await readContract<SegmentMarkCommand>(
-          request,
-          "http.segment-mark-command.v1",
-        );
-        if (!deps.segmentIds)
-          throw new Error("segment marks are not configured");
-        const mark = await recordSegmentMark(pool, deps.segmentIds, {
-          recordingId: rid,
-          segmentId: sid,
-          reviewerUserId: p.userId,
-          command: body,
-          ...(clip && selection
-            ? { clipSelection: { clipId: clip, revision: selection } }
-            : {}),
-        });
-        return { status: mark.replayed ? 200 : 201, data: mark };
-      }),
+      write(
+        request,
+        async (p) => {
+          const rid = pathId(recordingId, "recordingId");
+          const sid = pathId(segmentId, "segmentId");
+          const { clip, selection } = readQuery(request, ["clip", "selection"]);
+          if ((clip === undefined) !== (selection === undefined))
+            throw invalid(
+              "A clip and selection revision are required together",
+            );
+          const body = await readContract<SegmentMarkCommand>(
+            request,
+            "http.segment-mark-command.v1",
+            decodeSegmentMarkCommand,
+          );
+          if (!deps.segmentIds)
+            throw new Error("segment marks are not configured");
+          const mark = await recordSegmentMark(pool, deps.segmentIds, {
+            recordingId: rid,
+            segmentId: sid,
+            reviewerUserId: p.userId,
+            command: body,
+            ...(clip && selection
+              ? { clipSelection: { clipId: clip, revision: selection } }
+              : {}),
+          });
+          return { status: mark.replayed ? 200 : 201, data: mark };
+        },
+        commandReply("mark"),
+      ),
   };
 }

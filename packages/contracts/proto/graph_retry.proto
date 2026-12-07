@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package stateaction.jobs;
+
+import "graph_claim.proto";
+
+message GraphRetryClipTarget {
+  string clip_id = 1;
+  string parent_job_id = 2;
+  repeated string nodes = 3;
+}
+
+message GraphRetryFailedClips {}
+
+message GraphRetryTarget {
+  oneof scope {
+    GraphRetryClipTarget clip = 1;
+    GraphRetryFailedClips failed_clips = 2;
+  }
+}
+
+message GraphRetryPreview {
+  GraphRetryTarget target = 1;
+}
+
+message GraphRetryConfirm {
+  GraphRetryTarget target = 1;
+  string request_id = 2;
+  string expected_plan_sha256 = 3;
+  string reason = 4;
+}
+
+message GraphRetryReuse {
+  string node_id = 1;
+  string receipt_sha256 = 2;
+  string fingerprint_sha256 = 3;
+}
+
+message GraphRetryClipPlan {
+  string recording_id = 1;
+  string clip_id = 2;
+  optional uint32 ordinal = 3;
+  string parent_job_id = 4;
+  string source_manifest_sha256 = 5;
+  string recipe_sha256 = 6;
+  GraphTaskClip source_clip = 7;
+  optional uint32 clip_selection_seq = 8;
+  repeated string execute = 9;
+  repeated GraphRetryReuse reuse = 10;
+  string max_compute_cost_usd = 11;
+  string max_gpu_cost_usd = 12;
+  string plan_sha256 = 13;
+}
+
+message GraphRetryBatchPlan {
+  repeated GraphRetryClipPlan clips = 1;
+  string max_compute_cost_usd = 2;
+  string max_gpu_cost_usd = 3;
+  string plan_sha256 = 4;
+}
+
+message GraphRetryJobIds {
+  repeated string job_ids = 1;
+}
+
+message GraphRetryQueued {
+  oneof jobs {
+    string job_id = 1;
+    GraphRetryJobIds batch = 2;
+  }
+  optional bool replayed = 3;
+}
+
+message GraphRetrySuccess {
+  string request_id = 1;
+  oneof data {
+    GraphRetryClipPlan clip_plan = 2;
+    GraphRetryBatchPlan batch_plan = 3;
+    GraphRetryQueued queued = 4;
+  }
+}

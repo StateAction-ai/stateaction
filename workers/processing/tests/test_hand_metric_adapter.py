@@ -11,6 +11,9 @@ from pathlib import Path
 import numpy as np
 from indexed_fixture import chunked
 from stateaction_contracts import validate_value
+from stateaction_contracts.frame_map import read_frame_map
+from stateaction_contracts.hand_observations import read_hand_observations
+from stateaction_contracts.hand_presence import read_hand_presence
 
 from stateaction_processing import graph_container, node_entry
 from stateaction_processing.hand_metric_adapter import (
@@ -224,14 +227,14 @@ class OptionAExportAdapterTests(unittest.TestCase):
                 "thumbnail_0",
             },
         )
-        obs = json.loads(files["observations_0"].read_text())
+        obs = read_hand_observations(files["observations_0"])
         self.assertTrue(validate_value("artifacts.hand-observations.v1", obs).valid)
         self.assertEqual(len(obs["frames"]), 5)
         self.assertEqual(len(obs["frames"][0]["hands"]), 2)
         self.assertEqual(len(obs["frames"][1]["hands"]), 1)
-        fmap = json.loads(files["frame_map_0"].read_text())
+        fmap = read_frame_map(files["frame_map_0"])
         self.assertTrue(validate_value("artifacts.frame-map.v1", fmap).valid)
-        pres = json.loads(files["hand_presence"].read_text())
+        pres = read_hand_presence(files["hand_presence"])
         self.assertTrue(validate_value("artifacts.hand-presence.v1", pres).valid)
         # Right hand had status="failed" on frame 3 -> truthful "failed" lane, never "no_hand"
         right_states = [span["state"] for span in pres["lanes"]["right"]]

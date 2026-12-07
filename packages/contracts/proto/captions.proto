@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package stateaction.artifacts;
+
+import "segments.proto";
+
+message CaptionDerived {
+  string rule = 1;
+  string short_label = 2;
+  string hand = 3;
+  repeated string steps = 4;
+}
+
+message CompleteCaption {
+  string text = 1;
+  string lang = 2;
+  CaptionDerived derived = 3;
+}
+
+message MissingCaption {
+  string error_code = 1;
+}
+
+message CaptionRow {
+  string segment_id = 1;
+  oneof outcome {
+    CompleteCaption complete = 2;
+    MissingCaption failed = 3;
+    MissingCaption not_captioned = 4;
+  }
+}
+
+message CaptionsArtifact {
+  // The stored discriminator is stateaction.captions.
+  string kind = 1;
+  string job_id = 2;
+  string recording_id = 3;
+  string source_manifest_sha256 = 4;
+  string segments_sha256 = 5;
+  SegmentProducer producer = 6;
+  repeated CaptionRow rows = 7;
+  // True selects the cached-import evidence rules.
+  bool imported = 8;
+}

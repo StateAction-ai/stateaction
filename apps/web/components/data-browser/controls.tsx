@@ -2,7 +2,13 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import type { DatasetView } from "@stateaction/contracts";
+import {
+  decodeDatasetBrowserView,
+  decodeDatasetCreated,
+  decodeDatasetRenamed,
+  encodeDatasetCreate,
+  encodeDatasetRename,
+} from "@stateaction/contracts/dataset-browser";
 import {
   browserDurationBounds,
   browserHref,
@@ -421,7 +427,10 @@ export function DatasetEditor({
     dialog?.showModal();
     const controller = new AbortController();
     if (dataset) {
-      void browserApi<DatasetView>(datasetPath, { signal: controller.signal })
+      void browserApi(datasetPath, {
+        signal: controller.signal,
+        protobuf: { decode: decodeDatasetBrowserView },
+      })
         .then((data) => {
           if (controller.signal.aborted) return;
           setName(data.name);
@@ -478,22 +487,41 @@ export function DatasetEditor({
                 setError("Enter a dataset name.");
                 return;
               }
-              if (!dataset) id.current ??= crypto.randomUUID();
               setBusy(true);
               setError("");
-              void browserApi<{ datasetId: string }>(datasetPath, {
-                method: dataset ? "PATCH" : "POST",
-                body: dataset
-                  ? { name: name.trim(), expectedRevision: revision }
-                  : { datasetId: id.current, name: name.trim() },
-              })
-                .then((data) => {
+              const saved =
+                dataset && revision !== undefined
+                  ? browserApi(datasetPath, {
+                      method: "PATCH",
+                      protobuf: {
+                        body: encodeDatasetRename({
+                          name: name.trim(),
+                          expectedRevision: revision,
+                        }),
+                        decode: decodeDatasetRenamed,
+                      },
+                    }).then(() => null)
+                  : browserApi(datasetPath, {
+                      method: "POST",
+                      protobuf: {
+                        body: encodeDatasetCreate({
+                          datasetId: (id.current ??= crypto.randomUUID()),
+                          name: name.trim(),
+                        }),
+                        decode: decodeDatasetCreated,
+                      },
+                    });
+              void saved
+                .then((created) => {
                   setOpen(false);
-                  if (dataset) router.refresh();
-                  else
+                  if (created)
                     router.push(
-                      browserHref({ mode: "clips", datasetId: data.datasetId }),
+                      browserHref({
+                        mode: "clips",
+                        datasetId: created.datasetId,
+                      }),
                     );
+                  else router.refresh();
                 })
                 .catch((failure: unknown) => {
                   setError(

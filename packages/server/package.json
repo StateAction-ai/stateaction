@@ -88,6 +88,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.1161.0",
     "@aws-sdk/s3-request-presigner": "3.1161.0",
+    "@bufbuild/protobuf": "2.16.0",
     "@renderinc/sdk": "1.6.0",
     "@stateaction/contracts": "workspace:*",
     "better-auth": "1.7.15",

@@ -1,3 +1,5 @@
+import "dart:typed_data";
+
 import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// App-side seam over the SA-57 `NativeUploadBridge` so the orchestrator can
@@ -26,7 +28,8 @@ abstract interface class NativeUploadPort {
   Future<NativeUploadTask> enqueue({
     required String ownerId,
     required int ownerGeneration,
-    required String planJson,
+    String? planJson,
+    Uint8List? planProtobuf,
     required NativeSourceBinding source,
   });
 
@@ -77,12 +80,14 @@ class BridgeNativeUploadPort implements NativeUploadPort {
   Future<NativeUploadTask> enqueue({
     required String ownerId,
     required int ownerGeneration,
-    required String planJson,
+    String? planJson,
+    Uint8List? planProtobuf,
     required NativeSourceBinding source,
   }) => _bridge.enqueue(
     ownerId: ownerId,
     ownerGeneration: ownerGeneration,
     planJson: planJson,
+    planProtobuf: planProtobuf,
     source: source,
   );
 

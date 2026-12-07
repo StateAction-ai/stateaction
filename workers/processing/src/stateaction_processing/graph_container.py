@@ -14,6 +14,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
+from stateaction_contracts.node_process import (
+    MODAL_BOOTSTRAP_MAX_BYTES,
+    MODAL_BOOTSTRAP_PREFIX,
+    RESULT_MAX_BYTES,
+    decode_modal_bootstrap,
+    decode_result,
+    encode_bootstrap,
+)
+
 CALL_ID = re.compile(r"fc-[A-Za-z0-9]{1,77}")
 FUNCTION_ID = re.compile(r"fu-[A-Za-z0-9]{1,77}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -150,9 +159,14 @@ def run_graph_bootstrap(raw, call_id, *, module, budget_seconds, env=os.environ)
         "receipt": None,
     }
     try:
-        if not isinstance(raw, str) or len(raw.encode()) > 8192:
+        if (
+            not isinstance(raw, str)
+            or len(raw) > MODAL_BOOTSTRAP_MAX_BYTES
+            or len(raw.encode()) > MODAL_BOOTSTRAP_MAX_BYTES
+        ):
             return result
-        bootstrap = json.loads(raw)
+        binary = raw.startswith(MODAL_BOOTSTRAP_PREFIX)
+        bootstrap = decode_modal_bootstrap(raw) if binary else json.loads(raw)
         observed_gpu = container_facts(bootstrap, module, env)
         deadline = bootstrap["nodeDeadline"]
         if not isinstance(deadline, str) or not deadline.endswith("Z"):
@@ -166,7 +180,7 @@ def run_graph_bootstrap(raw, call_id, *, module, budget_seconds, env=os.environ)
         return result
 
     with TemporaryDirectory(prefix="stateaction-graph-proof-") as scratch:
-        path = Path(scratch) / "receipt.json"
+        path = Path(scratch) / "result"
         child_env = {
             key: env[key]
             for key in (
@@ -192,6 +206,12 @@ def run_graph_bootstrap(raw, call_id, *, module, budget_seconds, env=os.environ)
             )
             if key in env
         }
+        child_facts = {**bootstrap, "observedGpu": observed_gpu}
+        child_bootstrap = (
+            encode_bootstrap(child_facts)
+            if binary
+            else json.dumps(child_facts).encode()
+        )
         child = subprocess.Popen(
             [
                 sys.executable,
@@ -206,10 +226,7 @@ def run_graph_bootstrap(raw, call_id, *, module, budget_seconds, env=os.environ)
         )
         try:
             try:
-                child.communicate(
-                    json.dumps({**bootstrap, "observedGpu": observed_gpu}).encode(),
-                    timeout=timeout,
-                )
+                child.communicate(child_bootstrap, timeout=timeout)
             except subprocess.TimeoutExpired:
                 os.killpg(child.pid, signal.SIGKILL)
                 child.wait(timeout=REAP_SECONDS)
@@ -223,14 +240,18 @@ def run_graph_bootstrap(raw, call_id, *, module, budget_seconds, env=os.environ)
         result["exitCode"] = max(-255, min(255, child.returncode))
         if child.returncode == 0:
             with path.open("rb") as file:
-                payload = file.read(1000001)
-            if len(payload) > 1000000:
+                payload = file.read(RESULT_MAX_BYTES + 1)
+            if len(payload) > RESULT_MAX_BYTES:
                 raise ValueError("Graph receipt exceeds its bound")
+            if binary:
+                decode_result(payload)
             # Modal async invocations offload return values > 8 KiB via BlobCreate,
             # which restrict_modal_access=True blocks with 401. Compress larger
             # receipts inline so they stay under Modal's 8 KiB inline threshold.
             if len(payload) > 4096:
                 result["receipt"] = {"zlib": zlib.compress(payload, level=9)}
             else:
-                result["receipt"] = json.loads(payload)
+                result["receipt"] = (
+                    {"protobuf": payload} if binary else json.loads(payload)
+                )
     return result

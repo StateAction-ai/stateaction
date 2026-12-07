@@ -7,6 +7,7 @@ import modal
 import pytest
 from modal._serialization import deserialize
 from modal_proto import api_pb2 as wire
+from stateaction_contracts.node_process import decode_modal_bootstrap
 from stateaction_controller.config import Settings, modal_credentials
 from stateaction_controller.modal_controller import SpawnCancelled, SpawnNotSent
 from stateaction_controller.modal_executor import ModalExecutor
@@ -288,6 +289,49 @@ def test_verified_spawn_uses_only_the_verified_identity(adapter):
     assert calls == [(PAYLOAD["module"], binding)]
     assert sdk.lookups == [(binding["functionId"], executor.client)]
     assert sdk.maps[0].function_id == binding["functionId"]
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_graph_spawn_uses_typed_argument_only_for_verified_definition(
+    adapter, monkeypatch, typed
+):
+    executor, sdk = adapter
+    binding = {"functionId": "fu-Pinned"}
+    digest = "f" * 64
+    bootstrap = {
+        "schemaVersion": 1,
+        "apiUrl": "https://stateaction.invalid",
+        "jobId": "00000000-0000-4000-8000-000000000037",
+        "nodeId": "track_hands",
+        "recipeSha256": "a" * 64,
+        "bindingSha256": "b" * 64,
+        "module": "hand_pose_cpu@1",
+        "codeRevision": "c" * 40,
+        "imageSha256": "d" * 64,
+        "paramsSha256": "e" * 64,
+        "nodeDeadline": "2099-01-01T00:00:00.000Z",
+        "gpu": None,
+        "bootstrapToken": "sa_svc_" + "g" * 43,
+    }
+
+    async def verify(module, facts):
+        assert module == bootstrap["module"] and facts == binding
+        return SimpleNamespace(
+            function_id=binding["functionId"], runtime_definition_sha256=digest
+        )
+
+    executor.verify = verify
+    monkeypatch.setenv(
+        "STATEACTION_MODAL_NODE_PROTOBUF_DEFINITIONS", digest if typed else "1" * 64
+    )
+    assert asyncio.run(executor.spawn(bootstrap, lambda: True, binding)) == CALL
+    ((argument,),) = sdk.spawns
+    decode = decode_modal_bootstrap if typed else json.loads
+    assert decode(argument) == {
+        **bootstrap,
+        "functionId": binding["functionId"],
+        "runtimeDefinitionSha256": digest,
+    }
 
 
 @pytest.mark.parametrize("phase", ["map", "put"])

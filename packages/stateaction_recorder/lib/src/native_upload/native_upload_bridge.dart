@@ -19,6 +19,7 @@ class NativeUploadBridge {
     : _channel = channel ?? const MethodChannel(channelName);
 
   static const String channelName = "ai.stateaction/native_upload";
+  static const int maxPlanProtobufBytes = 4096;
 
   final MethodChannel _channel;
 
@@ -137,18 +138,28 @@ class NativeUploadBridge {
   Future<void> setCaptureActive(bool active) =>
       _call("setCaptureActive", {"active": active});
 
-  /// Enqueues one server-planned source file. [planJson] is the raw
-  /// `http.upload-plan.v1` response `data` JSON text, verbatim.
+  /// Enqueues one server-planned source file with exactly one plan encoding.
+  /// [planProtobuf] is the UploadPlan submessage, and [planJson] supports
+  /// callers with the legacy `http.upload-plan.v1` JSON data.
   Future<NativeUploadTask> enqueue({
     required String ownerId,
     required int ownerGeneration,
-    required String planJson,
+    String? planJson,
+    Uint8List? planProtobuf,
     required NativeSourceBinding source,
   }) async {
+    if ((planJson == null) == (planProtobuf == null)) {
+      throw const NativeUploadException("plan_invalid");
+    }
+    if (planProtobuf != null &&
+        (planProtobuf.isEmpty || planProtobuf.length > maxPlanProtobufBytes)) {
+      throw const NativeUploadException("plan_invalid");
+    }
     final r = await _call("enqueue", {
       "ownerId": ownerId,
       "ownerGeneration": ownerGeneration.toString(),
-      "planJson": planJson,
+      "planJson": ?planJson,
+      "planProtobuf": ?planProtobuf,
       "source": source.toWire(),
     });
     final task = r["task"];

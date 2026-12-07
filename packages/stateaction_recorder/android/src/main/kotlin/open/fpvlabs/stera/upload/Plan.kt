@@ -34,7 +34,7 @@ class PlanException(val code: String, message: String) : Exception(message)
 
 private val UUID_RE = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 private val SHA_RE = Regex("^[0-9a-f]{64}$")
-private val DEC_RE = Regex("^(0|[1-9][0-9]{0,10})$")
+private val DEC_RE = Regex("^(0|[1-9][0-9]{0,11})$")
 private val ROLES = setOf("source_mcap", "recorder_metadata", "calibration", "source_manifest")
 private val PLAN_STATES = setOf(
     "reserved", "uploading", "completing", "completed", "verified", "cancelled", "failed", "expired",
@@ -43,7 +43,7 @@ private val PLAN_STATES = setOf(
 fun isUuid(value: String): Boolean = UUID_RE.matches(value)
 fun isSha256(value: String): Boolean = SHA_RE.matches(value)
 
-/** Parses a contract decimal-string int64 (no sign, no leading zero, <= 11 digits). */
+/** Parses a contract decimal-string int64 (no sign, no leading zero, <= 12 digits). */
 internal fun decimal(value: Any?, what: String): Long {
     if (value !is String || !DEC_RE.matches(value)) throw PlanException("plan_invalid", "$what is not a decimal string")
     return value.toLong()

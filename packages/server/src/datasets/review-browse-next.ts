@@ -1,6 +1,6 @@
 import "server-only";
 import { s3ObjectReader } from "../admission/object-reader.js";
-import { errorResponse, successResponse } from "../auth/http.js";
+import { errorResponse } from "../auth/http.js";
 import { authRuntime, withHuman, type AuthRuntime } from "../auth/runtime.js";
 import { CatalogError } from "../catalog/errors.js";
 import { serverConfig } from "../config.js";
@@ -8,6 +8,7 @@ import {
   exportReviewDatasetCaptions,
   type ReviewDatasetSearchOptions,
 } from "./review-catalog.js";
+import { datasetBrowserReply } from "./browser-http.js";
 import { searchReviewPickerDatasets } from "./review-picker.js";
 
 function failure(error: unknown, requestId: string, headers: Headers) {
@@ -38,6 +39,10 @@ function failure(error: unknown, requestId: string, headers: Headers) {
     headers,
   );
 }
+
+const pickerReply = datasetBrowserReply<
+  Awaited<ReturnType<typeof searchReviewPickerDatasets>>
+>((value) => ({ case: "picker", value }));
 
 export function reviewBrowseRoutes(get: () => AuthRuntime = authRuntime) {
   return {
@@ -98,7 +103,8 @@ export function reviewBrowseRoutes(get: () => AuthRuntime = authRuntime) {
                 "invalid_request",
                 "Invalid dataset picker query",
               );
-            return successResponse(
+            return pickerReply(
+              request,
               await searchReviewPickerDatasets(get().pool, {
                 viewerUserId: principal.userId,
                 clipId,

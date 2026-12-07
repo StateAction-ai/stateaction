@@ -1,0 +1,215 @@
+syntax = "proto3";
+
+package stateaction.capture;
+
+import "recording.proto";
+
+option java_multiple_files = true;
+
+message GraphResultManifest {
+  // The stored manifest discriminator is stateaction.processing_result.
+  string kind = 1;
+  string job_id = 2;
+  string recording_id = 3;
+  string source_manifest_sha256 = 4;
+  string recipe_id = 5;
+  string recipe_sha256 = 6;
+  repeated GraphResultOutput outputs = 7;
+  repeated GraphResultNode nodes = 8;
+  oneof scope {
+    GraphRecordingResult recording = 9;
+    GraphClipResult clip = 10;
+  }
+}
+
+message GraphResultOutput {
+  string file_id = 1;
+  string role = 2;
+  string relative_path = 3;
+  uint64 size_bytes = 4;
+  string sha256 = 5;
+}
+
+message GraphResultNode {
+  string node_id = 1;
+  string module = 2;
+  string state = 3;
+  optional string error_code = 4;
+  optional string receipt_sha256 = 5;
+  optional string execution_ref = 6;
+  optional string source_job_id = 7;
+  repeated string outputs = 8;
+  // Writers order these entries by name and readers require unique names.
+  repeated GraphResultCount counts = 9;
+}
+
+message GraphResultCount {
+  string name = 1;
+  optional uint64 value = 2;
+}
+
+message GraphRecordingResult {
+  GraphResultClipPlan clip_plan = 1;
+}
+
+// The graph manifest embeds evidence from the separately verified clip-plan
+// artifact. Its stored JSON remains an independent artifact.
+message GraphResultClipPlan {
+  string recording_id = 1;
+  uint32 plan_version = 2;
+  string source_manifest_sha256 = 3;
+  uint32 frame_count = 4;
+  optional uint64 origin_ts_ns = 5;
+  string clock_domain = 6;
+  string mode = 7;
+  string state = 8;
+  optional string error_code = 9;
+  string filter_version = 10;
+  string params_sha256 = 11;
+  GraphResultPlanProducer producer = 12;
+  repeated GraphResultSpan spans = 13;
+}
+
+message GraphResultPlanProducer {
+  string module_id = 1;
+  string revision = 2;
+  optional string weights_sha256 = 3;
+  optional string gpu_type = 4;
+}
+
+message GraphResultSpan {
+  optional uint32 start_ordinal = 1;
+  uint32 end_ordinal = 2;
+  optional uint64 first_source_frame_id = 3;
+  optional uint64 last_source_frame_id = 4;
+  optional uint64 start_ts_ns = 5;
+  optional uint64 end_ts_ns = 6;
+  // Absence designates an included clip. Presence designates an excluded span.
+  GraphResultExclusion exclusion = 7;
+}
+
+message GraphResultExclusion {
+  string reason = 1;
+  repeated GraphResultParameter signals = 2;
+  repeated GraphResultParameter thresholds = 3;
+  string filter_version = 4;
+}
+
+message GraphResultParameter {
+  string name = 1;
+  oneof value {
+    string text = 2;
+    sint64 integer = 3;
+    bool flag = 4;
+    // Always true when explicitly representing a null parameter.
+    bool null_value = 5;
+  }
+}
+
+message GraphClipResult {
+  string review_clip_id = 1;
+  string clip_plan_sha256 = 2;
+  GraphResultProvenance provenance = 3;
+  repeated GraphResultSource verified_sources = 4;
+  GraphResultAttestation attestation = 5;
+  optional bool metric_accuracy_validated = 6;
+  repeated string limitations = 7;
+  repeated GraphResultCheck checks = 8;
+  repeated GraphResultChunk clips = 9;
+  SimulationProvenance simulation = 10;
+}
+
+message GraphResultProvenance {
+  string code_revision = 1;
+  string image_spec_sha256 = 2;
+  string config_sha256 = 3;
+  string profile_revision = 4;
+  GraphResultModel model = 5;
+  string rerun_sdk_version = 6;
+}
+
+message GraphResultModel {
+  string name = 1;
+  string asset_sha256 = 2;
+  string license = 3;
+}
+
+message GraphResultSource {
+  string file_id = 1;
+  uint64 size_bytes = 2;
+  string sha256 = 3;
+}
+
+message GraphResultAttestation {
+  string invocation_nonce = 1;
+  string rgb_profile = 2;
+  string source_file_id = 3;
+  optional bool source_eof_verified = 4;
+}
+
+message GraphResultCheck {
+  string code = 1;
+  string status = 2;
+  string message = 3;
+  string rule_revision = 4;
+  GraphResultMeasurements measurements = 5;
+}
+
+message GraphResultMeasurements {
+  repeated GraphResultMeasurement entries = 1;
+}
+
+message GraphResultMeasurement {
+  string name = 1;
+  optional uint64 value = 2;
+}
+
+message GraphResultChunk {
+  string clip_id = 1;
+  optional uint32 clip_ordinal = 2;
+  string title = 3;
+  optional uint64 source_start_ns = 4;
+  optional uint64 source_end_ns = 5;
+  optional uint64 duration_ns = 6;
+  string clock_domain = 7;
+  GraphResultRaster raster = 8;
+  uint32 frame_count = 9;
+  GraphResultChunkFiles files = 10;
+  GraphResultHandArrays hand_arrays = 11;
+  string frame_map_schema = 12;
+  string hand_observations_schema = 13;
+  optional string original_clip_id = 14;
+}
+
+message GraphResultRaster {
+  uint32 width = 1;
+  uint32 height = 2;
+}
+
+message GraphResultChunkFiles {
+  string rgb_mp4 = 1;
+  string hand_arrays_npz = 2;
+  string hand_observations_json = 3;
+  string frame_map_json = 4;
+  string thumbnail_jpeg = 5;
+  string viewer_rrd = 6;
+}
+
+message GraphResultHandArrays {
+  string format = 1;
+  string joint_order_ref = 2;
+  repeated GraphResultArray arrays = 3;
+}
+
+message GraphResultArray {
+  string name = 1;
+  string dtype = 2;
+  repeated uint32 shape = 3;
+}
+
+// The standalone clip_plan@1 artifact embeds the same plan as a graph result.
+message ClipPlanArtifact {
+  // The stored artifact discriminator is stateaction.clip-plan.
+  string kind = 1;
+  GraphResultClipPlan plan = 2;
+}

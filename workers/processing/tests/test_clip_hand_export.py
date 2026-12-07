@@ -13,6 +13,17 @@ import av
 from indexed_fixture import chunked
 from stage_helpers import GOLDEN_MCAP, JOB, MANIFEST_SHA, RECORDING, recipe, task_input
 from stateaction_contracts import request_sha256
+from stateaction_contracts.frame_map import decode_frame_map, read_frame_map
+from stateaction_contracts.hand_observations import (
+    decode_hand_observations,
+    read_hand_observations,
+)
+from stateaction_contracts.hand_observations_pb2 import HandObservations
+from stateaction_contracts.hand_presence import (
+    read_hand_presence,
+    validate_hand_presence,
+)
+from stateaction_contracts.hand_presence_pb2 import HandPresenceArtifact
 from test_clip_stage_entry import pin_clip
 from test_hands import hand, result
 from test_inline_qc import FakeEngine
@@ -91,13 +102,65 @@ class ClipHandExportTests(unittest.TestCase):
             self.assertEqual(
                 exported.manifest["clip_plan_sha256"], clip_task["clip"]["planSha256"]
             )
-            presence = json.loads((root / "hand-presence.json").read_bytes())
+            presence_path = root / "hand-presence.json"
+            presence_wire = presence_path.read_bytes()
+            self.assertEqual(
+                HandPresenceArtifact.FromString(presence_wire).kind,
+                "stateaction.hand_presence",
+            )
+            output = next(
+                item
+                for item in exported.manifest["outputs"]
+                if item["role"] == "hand_presence_json"
+            )
+            self.assertEqual(
+                hashlib.sha256(presence_wire).hexdigest(), output["sha256"]
+            )
+            presence = read_hand_presence(presence_path)
+            self.assertEqual(
+                validate_hand_presence(json.dumps(presence).encode()).value,
+                presence,
+            )
             self.assertEqual(presence["frame_count"], 2)
             viewer = exported.manifest["clips"][0]
             self.assertEqual(viewer["frame_count"], 2)
             roles = {item["file_id"]: item for item in exported.manifest["outputs"]}
             frame_map = root / roles[viewer["files"]["frame_map_json"]]["relative_path"]
-            frames = json.loads(frame_map.read_bytes())["rows"]
+            wire = frame_map.read_bytes()
+            entry = roles[viewer["files"]["frame_map_json"]]
+            self.assertTrue(wire.startswith(b"\x0a\x15stateaction.frame_map"))
+            self.assertEqual(hashlib.sha256(wire).hexdigest(), entry["sha256"])
+            mapping = read_frame_map(frame_map)
+            historical = json.dumps(mapping, indent=2).encode()
+            self.assertEqual(decode_frame_map(historical), mapping)
+            self.assertNotEqual(hashlib.sha256(historical).hexdigest(), entry["sha256"])
+            observations_entry = roles[viewer["files"]["hand_observations_json"]]
+            observation_path = root / observations_entry["relative_path"]
+            observation_wire = observation_path.read_bytes()
+            self.assertEqual(
+                HandObservations.FromString(observation_wire).kind,
+                "stateaction.hand_observations",
+            )
+            self.assertEqual(
+                hashlib.sha256(observation_wire).hexdigest(),
+                observations_entry["sha256"],
+            )
+            observations = read_hand_observations(observation_path)
+            self.assertEqual(
+                [frame["frame_index"] for frame in observations["frames"]], [0, 1]
+            )
+            self.assertTrue(
+                all(
+                    hand["visibility"] == "unknown"
+                    for frame in observations["frames"]
+                    for hand in frame["hands"]
+                )
+            )
+            self.assertEqual(
+                decode_hand_observations(json.dumps(observations, indent=2).encode()),
+                observations,
+            )
+            frames = mapping["rows"]
             self.assertEqual([frame["source_frame_id"] for frame in frames], ["2", "4"])
             self.assertEqual(
                 [frame["timestamp_ns"] for frame in frames],

@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package stateaction.capture;
+
+import "recording.proto";
+
+option java_multiple_files = true;
+
+message CaptureChannel {
+  string topic = 1;
+  string message_encoding = 2;
+  string schema_name = 3;
+  string clock_domain = 4;
+  optional uint64 message_count = 5;
+}
+
+message SourceCounts {
+  optional uint64 video_frames = 1;
+  optional uint64 dropped_video_frames = 2;
+  optional uint64 motion_events = 3;
+}
+
+message RecordingSource {
+  // The stored manifest discriminator is stateaction.recording_source.
+  string kind = 1;
+  string client_recording_id = 2;
+  string owner_user_id = 3;
+  string capture_format = 4;
+  string rgb_profile = 5;
+  string capture_config_sha256 = 6;
+  string close_status = 7;
+  repeated InventoryFile files = 8;
+  repeated string clock_domains = 9;
+  repeated CaptureChannel channels = 10;
+  SourceCounts counts = 11;
+  string collection_permission_ref = 12;
+  string source_verification = 13;
+  string recording_id = 14;
+  SimulationProvenance simulation = 15;
+}

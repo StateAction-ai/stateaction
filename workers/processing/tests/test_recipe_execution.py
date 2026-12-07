@@ -14,6 +14,11 @@ from unittest.mock import patch
 from indexed_fixture import chunked
 from stage_helpers import GOLDEN_MCAP, JOB, MANIFEST_SHA, RECORDING
 from stateaction_contracts import request_sha256
+from stateaction_contracts.captions import read_captions
+from stateaction_contracts.clip_plan import read_clip_plan
+from stateaction_contracts.frame_map import read_frame_map
+from stateaction_contracts.hand_observations import read_hand_observations
+from stateaction_contracts.node_receipt import decode_node_receipt
 from stateaction_contracts.recipe_graph import (
     MODULES,
     NodeState,
@@ -21,6 +26,7 @@ from stateaction_contracts.recipe_graph import (
     VerifiedGraph,
     VerifiedPort,
 )
+from stateaction_contracts.segments import read_segments
 
 from stateaction_processing.hand_model import PINS
 from stateaction_processing.node_entry import (
@@ -298,10 +304,12 @@ class SubprocessTests(unittest.TestCase):
         if expected:
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertTrue(result.stderr.strip().endswith(expected), result.stderr)
-            self.assertFalse((output / "result" / "receipt.json").exists())
+            self.assertFalse((output / "result" / "receipt.pb").exists())
             return None, {}
         self.assertEqual(result.returncode, 0, result.stderr)
-        receipt = read(output / "result" / "receipt.json")
+        receipt = decode_node_receipt(
+            (output / "result" / "receipt.pb").read_bytes()
+        ).receipt
         self.assertEqual(receipt["module"], request["module"])
         self.assertEqual(receipt["nodeId"], request["nodeId"])
         self.assertEqual(receipt["requestSha256"], request_sha256(request))
@@ -317,7 +325,8 @@ class SubprocessTests(unittest.TestCase):
 
     def test_plan_review_video_and_pinned_cpu_hand_pose(self):
         _, outputs = self.run_node(self.request("clips"), "planner")
-        plan = read(outputs["plan"])
+        self.assertFalse(outputs["plan"].read_bytes().startswith(b"{"))
+        plan = read_clip_plan(outputs["plan"])
         self.assertEqual(plan["spans"][0]["last_source_frame_id"], "5")
         _, review = self.run_node(self.request("review_video"), "player")
         self.assertGreater(review["video"].stat().st_size, 0)
@@ -326,10 +335,10 @@ class SubprocessTests(unittest.TestCase):
         )
         self.assertEqual(receipt["clipId"], CLIP)
         self.assertEqual(receipt["counts"]["frames"], 5)
-        frames = read(hand["frame_map_0"])["rows"]
+        frames = read_frame_map(hand["frame_map_0"])["rows"]
         self.assertEqual(frames[-1]["source_frame_id"], "5")
         self.assertEqual(frames[0]["timestamp_ns"], plan["origin_ts_ns"])
-        observations = read(hand["observations_0"])["frames"]
+        observations = read_hand_observations(hand["observations_0"])["frames"]
         self.assertEqual(len(observations), 5)
         self.assertTrue(all(not frame["hands"] for frame in observations), observations)
 
@@ -366,7 +375,7 @@ class SubprocessTests(unittest.TestCase):
         self.assertEqual(receipt["counts"]["failed_windows"], 1)
         self.assertIn(
             "failed_window",
-            {row["status"] for row in read(segments["segments"])["rows"]},
+            {row["status"] for row in read_segments(segments["segments"])["rows"]},
         )
         request = self.request("caption", outputs["plan"])
         request["inputs"]["segments"] = {
@@ -375,7 +384,8 @@ class SubprocessTests(unittest.TestCase):
         }
         _, result = self.run_node(request, "captioned")
         self.assertIn(
-            "not_captioned", {row["status"] for row in read(result["captions"])["rows"]}
+            "not_captioned",
+            {row["status"] for row in read_captions(result["captions"])["rows"]},
         )
 
         native["segments"][0].update(start_frame=1, end_frame_exclusive=2)

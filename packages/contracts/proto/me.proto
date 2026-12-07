@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package stateaction.capture;
+
+option java_multiple_files = true;
+
+message Me {
+  message User {
+    string id = 1;
+    string email = 2;
+    // An empty display name is valid. Presence distinguishes it from a missing name.
+    optional string name = 3;
+  }
+
+  message Access {
+    string status = 1;
+    repeated string roles = 2;
+  }
+
+  message Session {
+    string expires_at = 1;
+  }
+
+  string request_id = 1;
+  User user = 2;
+  Access access = 3;
+  Session session = 4;
+}

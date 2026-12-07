@@ -388,12 +388,121 @@ function transferProxy(listenPort, getUpstream, faultPart, stats, getHold) {
   );
 }
 
+// Android keeps the real API origin. Only its adb reverse target points at
+// this observer, so host fixture requests cannot count as native identity reads.
+async function observeNativeMe(apiPort, observed) {
+  const server = createHttpServer((req, res) => {
+    const upstream = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: apiPort,
+        method: req.method,
+        path: req.url,
+        headers: req.headers,
+        timeout: 30000,
+      },
+      (reply) => {
+        if (req.method === "GET" && req.url === "/api/v1/me") {
+          observed.push({
+            status: reply.statusCode,
+            requestedProtobuf: req.headers.accept === "application/x-protobuf",
+            receivedProtobuf:
+              reply.headers["content-type"] === "application/x-protobuf",
+          });
+        }
+        res.writeHead(reply.statusCode, reply.headers);
+        reply.pipe(res);
+      },
+    );
+    upstream.on("timeout", () => upstream.destroy());
+    upstream.on("error", () => {
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    });
+    req.on("aborted", () => upstream.destroy());
+    res.on("close", () => upstream.destroy());
+    req.pipe(upstream);
+  });
+  await new Promise((resolve, reject) =>
+    server.once("error", reject).listen(0, "127.0.0.1", resolve),
+  );
+  return server;
+}
+
 async function freePort() {
   const s = createServer();
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
   const { port } = s.address();
   await new Promise((r) => s.close(r));
   return port;
+}
+
+async function reserveBinaryPlan(origin, jar, requestData, require) {
+  const protobuf = "application/x-protobuf";
+  const { create, fromBinary, toBinary } = require("@bufbuild/protobuf");
+  const { BinaryReader } = require("@bufbuild/protobuf/wire");
+  const { SourceUploadCreateSchema, UploadSuccessSchema } = await import(
+    pathToFileURL(require.resolve("@stateaction/contracts")).href
+  );
+  const reply = await fetch(new URL("/api/v1/uploads", origin), {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(30000),
+    headers: {
+      accept: protobuf,
+      "content-type": protobuf,
+      "x-stateaction-client": "android",
+      "x-forwarded-for": jar.ip,
+      cookie: jar.header(),
+    },
+    body: toBinary(
+      SourceUploadCreateSchema,
+      create(SourceUploadCreateSchema, requestData),
+    ),
+  });
+  if (reply.status !== 200 || reply.headers.get("content-type") !== protobuf) {
+    await reply.body?.cancel();
+    throw new Error(
+      "binary reservation did not return a plan envelope (" +
+        reply.status +
+        ")",
+    );
+  }
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of reply.body) {
+    length += chunk.length;
+    if (length > 1048576)
+      throw new Error("binary reservation response is oversized");
+    chunks.push(chunk);
+  }
+  jar.apply({ "set-cookie": reply.headers.getSetCookie() });
+  const envelope = Buffer.concat(chunks, length);
+  const { data } = fromBinary(UploadSuccessSchema, envelope);
+  if (data.case !== "plan")
+    throw new Error("reservation did not select the plan arm");
+
+  const reader = new BinaryReader(envelope);
+  let planBytes;
+  while (reader.pos < reader.len) {
+    const [field, wire] = reader.tag();
+    if (field !== 2) {
+      reader.skip(wire, field);
+      continue;
+    }
+    if (wire !== 2 || planBytes)
+      throw new Error("invalid plan submessage framing");
+    planBytes = reader.bytes();
+    if (planBytes.length === 0 || planBytes.length > 4096) {
+      throw new Error("plan submessage length out of range");
+    }
+  }
+  if (!planBytes) throw new Error("reservation plan submessage missing");
+  return {
+    plan: data.value,
+    planProtobufBase64: Buffer.from(planBytes).toString("base64"),
+    planBytes: planBytes.length,
+  };
 }
 
 async function main() {
@@ -459,6 +568,7 @@ async function main() {
   const dist = (p) => import(pathToFileURL(join(serverDir, "dist", p)).href);
 
   let proxy;
+  let apiObserver;
   let stack;
   let owner;
   let installed = false;
@@ -481,6 +591,8 @@ async function main() {
     hold?.resolve();
     proxy?.closeAllConnections();
     proxy?.close();
+    apiObserver?.closeAllConnections();
+    apiObserver?.close();
     await owner?.end();
     try {
       await stack?.stop();
@@ -532,12 +644,20 @@ async function main() {
     const s3url = new URL(stack.s3.endpoint);
     upstream = { host: "127.0.0.1", port: Number(s3url.port) };
     const apiPort = Number(new URL(stack.origin).port);
-    for (const p of [
-      apiPort,
-      proxyPort ?? Number(new URL(stack.outage.endpoint).port),
+    const nativeMe = [];
+    if (args.scenario === "complete") {
+      apiObserver = await observeNativeMe(apiPort, nativeMe);
+      evidence.nativeMe = nativeMe;
+    }
+    for (const [devicePort, hostPort] of [
+      [apiPort, apiObserver?.address().port ?? apiPort],
+      [
+        proxyPort ?? Number(new URL(stack.outage.endpoint).port),
+        proxyPort ?? Number(new URL(stack.outage.endpoint).port),
+      ],
     ]) {
-      adb.run(["reverse", `tcp:${p}`, `tcp:${p}`]);
-      portsReversed.push(p);
+      adb.run(["reverse", `tcp:${devicePort}`, `tcp:${hostPort}`]);
+      portsReversed.push(devicePort);
     }
 
     owner = new (sreq("pg").Pool)({
@@ -594,25 +714,25 @@ async function main() {
       ["-I", join(here, "sa57_source.py"), src.seed, String(src.sizeBytes)],
       { encoding: "utf8" },
     ).trim();
-    const created = await harness.call(
+    const { plan, planProtobufBase64, planBytes } = await reserveBinaryPlan(
       stack.origin,
-      "/api/v1/uploads",
-      native(sessionJar, {
+      sessionJar,
+      {
         recordingId,
         clientUploadId: randomUUID(),
         role: "source_mcap",
-        sizeBytes: String(src.sizeBytes),
+        sizeBytes: BigInt(src.sizeBytes),
         sha256: sha,
-      }),
+      },
+      sreq,
     );
-    if (created.status !== 200)
-      throw new Error(`reserve failed ${created.status}`);
-    const plan = JSON.parse(created.text).data;
     evidence.plan = {
       fileId: plan.fileId,
       parts: plan.partCount,
-      sizeBytes: plan.sizeBytes,
+      sizeBytes: plan.sizeBytes.toString(),
       epoch: plan.transportEpoch,
+      reservationEncoding: "protobuf",
+      channelPlanBytes: planBytes,
     };
 
     // A second throwaway account for the owner-switch phase (operator action with the migration-owner credential).
@@ -659,7 +779,7 @@ async function main() {
       ownerId: owner1.id,
       sessionRevision: 1,
       cookies: cookiesOf(sessionJar),
-      planJson: JSON.stringify(plan),
+      planProtobufBase64,
       source: {
         name: `${args.scenario}.bin`,
         seed: src.seed,
@@ -723,6 +843,25 @@ async function main() {
         adb.shell(`dumpsys battery set status ${s.on ? 2 : 3}`);
       },
       verifyUploaded: async () => {
+        if (args.scenario === "complete") {
+          const resume = evidence.phases.find(
+            (p) => p.phase === "resumeToCompletion",
+          )?.result;
+          if (
+            !resume?.ownerVerified ||
+            nativeMe.length < 2 ||
+            nativeMe.some(
+              (me) =>
+                me.status !== 200 ||
+                !me.requestedProtobuf ||
+                !me.receivedProtobuf,
+            )
+          ) {
+            throw new Error(
+              "native identity read did not negotiate Protobuf on start and resume",
+            );
+          }
+        }
         const f = await objectKey();
         const receipts = await query(
           "SELECT part_number, size_bytes, corroborated_at IS NOT NULL AS corroborated FROM file_part_receipts WHERE file_id=$1 ORDER BY part_number",

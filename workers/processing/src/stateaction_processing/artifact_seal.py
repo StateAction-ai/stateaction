@@ -18,7 +18,6 @@ Nothing here runs without a recipe: the single-claim path stays exactly the v2 p
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import uuid
 from collections.abc import Callable
@@ -313,12 +312,6 @@ def _engine_version() -> str:
     return text if re.match(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$", text) else "unknown"
 
 
-def _jsonb(doc: Any) -> bytes:
-    return json.dumps(
-        doc, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode()
-
-
 class RecordingWriter:
     """Build presence lanes and, for legacy jobs, also remux the recording."""
 
@@ -412,7 +405,8 @@ class RecordingWriter:
 
     def close(self, plan: SealPlan, context: Any) -> tuple[OutputFile, ...]:
         """Finish presence and any legacy original MP4 in scratch."""
-        from stateaction_contracts import validate_bytes
+        from stateaction_contracts import ContractViolation
+        from stateaction_contracts.hand_presence import encode_hand_presence
 
         from . import hand_model
 
@@ -469,13 +463,14 @@ class RecordingWriter:
             "producer": producer,
             "lanes": {"left": self.left.spans(), "right": self.right.spans()},
         }
-        data = _jsonb(doc)
-        verdict = validate_bytes("artifacts.hand-presence.v1", data)
-        if not verdict.valid:
+        try:
+            data = encode_hand_presence(doc)
+        except ContractViolation as exc:
+            verdict = exc.result
             raise ExportError(
                 "E_CONTRACT_VIOLATION",
                 ("hand-presence", verdict.code, verdict.errors[:3]),
-            )
+            ) from exc
         presence_path = self.path.with_name(PRESENCE_NAME)
         presence_path.write_bytes(data)
         outputs.append(
@@ -514,7 +509,6 @@ def annotation_check(plan: SealPlan) -> dict[str, Any]:
     """`annotation_files_consistent`: every caption row names a segment of THIS job's segments.json,
     and the captions pin that exact segments file. `not_evaluated` when a document is absent or
     cannot be read here (the server re-checks both at acceptance); never a silent pass."""
-    from stateaction_contracts import validate_bytes
 
     files: dict[str, PriorOutput | None] = {
         "segments_json": None,
@@ -544,8 +538,13 @@ def annotation_check(plan: SealPlan) -> dict[str, Any]:
             "not_evaluated",
             "The sealing stage could not read the annotation files; acceptance verifies them.",
         )
-    seg_doc = validate_bytes("artifacts.segments.v1", seg_bytes)
-    if not seg_doc.valid or hashlib.sha256(seg_bytes).hexdigest() != seg.sha256:
+    from stateaction_contracts.captions import validate_captions
+    from stateaction_contracts.segments import validate_segments
+
+    if hashlib.sha256(seg_bytes).hexdigest() != seg.sha256:
+        return _check("fail", "segments.json is not the valid file the stage stored.")
+    seg_doc = validate_segments(seg_bytes)
+    if not seg_doc.valid:
         return _check("fail", "segments.json is not the valid file the stage stored.")
     segment_rows = seg_doc.value["rows"]
     known = {r["segment_id"] for r in segment_rows}
@@ -555,8 +554,10 @@ def annotation_check(plan: SealPlan) -> dict[str, Any]:
             "No captions file; segments.json is valid.",
             {"segments": len(segment_rows), "captions": 0, "unknown_segments": 0},
         )
-    cap_doc = validate_bytes("artifacts.captions.v1", cap_bytes)
-    if not cap_doc.valid or hashlib.sha256(cap_bytes).hexdigest() != cap.sha256:
+    if hashlib.sha256(cap_bytes).hexdigest() != cap.sha256:
+        return _check("fail", "captions.json is not the valid file the stage stored.")
+    cap_doc = validate_captions(cap_bytes)
+    if not cap_doc.valid:
         return _check("fail", "captions.json is not the valid file the stage stored.")
     rows = cap_doc.value["rows"]
     unknown = sum(1 for r in rows if r["segment_id"] not in known)

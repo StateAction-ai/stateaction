@@ -32,6 +32,9 @@ try:
     import numpy  # noqa: F401
     import rerun  # noqa: F401
     from stateaction_contracts import request_sha256, validate_bytes, validate_value
+    from stateaction_contracts.captions import encode_captions
+    from stateaction_contracts.hand_presence import read_hand_presence
+    from stateaction_contracts.segments import encode_segments
 
     # isort: split
     from stateaction_processing import (
@@ -155,7 +158,10 @@ class SealExportTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ scenario 1
     def test_recipe_with_stub_segments_and_captions_seals_v3(self):
-        _, seg, _, cap = stub_documents()
+        segment_doc, _, caption_doc, _ = stub_documents()
+        seg = encode_segments(segment_doc)
+        caption_doc["segments_sha256"] = hashlib.sha256(seg).hexdigest()
+        cap = encode_captions(caption_doc)
         seg_file = stored("segments_json", "segments.json", seg)
         seg_log = stored("diagnostic_blob", "diagnostics/segment/log.txt", b"log\n")
         cap_file = stored("captions_json", "captions.json", cap)
@@ -194,6 +200,9 @@ class SealExportTests(unittest.TestCase):
         self.assertEqual(slots["recording.mp4"]["role"], "recording_mp4")
         self.assertEqual(slots["hand-presence.json"]["role"], "hand_presence_json")
         self.assertEqual(slots["segments.json"]["file_id"], seg_file["fileId"])
+        self.assertEqual(
+            slots["captions.json"]["sha256"], hashlib.sha256(cap).hexdigest()
+        )
         nodes = {n["stage"]: n for n in m["nodes"]}
         self.assertEqual(
             [n["stage"] for n in m["nodes"]], ["segment", "caption", "hand_pose"]
@@ -230,7 +239,7 @@ class SealExportTests(unittest.TestCase):
             packets = [p for p in src.demux(src.streams.video[0]) if p.size]
         self.assertEqual(len(packets), FRAMES)
         # hand-presence.json: no hand is an explicit state, never an empty lane.
-        presence = json.loads((root / "hand-presence.json").read_text())
+        presence = read_hand_presence(root / "hand-presence.json")
         self.assertEqual(presence["frame_count"], FRAMES)
         for side in ("left", "right"):
             lane = presence["lanes"][side]
@@ -259,7 +268,7 @@ class SealExportTests(unittest.TestCase):
              "counts": {}, "outputs": []},
         ]  # fmt: skip
         _, _, root = self.export(self.plan(prior))
-        presence = json.loads((root / "hand-presence.json").read_text())
+        presence = read_hand_presence(root / "hand-presence.json")
         runs = {
             side: [(s["state"], s["frames"]) for s in presence["lanes"][side]]
             for side in ("left", "right")

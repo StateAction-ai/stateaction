@@ -2,12 +2,25 @@ import hashlib
 import json
 import os
 import sys
+from base64 import b64encode
 from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.request import Request
 
-from stateaction_contracts import parse_contract, request_sha256
+from google.protobuf.json_format import MessageToDict
+from stateaction_contracts import canonical_json, parse_contract, request_sha256
+from stateaction_contracts.compiled_graph import compiled_graph_from_wire
+from stateaction_contracts.graph_claim_pb2 import GraphClaim, GraphGrant
+from stateaction_contracts.node_process import (
+    BOOTSTRAP_HEADER,
+    LOCAL_BOOTSTRAP_MAX_BYTES,
+    decode_bootstrap,
+    encode_result,
+    result_log_line,
+)
+from stateaction_contracts.node_receipt import MAX_BYTES, decode_node_receipt
 from stateaction_contracts.recipe_graph import (
     MODULES,
     VerifiedGraph,
@@ -16,7 +29,7 @@ from stateaction_contracts.recipe_graph import (
 )
 
 from .artifact_types import OutputFile
-from .hand_pose_cpu_v1 import Api, ServerOutputSink, _http
+from .hand_pose_cpu_v1 import _HTTP_TIMEOUT, Api, ApiError, ServerOutputSink
 from .node_entry import METADATA_LIMIT, NodeDeadlineExpired, execute, schema
 from .run_job import _OPENER, _strict_origin, confirm_local_isolation
 
@@ -58,6 +71,75 @@ def download(file, destination: Path) -> dict:
     return {"name": destination.name, "sizeBytes": size, "sha256": file["sha256"]}
 
 
+_GRAPH_GRANT_MAX_BYTES = 1024 * 1024
+_PROTOBUF = "application/x-protobuf"
+
+
+def decode_graph_grant(payload: bytes) -> dict:
+    require(len(payload) <= _GRAPH_GRANT_MAX_BYTES, "node_grant_too_large")
+    grant = GraphGrant.FromString(payload)
+    doc = MessageToDict(grant)
+    doc.pop("requestId", None)
+    doc.setdefault("clipPlan", None)
+    doc["producerFiles"] = {
+        port: group.get("files", {})
+        for port, group in doc.get("producerFiles", {}).items()
+    }
+    task = doc.get("task", {})
+    if "sourceRange" in task.get("clip", {}):
+        task["clip"]["sourceRange"] = MessageToDict(
+            grant.task.clip.source_range, preserving_proto_field_name=True
+        )
+    if "simulation" in task:
+        task["simulation"]["schema"] = "stateaction.simulation_provenance.v1"
+    if grant.HasField("compiled_graph"):
+        doc.pop("compiledGraph")
+        doc["graph"] = compiled_graph_from_wire(
+            grant.compiled_graph, ref=task["recipeRef"], sha256=task["recipeSha256"]
+        )
+    if "binding" in doc:
+        doc["binding"] = json.loads(canonical_json(doc["binding"]))
+    return parse_contract("jobs.graph-grant.v1", doc)
+
+
+def _post_graph_claim(url: str, token: str, claim: GraphClaim) -> dict:
+    request = Request(
+        url,
+        data=claim.SerializeToString(),
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": _PROTOBUF,
+            "Accept": _PROTOBUF,
+        },
+        method="POST",
+    )
+    try:
+        with _OPENER.open(request, timeout=_HTTP_TIMEOUT) as response:
+            require(
+                response.headers.get_content_type() == _PROTOBUF,
+                "node_grant_content_type",
+            )
+            return decode_graph_grant(response.read(_GRAPH_GRANT_MAX_BYTES + 1))
+    except HTTPError as error:
+        code = "http_error"
+        with error:
+            try:
+                value = json.loads(error.read(65536))["error"]["code"]
+                if isinstance(value, str) and value in {
+                    "invalid_request",
+                    "forbidden",
+                    "not_found",
+                    "conflict",
+                    "payload_too_large",
+                    "provider_unavailable",
+                    "internal",
+                }:
+                    code = value
+            except (ValueError, KeyError, TypeError):
+                pass
+        raise ApiError(error.code, code) from None
+
+
 def run_graph_worker(bootstrap, execution_ref: str, repo: Path, *, backend="local"):
     from datetime import datetime
 
@@ -74,13 +156,17 @@ def run_graph_worker(bootstrap, execution_ref: str, repo: Path, *, backend="loca
             "bindingSha256": bootstrap["bindingSha256"],
         },
     )
-    reply, _ = _http(
-        "POST",
+    grant = _post_graph_claim(
         f"{api_url}/internal/v1/jobs/{job_id}/graph/claim",
         bootstrap["bootstrapToken"],
-        request,
+        GraphClaim(
+            node_id=request["nodeId"],
+            invocation_nonce=request["invocationNonce"],
+            execution_ref=request["executionRef"],
+            backend=request["backend"],
+            binding_sha256=request["bindingSha256"],
+        ),
     )
-    grant = parse_contract("jobs.graph-grant.v1", reply)
     task, binding = grant["task"], grant["binding"]
     require(
         task["jobId"] == job_id
@@ -174,8 +260,15 @@ def run_graph_worker(bootstrap, execution_ref: str, repo: Path, *, backend="loca
             repo,
         )
         result /= "result"
-        receipt_text = (result / "receipt.json").read_text()
-        receipt = json.loads(receipt_text)
+        receipt_path = result / "receipt.pb"
+        if not receipt_path.is_file():
+            receipt_path = result / "receipt.json"
+        with receipt_path.open("rb") as handle:
+            raw_receipt = handle.read(MAX_BYTES + 1)
+        proof = decode_node_receipt(
+            raw_receipt, expected="protobuf" if receipt_path.suffix == ".pb" else "json"
+        )
+        receipt = proof.receipt
         output_ids = []
         for port, entry in receipt["outputs"].items():
             for key, file in entry["files"].items():
@@ -204,7 +297,13 @@ def run_graph_worker(bootstrap, execution_ref: str, repo: Path, *, backend="loca
                         "fileId": output.file_id,
                     }
                 )
-    return {"receipt": receipt_text, "files": output_ids}
+    return proof.encoding, raw_receipt, output_ids
+
+
+def _legacy_result(encoding, receipt, files):
+    if encoding == "protobuf":
+        return {"receiptBase64": b64encode(receipt).decode("ascii"), "files": files}
+    return {"receipt": receipt.decode("utf-8"), "files": files}
 
 
 def main():
@@ -217,15 +316,29 @@ def main():
         )
         confirm_local_isolation(allow_threads=True)
     execution_ref = sys.argv[1]
-    raw = sys.stdin.buffer.read(32769)
-    require(len(raw) <= 32768, "node_bootstrap_too_large")
     try:
-        result = run_graph_worker(
-            json.loads(raw),
+        raw = sys.stdin.buffer.read(LOCAL_BOOTSTRAP_MAX_BYTES + 1)
+        require(len(raw) <= LOCAL_BOOTSTRAP_MAX_BYTES, "node_bootstrap_too_large")
+        binary = raw.startswith(BOOTSTRAP_HEADER)
+        bootstrap = decode_bootstrap(raw) if binary else json.loads(raw)
+        if binary and ("schemaVersion" in bootstrap) != (not local):
+            raise ValueError("Wrong graph node bootstrap context")
+        if binary and not local and "observedGpu" not in bootstrap:
+            raise ValueError("Missing graph device observation")
+        encoding, receipt, files = run_graph_worker(
+            bootstrap,
             execution_ref,
             Path(__file__).resolve().parents[4],
             backend="local" if local else "modal",
         )
+        if binary:
+            frame = encode_result(receipt, files)
+            output = result_log_line(frame) if local else frame
+        else:
+            result = _legacy_result(encoding, receipt, files)
+            output = json.dumps(
+                {"stateactionNodeResult": result} if local else result
+            ).encode()
     except (Exception, NodeDeadlineExpired) as error:
         code = (
             str(error)
@@ -235,10 +348,11 @@ def main():
         print(json.dumps({"stateactionNodeError": code}), flush=True)
         return 1
     if local:
-        print(json.dumps({"stateactionNodeResult": result}), flush=True)
+        sys.stdout.buffer.write(output + b"\n")
+        sys.stdout.buffer.flush()
     else:
-        with Path(sys.argv[2]).open("x") as proof:
-            json.dump(result, proof)
+        with Path(sys.argv[2]).open("xb") as proof:
+            proof.write(output)
     return 0
 
 

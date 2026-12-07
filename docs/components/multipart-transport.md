@@ -2,7 +2,12 @@
 
 Status, 2026-11-02: **control plane implemented and bound to Next routes on top of merged SA-19 (`cb5edee`, migration 004).** Tested against real Postgres (restricted role), real SeaweedFS and the production `next start` build with real Better Auth sessions. Real R2 behaviour is not qualified by this ticket's workers; the root runs the scoped R2 probe. The worker output contracts are **published in `catalog.v5`** (`http.output-create.v1`, `http.output-plan.v1`) on top of merged SA-16 `catalog.v4`. SA-103 adds `http.output-create.v2` and `http.output-plan.v2` in `catalog.v15` for the annotation output roles (see below); v1 stays published for the existing clip worker.
 
-All media moves directly between the client and private object storage through short-lived presigned `UploadPart` PUTs. The API only handles bounded JSON control bodies.
+All media moves directly between the client and private object storage through short-lived presigned `UploadPart` PUTs. The API accepts bounded JSON or Protobuf control bodies. A client sends
+`Content-Type: application/x-protobuf` for a binary request and
+`Accept: application/x-protobuf` for a binary success response. Errors retain
+the JSON envelope. Owner and worker routes apply their own authorization and
+validate the same operation fields regardless of encoding. See the
+[upload schema](../../packages/contracts/proto/upload.proto).
 
 ## What exists
 
@@ -15,7 +20,7 @@ All media moves directly between the client and private object storage through s
 | `authority.ts` | Live authorization. A caller is `owner` (collector session) or `job` (worker principal). Every call re-reads role, session, recording owner and job state.                                                       |
 | `service.ts`   | `allocateSourceUpload`, `allocateJobOutput`, `initializeTransport`, `getUploadPlan`, `signParts`, `journalReceipts`.                                                                                             |
 | `recovery.ts`  | SA-21: `completeTransport`, `reconcileTransport`, `cancelTransport`, `restartTransport` (see [Completion and recovery](#completion-and-recovery-sa-21)).                                                         |
-| `http.ts`      | Framework-neutral Web `Request`/`Response` handlers, the bounded JSON reader and the published error envelope.                                                                                                   |
+| `http.ts`      | Framework-neutral Web `Request`/`Response` handlers, bounded control requests and the published JSON error envelope.                                                                                             |
 | `next.ts`      | Next binding (`@stateaction/server/uploads`): owner authority from the Better Auth session guard, worker authority from `authenticateService(job:output)`; 404 for malformed IDs, 503 for configuration failure. |
 | `runtime.ts`   | `transportDepsFromEnv` (same `S3_*`/database settings as the rest of the server) and `JobCapabilityStore`, which resolves a worker bearer only against the live `running` job row.                               |
 

@@ -1,13 +1,29 @@
 import { randomUUID } from "node:crypto";
 import {
+  contractMaxBytes,
   recordingCreateContractFor,
   validateBytes,
+  validateValue,
 } from "@stateaction/contracts";
+import {
+  decodeStaffOperation,
+  encodeStaffOperationSuccess,
+} from "@stateaction/contracts/staff-operations";
 import { CatalogError, type CatalogErrorCode } from "../catalog/errors.js";
 import {
   hostedDevProfile,
   HOSTED_DEV_READ_ONLY_MESSAGE,
 } from "../hosted-dev.js";
+import {
+  PROTOBUF_MEDIA_TYPE,
+  acceptsProtobuf,
+  hasProtobufBody,
+} from "../protobuf-http.js";
+import {
+  decodeRecordingCreate,
+  decodeRecordingSeal,
+  encodeRecordingSuccess,
+} from "./recording-protobuf.js";
 import {
   getRecording,
   registerRecording,
@@ -40,7 +56,7 @@ export type RecordingRoutesDeps = AdmissionDeps & {
   authenticateCollector: AuthenticateCollector;
 };
 
-/** Control-document bound for v1 HTTP bodies (contract maxBytes). */
+/** Control-document bound for recording HTTP request bodies. */
 export const MAX_BODY_BYTES = 1048576;
 
 type ErrorCode =
@@ -93,17 +109,41 @@ export async function captureRecipeSelectionRoute(
     );
   const deps = getDeps();
   try {
-    const body = await readContractBody(
-      request,
-      "http.capture-recipe-select.v1",
-    );
+    const contract = "http.capture-recipe-select.v1";
+    let body: unknown;
+    if (hasProtobufBody(request)) {
+      const bytes = await readBoundedBody(request, contractMaxBytes(contract));
+      try {
+        body = decodeStaffOperation(bytes, "captureRecipe");
+      } catch {
+        throw new BodyError("invalid_request", "Malformed protobuf request");
+      }
+      const result = validateValue(contract, body);
+      if (!result.valid)
+        throw new BodyError("invalid_request", `Request failed ${result.code}`);
+    } else {
+      body = await readContractBody(request, contract);
+    }
     const data = await selectRecordingCaptureRecipe(
       deps,
       auth.principal,
       recordingId,
       body,
     );
-    return respond({ data, requestId }, 200, auth.headers);
+    const response =
+      hasProtobufBody(request) || acceptsProtobuf(request)
+        ? respondWithBody(
+            encodeStaffOperationSuccess(
+              { case: "captureRecipe", value: data },
+              requestId,
+            ),
+            200,
+            new Headers(auth.headers),
+            PROTOBUF_MEDIA_TYPE,
+          )
+        : respond({ data, requestId }, 200, auth.headers);
+    response.headers.append("Vary", "Accept");
+    return response;
   } catch (error) {
     if (error instanceof BodyError)
       return failure(error.code, error.message, requestId, auth.headers);
@@ -135,9 +175,17 @@ function respond(
   headers = new Headers(),
   contentType = "application/json",
 ): Response {
+  return respondWithBody(JSON.stringify(body), status, headers, contentType);
+}
+function respondWithBody(
+  body: string | Uint8Array<ArrayBuffer>,
+  status: number,
+  headers: Headers,
+  contentType: string,
+): Response {
   for (const [k, v] of Object.entries(PRIVATE)) headers.set(k, v);
   headers.set("Content-Type", contentType);
-  return new Response(JSON.stringify(body), { status, headers });
+  return new Response(body, { status, headers });
 }
 function failure(
   code: ErrorCode,
@@ -161,25 +209,14 @@ class BodyError extends Error {
   }
 }
 
-/**
- * Reads a JSON body with a hard byte bound before allocating beyond it, then
- * validates the exact bytes against the contract (BOM, UTF-8, JSON, schema,
- * rules). Returns the parsed value.
- */
-async function readContractBody(
+async function readBoundedBody(
   request: Request,
-  contract: string | ((value: unknown) => string),
-): Promise<unknown> {
-  const type = request.headers.get("content-type") ?? "";
-  if (!/^application\/json(\s*;|$)/i.test(type))
-    throw new BodyError(
-      "invalid_request",
-      "Content-Type must be application/json",
-    );
+  maxBytes = MAX_BODY_BYTES,
+): Promise<Uint8Array<ArrayBuffer>> {
   const declared = request.headers.get("content-length");
   if (
     declared !== null &&
-    (!/^[0-9]{1,16}$/.test(declared) || Number(declared) > MAX_BODY_BYTES)
+    (!/^[0-9]{1,16}$/.test(declared) || Number(declared) > maxBytes)
   )
     throw new BodyError("payload_too_large", "Request body is too large");
   const chunks: Uint8Array[] = [];
@@ -195,7 +232,7 @@ async function readContractBody(
           break;
         }
         total += value.byteLength;
-        if (total > MAX_BODY_BYTES)
+        if (total > maxBytes)
           throw new BodyError("payload_too_large", "Request body is too large");
         chunks.push(value);
       }
@@ -213,6 +250,20 @@ async function readContractBody(
     bytes.set(c, offset);
     offset += c.byteLength;
   }
+  return bytes;
+}
+
+async function readContractBody(
+  request: Request,
+  contract: string | ((value: unknown) => string),
+): Promise<unknown> {
+  const type = request.headers.get("content-type") ?? "";
+  if (!/^application\/json(\s*;|$)/i.test(type))
+    throw new BodyError(
+      "invalid_request",
+      "Content-Type must be application/json",
+    );
+  const bytes = await readBoundedBody(request);
   let selected: string;
   if (typeof contract === "string") selected = contract;
   else {
@@ -230,6 +281,14 @@ async function readContractBody(
   return result.value;
 }
 
+type RecordingRouteResult =
+  | { data: unknown; status: number; contentType?: string }
+  | {
+      recording: RecordingView;
+      status: number;
+      collectionPermissionRef?: string;
+    };
+
 /**
  * Route handlers for POST /api/v1/recordings, POST
  * /api/v1/recordings/{recordingId}/seal and GET /api/v1/recordings/{recordingId}.
@@ -244,15 +303,26 @@ export function recordingRoutes(deps: RecordingRoutesDeps) {
     );
   const run = async (
     request: Request,
-    handler: (
-      principal: CollectorPrincipal,
-    ) => Promise<{ data: unknown; status: number; contentType?: string }>,
+    handler: (principal: CollectorPrincipal) => Promise<RecordingRouteResult>,
   ): Promise<Response> => {
     const auth = await deps.authenticateCollector(request);
     if (!auth.ok) return auth.response;
     const requestId = auth.requestId ?? randomUUID();
     try {
-      const { data, status, contentType } = await handler(auth.principal);
+      const result = await handler(auth.principal);
+      if ("recording" in result) {
+        return respondWithBody(
+          encodeRecordingSuccess(
+            requestId,
+            result.recording,
+            result.collectionPermissionRef,
+          ),
+          result.status,
+          auth.headers ?? new Headers(),
+          PROTOBUF_MEDIA_TYPE,
+        );
+      }
+      const { data, status, contentType } = result;
       return respond({ data, requestId }, status, auth.headers, contentType);
     } catch (error) {
       if (error instanceof BodyError)
@@ -265,13 +335,15 @@ export function recordingRoutes(deps: RecordingRoutesDeps) {
   return {
     create: (request: Request) =>
       run(request, async (principal) => {
-        const body = await readContractBody(
-          request,
-          recordingCreateContractFor,
-        );
+        const binary = hasProtobufBody(request);
+        const body = binary
+          ? decodeRecordingCreate(await readBoundedBody(request))
+          : await readContractBody(request, recordingCreateContractFor);
         const out = await registerRecording(deps, principal, body);
         const status = out.created ? 201 : 200;
         const collectionPermissionRef = out.collectionPermissionRef;
+        if (binary || acceptsProtobuf(request))
+          return { status, recording: out.recording, collectionPermissionRef };
         // A v2 request gets the v2 representation; a v1 body (hardware only)
         // gets the frozen v1 representation.
         if (recordingCreateContractFor(body) === "http.recording-create.v2")
@@ -293,25 +365,28 @@ export function recordingRoutes(deps: RecordingRoutesDeps) {
       }),
     seal: (request: Request, recordingId: string) =>
       run(request, async (principal) => {
-        const body = await readContractBody(request, "http.recording-seal.v1");
+        const binary = hasProtobufBody(request);
+        const body = binary
+          ? decodeRecordingSeal(await readBoundedBody(request))
+          : await readContractBody(request, "http.recording-seal.v1");
         const out = await sealRecordingInventory(
           deps,
           principal,
           recordingId,
           body,
         );
+        if (binary || acceptsProtobuf(request))
+          return { status: 200, recording: out.recording };
         // The seal request carries no profile: a simulated recording's
         // response is always v2, a hardware one v1 unless v2 is requested.
         return representation(request, out.recording, false);
       }),
     get: (request: Request, recordingId: string) =>
-      run(request, async (principal) =>
-        representation(
-          request,
-          await getRecording(deps.pool, principal, recordingId),
-          true,
-        ),
-      ),
+      run(request, async (principal) => {
+        const recording = await getRecording(deps.pool, principal, recordingId);
+        if (acceptsProtobuf(request)) return { status: 200, recording };
+        return representation(request, recording, true);
+      }),
   };
 }
 

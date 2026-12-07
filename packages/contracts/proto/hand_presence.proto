@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package stateaction.artifacts;
+
+import "segments.proto";
+
+enum HandPresenceState {
+  HAND_PRESENCE_STATE_UNSPECIFIED = 0;
+  HAND_PRESENCE_STATE_PRESENT = 1;
+  HAND_PRESENCE_STATE_NO_HAND = 2;
+  HAND_PRESENCE_STATE_FAILED = 3;
+}
+
+message HandPresenceSpan {
+  SegmentFrameRef start = 1;
+  SegmentEndRef end = 2;
+  optional uint32 frames = 3;
+  HandPresenceState state = 4;
+}
+
+message HandPresenceLanes {
+  repeated HandPresenceSpan left = 1;
+  repeated HandPresenceSpan right = 2;
+}
+
+message HandPresenceArtifact {
+  // The stored discriminator is stateaction.hand_presence.
+  string kind = 1;
+  string job_id = 2;
+  string recording_id = 3;
+  string source_manifest_sha256 = 4;
+  string clock_domain = 5;
+  optional uint32 frame_count = 6;
+  SegmentProducer producer = 7;
+  HandPresenceLanes lanes = 8;
+  // True selects the cached-import evidence rules.
+  bool imported = 9;
+}

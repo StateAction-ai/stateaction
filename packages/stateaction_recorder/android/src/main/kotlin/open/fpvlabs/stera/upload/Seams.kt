@@ -46,7 +46,12 @@ class CancelledException : IOException("cancelled")
 /** Network/IO failure with no HTTP status (timeout, reset, DNS). Always retryable and uncertain. */
 class NetworkIoException(message: String) : IOException(message)
 
-class HttpResponse(val status: Int, val body: ByteArray, val setCookies: List<String>)
+class HttpResponse(
+    val status: Int,
+    val body: ByteArray,
+    val setCookies: List<String>,
+    val contentType: String? = null,
+)
 
 class PutResponse(val status: Int, val etag: String?)
 

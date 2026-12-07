@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.system.Os
+import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.flutter.plugin.common.BinaryMessenger
@@ -210,13 +211,24 @@ class NativeUploadOsQualificationTest {
         assertEquals(true, bridgeCall("verifyOwner", "ownerId" to owner(sc))["verified"])
         val src = materialize(sc)
         val spec = sc.getJSONObject("source")
-        bridgeCall("enqueue", "ownerId" to owner(sc), "ownerGeneration" to bound["ownerGeneration"], "planJson" to sc.getString("planJson"),
+        val binary = sc.has("planProtobufBase64")
+        check(binary != sc.has("planJson")) { "scenario must supply exactly one plan encoding" }
+        val plan = if (binary) {
+            val encoded = sc.getString("planProtobufBase64")
+            check(encoded.length <= ((BridgeArgs.MAX_PLAN_PROTOBUF + 2) / 3) * 4) { "encoded plan too large" }
+            "planProtobuf" to Base64.decode(encoded, Base64.NO_WRAP)
+        } else {
+            "planJson" to sc.getString("planJson")
+        }
+        bridgeCall("enqueue", "ownerId" to owner(sc), "ownerGeneration" to bound["ownerGeneration"], plan,
             "source" to mapOf("root" to src.parentFile!!.canonicalPath, "relativePath" to src.name, "sha256" to spec.getString("sha256"),
                 "identity" to identityOf(src).toJson()))
         val sched = resume()
         val landedAtLeast = sc.optInt("startUntilLanded", 1)
         waitFor(timeout(sc), "$landedAtLeast parts landed") { tasks(rt, owner(sc)).any { it.landedCount >= landedAtLeast || it.state == TaskState.UPLOADED } }
-        report("start", rt, owner(sc), mapOf("scheduled" to sched["scheduler"]))
+        report("start", rt, owner(sc), mapOf("scheduled" to sched["scheduler"],
+            "planEncoding" to if (binary) "protobuf" else "json",
+            "planBytes" to (plan.second as? ByteArray)?.size))
         if (sc.optBoolean("pauseAfterCheckpoint")) capturePause()
         if (sc.optBoolean("logoutAfterCheckpoint")) logout()
         if (sc.optBoolean("interruptAfterCheckpoint")) {
@@ -242,9 +254,10 @@ class NativeUploadOsQualificationTest {
     @Test fun resumeToCompletion() {
         val sc = scenario()
         val rt = runtime()
+        assertEquals(true, bridgeCall("verifyOwner", "ownerId" to owner(sc))["verified"])
         if (tasks(rt, owner(sc)).any { it.state != TaskState.UPLOADED }) resume()
         waitFor(timeout(sc), "uploaded") { tasks(rt, owner(sc)).all { it.state == TaskState.UPLOADED } }
-        report("resumeToCompletion", rt, owner(sc))
+        report("resumeToCompletion", rt, owner(sc), mapOf("ownerVerified" to true))
     }
 
     /** Waits for any state the host driver expects (e.g. waiting_policy, backoff, needs_orchestrator, blocked_owner). */

@@ -1,6 +1,7 @@
 import "dart:async";
 import "dart:convert";
 import "dart:io" show SocketException, HandshakeException;
+import "dart:typed_data";
 
 import "package:http/http.dart" as http;
 import "package:stera/src/modules/auth/session/backend_origin.dart";
@@ -51,9 +52,11 @@ class ApiExchange {
     required this.statusCode,
     required this.bodyBytes,
     required this.jarGeneration,
+    this.contentType,
   });
   final int statusCode;
   final List<int> bodyBytes;
+  final String? contentType;
 
   /// Cookie-jar generation the request was sent with.
   final int jarGeneration;
@@ -89,6 +92,7 @@ class AuthHttpClient {
   static const String clientHeader = "x-stateaction-client";
   static const String authBasePath = "/api/auth";
   static const String apiBasePath = "/api/v1";
+  static const _meProtobufType = "application/x-protobuf";
 
   Future<AuthOutcome<void>> signInEmail({
     required String email,
@@ -136,12 +140,26 @@ class AuthHttpClient {
 
   /// Server-owned identity, access status and roles.
   Future<AuthOutcome<ServerIdentity>> fetchMe() async {
-    final result = await _send("GET", "$apiBasePath/me");
+    final result = await _send(
+      "GET",
+      "$apiBasePath/me",
+      maxResponseBytes: ServerIdentity.maxProtobufBytes,
+      extraHeaders: const {"accept": _meProtobufType},
+    );
     switch (result) {
       case _Transport(:final response?):
         if (response.statusCode == 200) {
           try {
-            return AuthOk(ServerIdentity.fromResponseBytes(response.bodyBytes));
+            final mediaType = response.headers["content-type"]
+                ?.split(";")
+                .first
+                .trim()
+                .toLowerCase();
+            return AuthOk(
+              mediaType == _meProtobufType
+                  ? ServerIdentity.fromProtobuf(response.bodyBytes)
+                  : ServerIdentity.fromResponseBytes(response.bodyBytes),
+            );
           } on FormatException {
             return const AuthUnavailable("Unexpected identity response");
           }
@@ -157,17 +175,24 @@ class AuthHttpClient {
   /// `Authorization` header, rotated `Set-Cookie` applied under the jar's
   /// generation fence. [expectedJarGeneration] makes the call fail closed with
   /// [AuthUnavailable] when a logout/sign-in happened after the caller decided
-  /// to send it. Bodies are small JSON control documents; media bytes never
+  /// to send it. Bodies are small control documents; media bytes never
   /// travel through this client.
   Future<AuthOutcome<ApiExchange>> sendApi(
     String method,
     String path, {
     Map<String, Object?>? jsonBody,
+    List<int>? byteBody,
+    int? maxResponseBytes,
     Map<String, String> headers = const {},
     int? expectedJarGeneration,
   }) async {
     if (!path.startsWith("$apiBasePath/")) {
       throw ArgumentError.value(path, "path", "must be under $apiBasePath");
+    }
+    if (byteBody != null && (jsonBody != null || method == "GET")) {
+      throw ArgumentError(
+        "A byte body requires a mutation without a JSON body",
+      );
     }
     if (expectedJarGeneration != null &&
         expectedJarGeneration != jar.generation) {
@@ -177,6 +202,9 @@ class AuthHttpClient {
       method,
       path,
       body: jsonBody,
+      byteBody: byteBody,
+      maxResponseBytes: maxResponseBytes,
+      expectedJarGeneration: expectedJarGeneration,
       extraHeaders: headers,
     );
     switch (result) {
@@ -186,6 +214,7 @@ class AuthHttpClient {
             statusCode: response.statusCode,
             bodyBytes: response.bodyBytes,
             jarGeneration: result.generation,
+            contentType: response.headers["content-type"],
           ),
         );
       case _Transport(:final failure):
@@ -288,6 +317,9 @@ class AuthHttpClient {
     String method,
     String path, {
     Map<String, Object?>? body,
+    List<int>? byteBody,
+    int? maxResponseBytes,
+    int? expectedJarGeneration,
     String? cookieOverride,
     bool applyCookies = true,
     Map<String, String> extraHeaders = const {},
@@ -302,8 +334,12 @@ class AuthHttpClient {
       // Better Auth refuses cookie-bearing mutations without an Origin; the
       // exact backend origin is always trusted by its own baseURL.
       request.headers["origin"] = origin.value;
-      request.headers["content-type"] = "application/json";
-      request.body = jsonEncode(body ?? const <String, Object?>{});
+      if (byteBody == null) {
+        request.headers["content-type"] = "application/json";
+        request.body = jsonEncode(body ?? const <String, Object?>{});
+      } else {
+        request.bodyBytes = byteBody;
+      }
     }
     for (final entry in extraHeaders.entries) {
       final name = entry.key.toLowerCase();
@@ -313,13 +349,19 @@ class AuthHttpClient {
       request.headers[name] = entry.value;
     }
     final cookie = cookieOverride ?? await jar.cookieHeaderFor(uri);
+    if (expectedJarGeneration != null &&
+        expectedJarGeneration != jar.generation) {
+      return const _Transport(
+        failure: _Failure("The session changed; request not sent."),
+      );
+    }
     if (cookie != null) request.headers["cookie"] = cookie;
 
     try {
       final streamed = await _client.send(request).timeout(timeout);
-      final response = await http.Response.fromStream(
-        streamed,
-      ).timeout(timeout);
+      final response = maxResponseBytes == null
+          ? await http.Response.fromStream(streamed).timeout(timeout)
+          : await _readBoundedResponse(streamed, maxResponseBytes);
       if (applyCookies) {
         await jar.ingest(
           uri,
@@ -345,6 +387,32 @@ class AuthHttpClient {
         failure: _Failure("You appear to be offline.", offline: true),
       );
     }
+  }
+
+  Future<http.Response> _readBoundedResponse(
+    http.StreamedResponse response,
+    int maxBytes,
+  ) async {
+    final chunks = StreamIterator(response.stream);
+    final body = BytesBuilder(copy: false);
+    final elapsed = Stopwatch()..start();
+    var tooLarge = false;
+    try {
+      while (!tooLarge &&
+          await chunks.moveNext().timeout(timeout - elapsed.elapsed)) {
+        final chunk = chunks.current;
+        tooLarge = chunk.length > maxBytes - body.length;
+        if (!tooLarge) body.add(chunk);
+      }
+    } finally {
+      await chunks.cancel();
+    }
+    // Preserve the status and cookies even when the body cannot be used.
+    return http.Response.bytes(
+      tooLarge ? const [] : body.takeBytes(),
+      response.statusCode,
+      headers: response.headers,
+    );
   }
 
   void close() => _client.close();

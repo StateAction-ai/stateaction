@@ -1,5 +1,10 @@
+import {
+  decodeJobControlResult,
+  encodeStaffOperation,
+  STAFF_OPERATION_MEDIA_TYPE,
+} from "@stateaction/contracts/staff-operations";
 import type { SaveResult } from "../components/settings-form";
-import { privateSignal } from "./private-state";
+import { privateSignal } from "./private-state.ts";
 
 /**
  * Browser transport. Every call hits the SAME Better Auth session as the rest
@@ -75,7 +80,7 @@ const CONTROL_TIMEOUT_MS = 15_000;
 const CONTROL_MAX_BYTES = 16 * 1024;
 
 /** Reads at most CONTROL_MAX_BYTES; anything larger is treated as unusable. */
-async function readBoundedJson(response: Response): Promise<unknown> {
+async function readControlResponse(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) return null;
   const chunks: Uint8Array[] = [];
@@ -97,6 +102,13 @@ async function readBoundedJson(response: Response): Promise<unknown> {
     offset += c.byteLength;
   }
   try {
+    const mediaType = response.headers
+      .get("content-type")
+      ?.split(";", 1)[0]
+      ?.trim()
+      .toLowerCase();
+    if (response.ok && mediaType === STAFF_OPERATION_MEDIA_TYPE)
+      return { data: decodeJobControlResult(bytes) };
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return null;
@@ -138,8 +150,12 @@ export async function submitJobControl(command: {
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
-    headers: JSON_HEADERS,
-    body: JSON.stringify(command),
+    headers: {
+      ...JSON_HEADERS,
+      "Content-Type": STAFF_OPERATION_MEDIA_TYPE,
+      Accept: STAFF_OPERATION_MEDIA_TYPE + ", application/json",
+    },
+    body: encodeStaffOperation({ case: "jobControl", value: command }),
     signal: AbortSignal.any([
       privateSignal(),
       AbortSignal.timeout(CONTROL_TIMEOUT_MS),
@@ -151,7 +167,7 @@ export async function submitJobControl(command: {
       code: "unavailable",
       message: "No response. It is safe to try again.",
     };
-  const body = (await readBoundedJson(response).catch(() => null)) as {
+  const body = (await readControlResponse(response).catch(() => null)) as {
     data?: Record<string, unknown>;
     error?: { message?: unknown };
   } | null;

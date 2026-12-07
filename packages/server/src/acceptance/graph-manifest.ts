@@ -1,14 +1,302 @@
+import { isDeepStrictEqual } from "node:util";
 import {
+  fromBinary,
+  fromJson,
+  toBinary,
+  toJson,
+  type JsonObject,
+  type JsonValue,
+  type MessageShape,
+} from "@bufbuild/protobuf";
+import {
+  GraphResultManifestSchema,
+  contractMaxBytes,
   sha256Hex,
   validateBytes,
+  validateValue,
   type ClipPlanV1,
   type CompiledGraph,
+  type ValidationResult,
 } from "@stateaction/contracts";
+import {
+  proveStoredNodeReceipt,
+  storedNodeReceiptColumns,
+  type StoredNodeReceipt,
+} from "../jobs/stored-node-receipt.js";
 import { TransportError } from "../transport/errors.js";
 import type { AcceptanceDeps } from "./service.js";
 import { executeSql } from "../database.js";
+import {
+  CLIP_PLAN_CONTRACT,
+  clipPlanFromWire,
+  clipPlanToWire,
+  decodeClipPlanArtifact,
+} from "./clip-plan-protobuf.js";
 
 export const GRAPH_MANIFEST_CONTRACT = "artifacts.processing-result.v8";
+
+const GRAPH_MANIFEST_SCHEMA = "stateaction.processing_result.v8";
+const GRAPH_MANIFEST_KIND = "stateaction.processing_result";
+const GRAPH_CLIP_PLAN_MAX_BYTES = 1048576;
+const SIMULATION_SCHEMA = "stateaction.simulation_provenance.v1";
+
+function object(value: JsonValue | undefined): JsonObject {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError("Expected a graph manifest object");
+  return value;
+}
+
+function requiredFields(document: JsonObject, names: string[]): JsonObject {
+  return Object.fromEntries(
+    names.map((name) => {
+      const value = document[name];
+      if (value === undefined)
+        throw new TypeError("Missing graph manifest field " + name);
+      return [name, value];
+    }),
+  );
+}
+
+function objects(value: JsonValue | undefined): JsonObject[] {
+  if (!Array.isArray(value))
+    throw new TypeError("Expected a graph manifest list");
+  return value.map(object);
+}
+
+function namedEntries(
+  value: JsonValue | undefined,
+  entry: (name: string, value: JsonValue) => JsonObject,
+): JsonObject[] {
+  const fields = object(value);
+  return Object.keys(fields)
+    .sort()
+    .map((name) => entry(name, fields[name]!));
+}
+
+function namedObject(
+  entries: JsonValue | undefined,
+  valueOf: (entry: JsonObject) => JsonValue,
+): JsonObject {
+  const names = new Set<string>();
+  return Object.fromEntries(
+    objects(entries).map((entry) => {
+      if (typeof entry.name !== "string" || names.has(entry.name))
+        throw new TypeError("Invalid or duplicate graph evidence name");
+      names.add(entry.name);
+      return [entry.name, valueOf(entry)];
+    }),
+  );
+}
+
+function safeInteger(value: JsonValue | undefined): number {
+  if (typeof value !== "string" || !/^-?[0-9]+$/.test(value))
+    throw new TypeError("Expected an exact graph evidence integer");
+  const number = Number(value);
+  if (!Number.isSafeInteger(number))
+    throw new TypeError("Graph evidence integer exceeds the JSON safe range");
+  return number;
+}
+
+function decimal(value: JsonValue | undefined): string {
+  if (typeof value !== "string")
+    throw new TypeError("Expected an exact graph measurement");
+  return value;
+}
+
+function toGraphWire(document: JsonObject): JsonObject {
+  const common = {
+    kind: GRAPH_MANIFEST_KIND,
+    ...requiredFields(document, [
+      "job_id",
+      "recording_id",
+      "source_manifest_sha256",
+      "recipe_id",
+      "recipe_sha256",
+      "outputs",
+    ]),
+    nodes: objects(document.nodes).map(({ counts, ...node }) => ({
+      ...node,
+      counts: namedEntries(counts, (name, value) => ({ name, value })),
+    })),
+  };
+  if (document.scope === "recording")
+    return {
+      ...common,
+      recording: { clip_plan: clipPlanToWire(object(document.clip_plan)) },
+    };
+
+  const { simulation } = document;
+  const { schema: _simulationSchema, ...simulationFields } =
+    simulation === undefined ? {} : object(simulation);
+  return {
+    ...common,
+    clip: {
+      ...requiredFields(document, [
+        "review_clip_id",
+        "clip_plan_sha256",
+        "provenance",
+        "verified_sources",
+        "attestation",
+        "metric_accuracy_validated",
+        "limitations",
+        "clips",
+      ]),
+      ...(simulation === undefined ? {} : { simulation: simulationFields }),
+      checks: objects(document.checks).map(({ measurements, ...check }) => ({
+        ...check,
+        ...(measurements === undefined
+          ? {}
+          : {
+              measurements: {
+                entries: namedEntries(measurements, (name, value) => ({
+                  name,
+                  value,
+                })),
+              },
+            }),
+      })),
+    },
+  };
+}
+
+function fromGraphWire(document: JsonObject): JsonObject {
+  const { kind: _kind, nodes, recording, clip, ...fields } = document;
+  const common = {
+    ...fields,
+    schema: GRAPH_MANIFEST_SCHEMA,
+    nodes: objects(nodes).map(
+      ({
+        error_code,
+        receipt_sha256,
+        execution_ref,
+        source_job_id,
+        counts,
+        ...node
+      }) => ({
+        ...node,
+        error_code: error_code ?? null,
+        receipt_sha256: receipt_sha256 ?? null,
+        execution_ref: execution_ref ?? null,
+        source_job_id: source_job_id ?? null,
+        counts: namedObject(counts, (entry) => safeInteger(entry.value)),
+      }),
+    ),
+  };
+  if (recording !== undefined)
+    return {
+      ...common,
+      scope: "recording",
+      clip_plan: clipPlanFromWire(object(object(recording).clip_plan)),
+      clips: [],
+      checks: [],
+    };
+
+  const { checks, simulation, ...clipFields } = object(clip);
+  return {
+    ...common,
+    ...clipFields,
+    scope: "clip",
+    ...(simulation === undefined
+      ? {}
+      : { simulation: { ...object(simulation), schema: SIMULATION_SCHEMA } }),
+    checks: objects(checks).map(({ measurements, ...check }) => ({
+      ...check,
+      ...(measurements === undefined
+        ? {}
+        : {
+            measurements: namedObject(object(measurements).entries, (entry) =>
+              decimal(entry.value),
+            ),
+          }),
+    })),
+  };
+}
+
+function graphDocument(
+  message: MessageShape<typeof GraphResultManifestSchema>,
+) {
+  return fromGraphWire(
+    object(
+      toJson(GraphResultManifestSchema, message, {
+        alwaysEmitImplicit: true,
+        useProtoFieldName: true,
+      }),
+    ),
+  );
+}
+
+function legacyJson(bytes: Uint8Array): boolean {
+  return (
+    bytes.find(
+      (byte) => byte !== 9 && byte !== 10 && byte !== 13 && byte !== 32,
+    ) === 0x7b
+  );
+}
+
+function invalidGraphManifest(code: string): ValidationResult {
+  return { valid: false, code, errors: [{ path: "", message: code }] };
+}
+
+/** Verify the stored byte length and SHA-256 before decoding. */
+export function decodeGraphManifest(bytes: Uint8Array): ValidationResult {
+  if (bytes.length > contractMaxBytes(GRAPH_MANIFEST_CONTRACT))
+    return invalidGraphManifest("document_too_large");
+  if (legacyJson(bytes)) return validateBytes(GRAPH_MANIFEST_CONTRACT, bytes);
+  try {
+    const message = fromBinary(GraphResultManifestSchema, bytes, {
+      readUnknownFields: false,
+    });
+    if (message.kind !== GRAPH_MANIFEST_KIND)
+      return invalidGraphManifest("unsupported_version");
+    const document = graphDocument(message);
+    const verdict = validateValue(GRAPH_MANIFEST_CONTRACT, document);
+    if (verdict.valid && document.scope === "recording") {
+      const plan = validateValue(CLIP_PLAN_CONTRACT, document.clip_plan);
+      if (!plan.valid) return plan;
+    }
+    return verdict;
+  } catch {
+    return invalidGraphManifest("malformed_protobuf");
+  }
+}
+
+export function encodeGraphManifest(
+  manifest: unknown,
+): Uint8Array<ArrayBuffer> {
+  const verdict = validateValue(GRAPH_MANIFEST_CONTRACT, manifest);
+  if (!verdict.valid)
+    throw new TransportError(
+      "conflict",
+      "Assembled graph manifest is invalid at " +
+        (verdict.errors[0]?.path || "/"),
+    );
+  const message = fromJson(
+    GraphResultManifestSchema,
+    toGraphWire(object(verdict.value as JsonValue)),
+  );
+  // The recording/clip split must never discard source evidence.
+  if (!isDeepStrictEqual(graphDocument(message), manifest))
+    throw new TransportError(
+      "conflict",
+      "Assembled graph manifest cannot be represented",
+    );
+  const bytes = toBinary(GraphResultManifestSchema, message);
+  if (!decodeGraphManifest(bytes).valid)
+    throw new TransportError("conflict", "Assembled graph manifest is invalid");
+  return bytes;
+}
+
+/** Compare reassembly using the encoding of the already hash-verified object. */
+export function graphManifestMatches(
+  manifest: unknown,
+  bytes: Uint8Array,
+): boolean {
+  return Buffer.from(
+    legacyJson(bytes)
+      ? JSON.stringify(manifest)
+      : encodeGraphManifest(manifest),
+  ).equals(bytes);
+}
 
 type ProvedFile = {
   node_id: string;
@@ -57,11 +345,12 @@ export async function graphPublicationFacts(
   );
   if (!run?.nonce)
     throw new TransportError("conflict", "Graph is not ready to assemble");
-  const { rows: nodeFacts } = await executeSql<GraphNodeFact>(
+  const { rows: storedNodes } = await executeSql<
+    GraphNodeFact & StoredNodeReceipt
+  >(
     pool,
     `SELECT n.node_id, n.spec ->> 'module' AS module, r.state, r.error_code,
-            coalesce(r.receipt,original.receipt) AS receipt,
-            coalesce(r.receipt_sha256,original.receipt_sha256) AS receipt_sha256,
+            ${storedNodeReceiptColumns},
             e.execution_ref, r.reuse_job_id AS source_job_id
      FROM job_recipe_nodes n JOIN job_recipe_node_results r USING (job_id,node_id)
      LEFT JOIN job_recipe_node_results original ON original.job_id = r.reuse_job_id AND original.node_id = r.node_id
@@ -69,6 +358,20 @@ export async function graphPublicationFacts(
      WHERE n.job_id = $1`,
     [jobId],
   );
+  const nodeFacts = storedNodes.map((node): GraphNodeFact => {
+    const { receipt_bytes, receipt_proto_bytes, ...facts } = node;
+    const receipt = proveStoredNodeReceipt({
+      ...facts,
+      receipt_bytes,
+      receipt_proto_bytes,
+    });
+    if (!receipt && (facts.state === "succeeded" || facts.receipt_sha256))
+      throw new TransportError(
+        "conflict",
+        "Graph node receipt proof is invalid",
+      );
+    return { ...facts, receipt };
+  });
   const { rows: files } = await executeSql<ProvedFile>(
     pool,
     `SELECT o.node_id, o.artifact_type, f.id AS file_id, f.role, f.object_key,
@@ -109,7 +412,7 @@ const ROLE_FILE_PREFIX = {
 };
 
 export async function composeGraphManifest(
-  deps: AcceptanceDeps,
+  deps: Pick<AcceptanceDeps, "pool" | "reader">,
   jobId: string,
 ) {
   const facts = await graphPublicationFacts(deps.pool, jobId);
@@ -138,9 +441,20 @@ export async function composeGraphManifest(
         "conflict",
         "Plan and original video must both be verified",
       );
-    const bytes = await deps.reader.read(plan.object_key, 1048576);
-    const verdict = validateBytes("artifacts.clip-plan.v1", bytes);
-    if (!verdict.valid || sha256Hex(bytes) !== plan.sha256)
+    const bytes = await deps.reader.read(
+      plan.object_key,
+      GRAPH_CLIP_PLAN_MAX_BYTES,
+    );
+    if (
+      BigInt(bytes.length) !== BigInt(plan.size_bytes) ||
+      sha256Hex(bytes) !== plan.sha256
+    )
+      throw new TransportError(
+        "conflict",
+        "Verified graph plan bytes are unavailable",
+      );
+    const verdict = decodeClipPlanArtifact(bytes);
+    if (!verdict.valid)
       throw new TransportError(
         "conflict",
         "Verified graph plan bytes are unavailable",

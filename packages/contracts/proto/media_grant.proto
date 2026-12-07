@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+// A short-lived read URL for one derived media file of a review or clip. The
+// server picks the object from the authorized rows; a request names only a role.
+package stateaction.review;
+
+message MediaGrantRequest {
+  string role = 1;
+}
+
+message MediaGrant {
+  string url = 1;
+  string role = 2;
+  string content_type = 3;
+  uint64 size_bytes = 4;
+  string expires_at = 5;
+  uint32 ttl_seconds = 6;
+}
+
+// Success only. Problem replies stay JSON.
+message MediaGrantSuccess {
+  string request_id = 1;
+  MediaGrant data = 2;
+}

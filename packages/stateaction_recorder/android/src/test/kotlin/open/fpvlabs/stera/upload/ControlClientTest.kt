@@ -6,6 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import stateaction.capture.Me
+import stateaction.capture.PartsSigned
+import stateaction.capture.ReceiptsResult
+import stateaction.capture.UploadSuccess
 
 class ControlClientTest {
     private val clock = FakeClock()
@@ -124,7 +128,7 @@ class ControlClientTest {
         // B binds while A's request is in flight, and the response rotates a cookie.
         r.backend.duringControl = { r.jar.replaceIfNewer(SessionBundle(OTHER, ORIGIN, 1, listOf(StoredCookie("__Secure-better-auth.session_token", "b-token", "/", true, null)))) }
         r.backend.responseSetCookies = listOf("__Secure-better-auth.session_token=a-rotated; Path=/; Secure")
-        client.me()
+        client.getPlan(FILE_ID)
         assertEquals("b-token", r.session.bundle!!.cookies.single().value)
         assertEquals(OTHER, r.session.bundle!!.ownerId)
         // A's next request is refused locally: B's credential is never sent for A.
@@ -150,6 +154,38 @@ class ControlClientTest {
         // A fresh client for the new A session works and its cookie is a2.
         ControlClient(ORIGIN, OWNER, r.jar, r.backend, CancelToken(), PART).me()
         assertEquals("__Secure-better-auth.session_token=a2", r.backend.controlHeaders.last()["cookie"])
+    }
+
+    @Test fun lateBinaryMeCannotAuthorizeAfterAnOwnerGenerationChange() {
+        val r = Rig(java.nio.file.Files.createTempDirectory("sa191-me").toFile(), 250)
+        r.bindOwner()
+        val client = ControlClient(ORIGIN, OWNER, r.jar, r.backend, CancelToken(), PART)
+        r.backend.duringControl = {
+            r.jar.replaceIfNewer(bundle(1, OTHER))
+            r.backend.responseSetCookies = listOf("a=stale; Path=/; Secure")
+        }
+        assertEquals(ControlKind.STALE_SESSION, assertThrows(ControlException::class.java) { client.me() }.kind)
+        assertEquals(OTHER, r.jar.bundle()?.ownerId)
+        assertEquals("1", r.jar.bundle()?.cookies?.single()?.value)
+    }
+
+    @Test fun binaryMeRefusesMissingNameAndUnorderedRolesButAllowsPending() {
+        val r = Rig(java.nio.file.Files.createTempDirectory("sa191-me").toFile(), 250)
+        r.bindOwner()
+        val client = ControlClient(ORIGIN, OWNER, r.jar, r.backend, CancelToken(), PART)
+        fun transform(f: (Me.Builder) -> Unit) {
+            r.backend.transformControlResponse = { response ->
+                val me = Me.parseFrom(response.body).toBuilder()
+                f(me)
+                HttpResponse(200, me.build().toByteArray(), emptyList(), UploadControlCodec.MEDIA_TYPE)
+            }
+        }
+        transform { it.setAccess(Me.Access.newBuilder().setStatus("pending")) }
+        assertFalse(client.me().activeCollector)
+        transform { it.setUser(it.user.toBuilder().clearName()) }
+        assertEquals("malformed_me", assertThrows(ControlException::class.java) { client.me() }.code)
+        transform { it.setAccess(Me.Access.newBuilder().setStatus("active").addRoles("customer").addRoles("collector")) }
+        assertEquals("malformed_me", assertThrows(ControlException::class.java) { client.me() }.code)
     }
 
     @Test fun cleartextProviderUrlsAreLoopbackOnly() {
@@ -196,5 +232,88 @@ class ControlClientTest {
         val signed = client.sign(r.plan, listOf(1, 3), false)
         assertEquals(listOf(1, 3), signed.map { it.partNumber })
         assertEquals(50L, signed[1].lengthBytes)
+    }
+
+    private fun controlRig(): Pair<Rig, ControlClient> {
+        val r = Rig(java.nio.file.Files.createTempDirectory("upload-control").toFile(), 250)
+        r.bindOwner()
+        return r to ControlClient(ORIGIN, OWNER, r.jar, r.backend, CancelToken(), PART)
+    }
+
+    private fun HttpResponse.withBody(message: UploadSuccess): HttpResponse =
+        HttpResponse(status, message.toByteArray(), setCookies, contentType)
+
+    @Test fun uploadPlanRequiresProtobufContentTypeAndExpectedEnvelope() {
+        val (r, client) = controlRig()
+        val invalidResponses: List<Pair<String, (HttpResponse) -> HttpResponse>> = listOf(
+            "unexpected_content_type" to { response ->
+                HttpResponse(response.status, response.body, response.setCookies, "application/json")
+            },
+            "malformed_envelope" to { response ->
+                response.withBody(UploadSuccess.newBuilder().setSigned(PartsSigned.getDefaultInstance()).build())
+            },
+            "malformed_envelope" to { response ->
+                response.withBody(UploadSuccess.getDefaultInstance())
+            },
+            "malformed_envelope" to { response ->
+                HttpResponse(response.status, byteArrayOf(18, 5, 10), response.setCookies, response.contentType)
+            },
+            "response_too_large" to { response ->
+                HttpResponse(response.status, ByteArray(Limits.MAX_CONTROL_RESPONSE_BYTES + 1), response.setCookies, response.contentType)
+            },
+        )
+        for ((code, transform) in invalidResponses) {
+            r.backend.transformControlResponse = transform
+            val e = assertThrows(ControlException::class.java) { client.getPlan(FILE_ID) }
+            assertEquals(ControlKind.PERMANENT, e.kind)
+            assertEquals(code, e.code)
+        }
+        r.backend.transformControlResponse = { HttpResponse(it.status, it.body, it.setCookies, "Application/X-Protobuf; charset=binary") }
+        assertEquals(r.plan, client.getPlan(FILE_ID))
+    }
+
+    @Test fun uploadedPlanRejectsUint64OutsideTheLegacyBounds() {
+        val (r, client) = controlRig()
+        r.backend.transformControlResponse = { response ->
+            val data = UploadSuccess.parseFrom(response.body)
+            response.withBody(data.toBuilder().setPlan(data.plan.toBuilder().setSizeBytes(-1L)).build())
+        }
+        assertEquals("plan_invalid", assertThrows(ControlException::class.java) { client.getPlan(FILE_ID) }.code)
+    }
+
+    @Test fun signedFirstPartRequiresAnExplicitZeroOffset() {
+        val (r, client) = controlRig()
+        assertEquals(0L, client.sign(r.plan, listOf(1), false).single().offsetBytes)
+        r.backend.transformControlResponse = { response ->
+            val data = UploadSuccess.parseFrom(response.body)
+            val signed = data.signed.toBuilder().setParts(0, data.signed.getParts(0).toBuilder().clearOffsetBytes())
+            response.withBody(data.toBuilder().setSigned(signed).build())
+        }
+        assertEquals("plan_invalid", assertThrows(ControlException::class.java) { client.sign(r.plan, listOf(1), false) }.code)
+    }
+
+    @Test fun receiptsAcceptExactCoverageAcrossBothListsAndRejectInvalidAcknowledgements() {
+        val (r, client) = controlRig()
+        r.backend.etags[1] = "one"
+        r.backend.etags[2] = "two"
+        val first = ReceiptEntry(1, "one", PART)
+        val second = ReceiptEntry(2, "two", PART)
+        client.receipts(r.plan, listOf(first))
+        client.receipts(r.plan, listOf(first, second)) // Part 1 is replayed while part 2 is newly journaled.
+        fun ack(epoch: Int, journaled: List<Int>, already: List<Int>): ReceiptsResult =
+            ReceiptsResult.newBuilder().setTransportEpoch(epoch)
+                .addAllJournaled(journaled).addAllAlreadyJournaled(already).build()
+        for ((code, result) in listOf(
+            "epoch_changed" to ack(2, listOf(1), listOf(2)),
+            "receipts_invalid" to ack(1, listOf(1), emptyList()),
+            "receipts_invalid" to ack(1, listOf(1), listOf(2, 3)),
+            "receipts_invalid" to ack(1, listOf(1, 1), listOf(2)),
+            "receipts_invalid" to ack(1, listOf(1), listOf(1, 2)),
+        )) {
+            r.backend.transformControlResponse = { it.withBody(UploadSuccess.newBuilder().setReceipts(result).build()) }
+            val e = assertThrows(ControlException::class.java) { client.receipts(r.plan, listOf(first, second)) }
+            assertEquals(ControlKind.PERMANENT, e.kind)
+            assertEquals(code, e.code)
+        }
     }
 }

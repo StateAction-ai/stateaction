@@ -73,7 +73,7 @@ export function reviewDatasetReads(get: () => AuthRuntime = authRuntime) {
 export function datasetAuthenticator(
   get: () => AuthRuntime = authRuntime,
 ): DatasetAuthenticate {
-  return async (request, need) => {
+  return async (request, need, options) => {
     let runtime: AuthRuntime;
     try {
       runtime = get();
@@ -87,6 +87,7 @@ export function datasetAuthenticator(
     }
     const result = await authenticateHuman(request, runtime.guard, {
       anyRole: need === "staff" ? ["staff"] : ["staff", "customer"],
+      allowProtobufBody: options?.allowProtobufBody ?? false,
     });
     if (!result.ok) return result;
     return {

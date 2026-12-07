@@ -1,24 +1,25 @@
+import hashlib
 import os
 from pathlib import Path
 from typing import Any
 
-from stateaction_contracts import request_sha256, validate_value
+from stateaction_contracts import request_sha256
+from stateaction_contracts.captions import encode_captions
+from stateaction_contracts.frame_map import read_frame_map
 from stateaction_contracts.recipe_graph import read_json, require
+from stateaction_contracts.segments import (
+    MAX_BYTES as MAX_SEGMENTS_BYTES,
+)
+from stateaction_contracts.segments import (
+    encode_segments,
+    validate_segments,
+)
 
-from .artifact_types import Attestation, ExportContext, LocalDirectorySink, sha256_file
+from .artifact_types import Attestation, ExportContext, LocalDirectorySink
 from .clip_plan import prepare_passthrough
 from .flora_adapter import canonical_bytes
 from .source_range import ClipBinding
 from .stage_media import remux_source
-
-JSON_ARTIFACTS = {
-    "plan": "artifacts.clip-plan.v1",
-    "hand_presence": "artifacts.hand-presence.v1",
-    "segments": "artifacts.segments.v1",
-    "captions": "artifacts.captions.v1",
-    "observations": "artifacts.hand-observations.v1",
-    "frame_map": "artifacts.frame-map.v1",
-}
 
 
 def plan_source(
@@ -87,8 +88,8 @@ def _run_hand_export(
         if item.role == "frame_map_json"
     ]
     require(bool(maps), "hand_output_inventory")
-    first = read_json(maps[0], 16 * 1024**2)["rows"][0]
-    last = read_json(maps[-1], 16 * 1024**2)["rows"][-1]
+    first = read_frame_map(maps[0])["rows"][0]
+    last = read_frame_map(maps[-1])["rows"][-1]
     require(
         result.frames == clip.source_range.frame_count
         and (first["source_frame_id"], result.clips[0]["source_start_ns"]) == clip.first
@@ -275,9 +276,13 @@ def run_flora(
     document, digest, native_digest = None, None, None
     if caption:
         segments = segment_files["segments"]
-        document = read_json(segments, 16 * 1024**2)
+        with segments.open("rb") as stored_segments:
+            wire = stored_segments.read(MAX_SEGMENTS_BYTES + 1)
+        checked = validate_segments(wire)
+        document = checked.value
         require(
-            validate_value(JSON_ARTIFACTS["segments"], document).valid
+            checked.valid
+            and isinstance(document, dict)
             and document["recording_id"] == request["recordingId"]
             and document["source_manifest_sha256"] == request["sourceManifestSha256"],
             "segments_identity_invalid",
@@ -295,7 +300,7 @@ def run_flora(
                 ),
                 "replay_provenance_mismatch",
             )
-        digest = sha256_file(segments)
+        digest = hashlib.sha256(wire).hexdigest()
     ctx = StageContext(
         stage,
         request["jobId"],
@@ -331,7 +336,11 @@ def run_flora(
         provenance_role = "producer_provenance"
     role = "captions" if caption else "segments"
     output = scratch / f"{role}.json"
-    output.write_bytes(canonical_bytes(result.document))
+    output.write_bytes(
+        encode_captions(result.document)
+        if caption
+        else encode_segments(result.document)
+    )
     files = {role: output}
     provenance_path = scratch / provenance_file
     provenance_path.write_bytes(result.extra_diagnostics[provenance_file])

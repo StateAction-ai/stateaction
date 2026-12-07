@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { sha256Hex } from "@stateaction/contracts";
+import { fromJson, toBinary } from "@bufbuild/protobuf";
+import {
+  CaptionsArtifactSchema,
+  HandPresenceArtifactSchema,
+  sha256Hex,
+} from "@stateaction/contracts";
 import type pg from "pg";
 import { ObjectReadUnavailableError } from "../src/admission/object-reader.js";
 import {
@@ -186,4 +191,107 @@ test("recording_mp4 limit: default 8 GiB, configurable, invalid fails closed", (
     assert.throws(() =>
       recordingMp4MaxBytes({ STATEACTION_RECORDING_MP4_MAX_BYTES: bad }),
     );
+});
+
+test("binary captions retain the historical review projection and reject altered bytes", async () => {
+  const document = {
+    ...doc("artifacts.captions.v1"),
+    source_manifest_sha256: SOURCE_SHA256,
+  };
+  const { schema: _, producer, rows, ...fields } = document;
+  const message = fromJson(CaptionsArtifactSchema, {
+    ...fields,
+    kind: "stateaction.captions",
+    producer: {
+      ...producer,
+      decoding_params: Object.entries(producer.decoding_params).map(
+        ([name, value]) => {
+          if (typeof value === "boolean") return { name, flag: value };
+          if (typeof value === "number") return { name, integer: value };
+          return { name, text: value };
+        },
+      ),
+    },
+    rows: rows.map(
+      ({ segment_id, status, error_code, ...text }: Record<string, any>) => ({
+        segment_id,
+        [status]: status === "complete" ? text : { error_code },
+      }),
+    ),
+  });
+  const binary = toBinary(CaptionsArtifactSchema, message);
+  const objects = { "captions.json": binary };
+  const sealed = fixture(objects);
+  const projected = await load(sealed);
+  assert.deepEqual(projected?.captions, document);
+  assert.deepEqual(
+    await load(fixture({ "captions.json": enc(document) })),
+    projected,
+  );
+  objects["captions.json"] = enc(document);
+  await assert.rejects(load(sealed), /does not match the stored file digest/);
+  message.rows[1]!.outcome = {
+    case: "failed",
+    value: { $typeName: "stateaction.artifacts.MissingCaption", errorCode: "" },
+  };
+  await assert.rejects(
+    load(
+      fixture({ "captions.json": toBinary(CaptionsArtifactSchema, message) }),
+    ),
+    /not a valid artifacts\.captions\.v1/,
+  );
+});
+
+test("binary hand presence keeps exact lane evidence and refuses an unknown state", async () => {
+  const document = doc("artifacts.hand-presence.v1");
+  const { schema: _, producer, lanes, ...fields } = document;
+  const payload = fromJson(HandPresenceArtifactSchema, {
+    ...fields,
+    kind: "stateaction.hand_presence",
+    producer: {
+      ...producer,
+      decoding_params: Object.entries(producer.decoding_params).map(
+        ([name, value]) => {
+          if (typeof value === "boolean") return { name, flag: value };
+          if (typeof value === "number") return { name, integer: value };
+          return { name, text: value };
+        },
+      ),
+    },
+    lanes: Object.fromEntries(
+      Object.entries(lanes as Record<string, Record<string, any>[]>).map(
+        ([side, spans]) => [
+          side,
+          spans.map(({ end, state, ...span }) => ({
+            ...span,
+            state: "HAND_PRESENCE_STATE_" + state.toUpperCase(),
+            end:
+              end.source_frame_id === null
+                ? { end_of_stream: true }
+                : { frame: end },
+          })),
+        ],
+      ),
+    ),
+  });
+  const binary = toBinary(HandPresenceArtifactSchema, payload);
+  const objects = { "hand-presence.json": binary };
+  const sealed = fixture(objects);
+  const projection = await load(sealed);
+  assert.deepEqual(projection?.hand_presence, document);
+  assert.deepEqual(
+    await load(fixture({ "hand-presence.json": enc(document) })),
+    projection,
+  );
+  objects["hand-presence.json"] = enc(document);
+  await assert.rejects(load(sealed), /does not match the stored file digest/);
+  payload.lanes!.left[0]!.state = 0;
+  await assert.rejects(
+    load(
+      fixture({
+        "hand-presence.json": toBinary(HandPresenceArtifactSchema, payload),
+      }),
+    ),
+    /not a valid artifacts\.hand-presence\.v1/,
+  );
 });

@@ -15,6 +15,14 @@ Read the linked doc before working in its area.
 - Never fabricate detections or silently weaken thresholds.
 - Stay deployable on Render. Create no paid resource (GPU compute, model downloads to paid storage) without authorization and a recorded spend cap.
 
+## Contract changes
+
+- Before the v1 release, keep one active, unsuffixed Protobuf definition per StateAction-owned contract family. Edit that definition in place and generate bindings from it. Keep MCAP, its third-party message schemas, and raw recording bytes in their existing formats.
+- Update the active `packages/contracts/api/catalog.json` in place. Keep published numbered catalogs for historical reads.
+- Update producers, readers, and shared fixtures together. Run the cross-language codec, validation, and compatibility checks. Preserve field numbers and meanings. Reserve both the names and numbers of removed fields.
+- During a transport cutover, account for independently deployed clients, queued jobs, and retained recordings before removing the old reader. Normalize only at the compatibility boundary. Preserve existing retry semantics by hashing normalized request values, and verify stored artifacts against their exact bytes.
+- After v1, evolve public contracts compatibly. Give an incompatible public change its own release boundary and a documented transition. Keep historical data readable with the schema that wrote it or a verified import path.
+
 ## Commands
 
 - Setup: `pnpm install --frozen-lockfile` and the documented uv sync. Hook and gate details: see [local-ci.md](docs/local-ci.md).
@@ -62,7 +70,7 @@ Read the linked doc before working in its area.
 - Local CI ([local-ci.md](docs/local-ci.md)): rebase onto the latest origin/main first (single commit directly above it); each PR must then have a fresh local PASS receipt covering every affected task (`pnpm ci:local` on that final head; what is affected and the always-run list: docs/local-ci.md) before merge; if origin/main moves, rebase and rerun. A change whose every path is docs-only (`**/*.md` or `docs/**`, but never `AGENTS.md`, `docs/local-ci.md` or `scripts/local-ci/**`) needs a PASS receipt for the fast docs checks instead of the affected tasks; any other path runs the affected tasks.
 - Install the hook per worktree with `pnpm hooks:install-local`; a normal commit runs only the fast staged-content checks, not the whole suite. Never use `--no-verify`.
 - `pnpm ci:local` is the single required pass per ticket (every affected task; the fast docs checks for a docs-only change). `pnpm ci:local`, `ci:merge --execute` and `ci:land` enter the `ci` lane themselves (or run inside the lane ticket you wrapped them in, e.g. the `ci:land` form below); they queue FIFO behind other gates (no polling, no second gate). `ci:merge` also takes the merge lock and checks the merged tree.
-- Only a PASS (covering every affected task, or the docs checks of a docs-only change) on an unchanged tree counts. Never start a second run on the same tree.
+- Only a PASS (covering every affected task, or the docs checks of a docs-only change) on an unchanged tree counts. Keep one gate at a time for a tree and reuse its valid PASS receipt. After a confirmed infrastructure outage, restore and verify the dependency before resubmitting the same commit.
 - The gate fails closed without the verified cgroup (6 GiB per job, no swap, one ticket per lane) and never starts Docker, an emulator or a paid service.
 - Inside one gate, stages that `scripts/local-ci/stages.json` declares independent run concurrently as lanes (each laned stage has a `lane` and a measured `memoryMiB`; `setup` and every non-mobile build are barriers that finish before any lane; the lane budgets sum to at most 4.5 GiB, the runner refuses a plan above it, and lanes never share a port variable or the database connection budget). The gate is still one `agent-resource` job with the 6 GiB cap and zero swap, still one emulator machine-wide, and still never starts an emulator, Docker or a paid service. One failing lane stops and reaps the others and the run is FAIL; only a receipt on which every declared stage passed, listed in declared order with its lane, counts ([local-ci.md](docs/local-ci.md)).
 - Each implementer lands its own ready PR with one ticket: `agent-resource run --lane ci --key land-<pr>-<head> -- pnpm ci:land --pr N` (own `wanghujie/sa-<n>-*` branch only; rebases if main moved, gates, merges; result JSON via `agent-resource find --key K`). After any non-zero exit read `reason` and fix; resubmit with a new key suffix (`-r2`); codes 3 and 11: stop and report. Exit codes and rules: [local-ci.md](docs/local-ci.md). No separate CI runner. Keep unfinished or failing work in draft.

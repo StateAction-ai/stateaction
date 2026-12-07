@@ -3,7 +3,7 @@
 // catalog access rows, a throwaway Postgres migrated by the published
 // migrator (Next connects ONLY as the restricted `stateaction_app` role) and
 // a throwaway SeaweedFS S3. Media bytes go straight from this test (the
-// client) to the presigned provider URL; the API only sees bounded JSON.
+// client) to the presigned provider URL; the API only sees bounded control requests.
 // Operator actions (permission evidence, role/session changes, the worker
 // capability that the processing controller will issue) use the migration
 // owner credential. Complete/reconcile/cancel are SA-21: the test completes
@@ -12,13 +12,24 @@
 import { freePort } from "../../../scripts/platform/free-port.mjs";
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  JobOutputCreateSchema,
+  PartsReceiptsSchema,
+  PartsSignSchema,
+  SourceUploadCreateSchema,
+  UploadPlanSchema,
+  UploadSuccessSchema,
+  UploadTransitionSchema,
+} from "@stateaction/contracts";
 import { startCatalogPostgres } from "../../../packages/server/test-auth/postgres.mjs";
 import { startSeaweedfs } from "./seaweedfs.mjs";
 import { startOutageProxy } from "./outage-proxy.mjs";
@@ -32,6 +43,9 @@ const serverDir = fileURLToPath(
   new URL("../../../packages/server/", import.meta.url),
 );
 const serverRequire = createRequire(join(serverDir, "package.json"));
+const { create, fromBinary, fromJson, toBinary } = createRequire(
+  import.meta.resolve("@stateaction/contracts"),
+)("@bufbuild/protobuf");
 const pg = serverRequire("pg");
 const {
   CreateBucketCommand,
@@ -80,25 +94,34 @@ class Jar {
   }
 }
 
-function call(path, { method = "GET", body, headers = {}, jar } = {}) {
+function call(path, { method = "GET", body, chunks, headers = {}, jar } = {}) {
   const h = { ...headers };
   if (jar?.cookies.size) h.cookie = jar.header();
   h["x-forwarded-for"] ??= jar?.ip ?? `198.51.100.${++ipCounter}`;
   return new Promise((resolve, reject) => {
     const req = request(origin + path, { method, headers: h }, (res) => {
-      let text = "";
-      res.setEncoding("utf8");
-      res.on("data", (c) => (text += c));
+      const received = [];
+      res.on("data", (chunk) => received.push(chunk));
+      res.on("error", reject);
       res.on("end", () => {
         jar?.apply(res.headers);
+        const bytes = Buffer.concat(received);
+        const text = bytes.toString("utf8");
         let json;
         try {
           json = JSON.parse(text);
         } catch {}
-        resolve({ status: res.statusCode, headers: res.headers, text, json });
+        resolve({
+          status: res.statusCode,
+          headers: res.headers,
+          bytes,
+          text,
+          json,
+        });
       });
     });
     req.on("error", reject);
+    for (const chunk of chunks ?? []) req.write(chunk);
     req.end(body);
   });
 }
@@ -277,6 +300,35 @@ const nativeGet = (jar) => ({ method: "GET", jar, headers: {} });
 const assertNoStore = (res, what) =>
   assert.match(String(res.headers["cache-control"]), /no-store/, what);
 
+const protobuf = "application/x-protobuf";
+const binaryRequest = (jar, body, method = "POST") => ({
+  method,
+  jar,
+  body,
+  headers: {
+    accept: protobuf,
+    "content-type": protobuf,
+    "x-stateaction-client": "android",
+  },
+});
+
+function assertBinary(res, expectedCase) {
+  assert.equal(res.status, 200, res.status === 200 ? undefined : res.text);
+  assert.equal(res.headers["content-type"], protobuf);
+  assertNoStore(res, expectedCase);
+  const envelope = fromBinary(UploadSuccessSchema, res.bytes);
+  assert.match(envelope.requestId, /^[0-9a-f-]{36}$/i);
+  assert.equal(envelope.data.case, expectedCase);
+  return envelope.data.value;
+}
+
+function assertUploadError(res, status, code) {
+  assert.equal(res.status, status);
+  assert.match(res.headers["content-type"], /^application\/json\b/);
+  assertNoStore(res, code);
+  assert.equal(res.json.error.code, code);
+}
+
 async function directPut(part, body) {
   try {
     const res = await fetch(part.url, {
@@ -394,6 +446,96 @@ const workerPost = (token, body, method = "POST") => ({
     authorization: `Bearer ${token}`,
   },
 });
+
+// web:auth-e2e syncs this locked environment before any test file starts.
+const workerPython = fileURLToPath(
+  new URL("../../../workers/processing/.venv/bin/python", import.meta.url),
+);
+// The production worker sink. The capability arrives on stdin only, and the
+// reply carries reason codes only: never a token or a signed URL.
+const SINK_DRIVER = `
+import json, sys
+from pathlib import Path
+from stateaction_processing.artifact_types import OutputFile
+from stateaction_processing.hand_pose_cpu_v1 import Api, ApiError, ServerOutputSink
+
+given = json.load(sys.stdin)
+sink = ServerOutputSink(Api(given["context"]))
+path = Path(given["path"])
+out = OutputFile(given["role"], given["slot"], path, path.stat().st_size, given["sha256"])
+try:
+    r = sink.put(out)
+    result = {"receipt": {"fileId": r.file_id, "role": r.role, "sizeBytes": r.size_bytes, "sha256": r.sha256}}
+except ApiError as error:
+    result = {"error": {"kind": "ApiError", "status": error.status, "code": error.code}}
+except Exception as error:
+    reason = str(error) if type(error) is RuntimeError else None
+    result = {"error": {"kind": type(error).__name__, "reason": reason}}
+print(json.dumps(result))
+`;
+
+function runSink(input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      workerPython,
+      ["-c", SINK_DRIVER],
+      { env: { PATH: env.PATH, HOME: env.HOME }, timeout: 120000 },
+      (error, stdout, stderr) => {
+        const token = input.context.capability;
+        if (stdout.includes(token) || stderr.includes(token))
+          return reject(new Error("worker output exposed the capability"));
+        if (error) return reject(new Error(`worker driver failed: ${stderr}`));
+        resolve(JSON.parse(stdout));
+      },
+    );
+    child.stdin.end(JSON.stringify(input));
+  });
+}
+
+/**
+ * Loopback hop between the worker and Next. It records each control exchange,
+ * can drop one reply AFTER Next has committed it, and can run a hook before a
+ * reply reaches the worker.
+ */
+async function startControlTap() {
+  const tap = { seen: [], drop: new Set(), before: new Map() };
+  const server = createServer((req, res) => {
+    const action = req.url.split("/outputs")[1]?.split("/").slice(2).join("/");
+    const name = action || "reserve";
+    const upstream = request(
+      origin + req.url,
+      { method: req.method, headers: req.headers },
+      (reply) => {
+        const received = [];
+        reply.on("data", (chunk) => received.push(chunk));
+        reply.on("end", () => {
+          const dropped = tap.drop.delete(name);
+          tap.seen.push({
+            name,
+            status: reply.statusCode,
+            sent: req.headers["content-type"],
+            received: reply.headers["content-type"],
+            dropped,
+          });
+          if (dropped) return req.socket.destroy();
+          tap.before.get(name)?.();
+          res.writeHead(reply.statusCode, reply.headers);
+          res.end(Buffer.concat(received));
+        });
+      },
+    );
+    upstream.on("error", () => req.socket.destroy());
+    req.pipe(upstream);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  tap.url = `http://127.0.0.1:${server.address().port}`;
+  tap.take = () => tap.seen.splice(0);
+  tap.stop = () => {
+    server.closeAllConnections();
+    server.close();
+  };
+  return tap;
+}
 
 describe("multipart upload routes on Next.js with Better Auth, admission, Postgres and SeaweedFS", () => {
   test("owner uploads a source file straight to the provider and journals exact receipts", async () => {
@@ -517,6 +659,171 @@ describe("multipart upload routes on Next.js with Better Auth, admission, Postgr
     );
     assert.equal(sha(object), body.sha256);
     evidence.owner = { fileId: plan.fileId, parts: 1, bytes: bytes.length };
+  });
+
+  test("owner Protobuf upload replays a JSON reservation and completes the exact object", async () => {
+    await permissionFor(users.collector.id);
+    const jar = await signIn(users.collector.email);
+    const recordingId = await register(jar);
+    const bytes = Buffer.from("protobuf source upload fixture");
+    const body = uploadBody(recordingId, bytes);
+    const createPath = "/api/v1/uploads";
+    const created = await call(createPath, nativePost(jar, body));
+    assert.equal(created.status, 200, created.text);
+    const reserve = (requestBody) =>
+      call(
+        createPath,
+        binaryRequest(
+          jar,
+          toBinary(
+            SourceUploadCreateSchema,
+            fromJson(SourceUploadCreateSchema, requestBody),
+          ),
+        ),
+      );
+    const replay = assertBinary(await reserve(body), "plan");
+    assert.deepEqual(replay, fromJson(UploadPlanSchema, created.json.data));
+    assertUploadError(
+      await reserve({ ...body, sha256: sha("different source") }),
+      409,
+      "conflict",
+    );
+    assertUploadError(
+      await reserve({ ...body, sizeBytes: "9007199254740993" }),
+      400,
+      "invalid_request",
+    );
+    const plan = replay;
+    const base = createPath + "/" + plan.fileId;
+    const row = (
+      await owner.query("SELECT object_key FROM files WHERE id = $1", [
+        plan.fileId,
+      ])
+    ).rows[0];
+    assert.equal((await providerUploads(row.object_key)).length, 1);
+    const uploadPlan = await call(base, { jar, headers: { accept: protobuf } });
+    assert.deepEqual(assertBinary(uploadPlan, "plan"), plan);
+
+    const binarySign = (epoch) =>
+      call(
+        base + "/parts/sign",
+        binaryRequest(
+          jar,
+          toBinary(
+            PartsSignSchema,
+            create(PartsSignSchema, {
+              expectedTransportEpoch: epoch,
+              partNumbers: [1],
+            }),
+          ),
+        ),
+      );
+    assertUploadError(
+      await binarySign(plan.transportEpoch + 1),
+      409,
+      "conflict",
+    );
+    const signed = assertBinary(
+      await binarySign(plan.transportEpoch),
+      "signed",
+    );
+    assert.equal(signed.transportEpoch, plan.transportEpoch);
+    assert.equal(signed.parts.length, 1);
+    const part = signed.parts[0];
+    assert.equal(part.partNumber, 1);
+    assert.equal(part.offsetBytes, 0n);
+    assert.equal(part.lengthBytes, BigInt(bytes.length));
+    assert.equal(part.headers["Content-Length"], String(bytes.length));
+    const put = await directPut(part, bytes);
+    assert.equal(put.status, 200);
+    assert.ok(put.etag);
+
+    const sendReceipt = () =>
+      call(
+        base + "/parts/receipts",
+        binaryRequest(
+          jar,
+          toBinary(
+            PartsReceiptsSchema,
+            create(PartsReceiptsSchema, {
+              expectedTransportEpoch: plan.transportEpoch,
+              receipts: [
+                {
+                  partNumber: 1,
+                  etag: put.etag,
+                  sizeBytes: BigInt(bytes.length),
+                },
+              ],
+            }),
+          ),
+          "PUT",
+        ),
+      );
+    const acknowledged = assertBinary(await sendReceipt(), "receipts");
+    assert.equal(acknowledged.transportEpoch, plan.transportEpoch);
+    assert.deepEqual(acknowledged.journaled, [1]);
+    assert.deepEqual(acknowledged.alreadyJournaled, []);
+    assert.deepEqual(
+      assertBinary(await sendReceipt(), "receipts").alreadyJournaled,
+      [1],
+    );
+
+    const transition = (operation, epoch = plan.transportEpoch) =>
+      call(
+        base + "/" + operation,
+        binaryRequest(
+          jar,
+          toBinary(
+            UploadTransitionSchema,
+            create(UploadTransitionSchema, {
+              expectedTransportEpoch: epoch,
+            }),
+          ),
+        ),
+      );
+    assert.deepEqual(assertBinary(await transition("reconcile"), "plan"), plan);
+    assertUploadError(
+      await transition("complete", plan.transportEpoch + 1),
+      409,
+      "conflict",
+    );
+    const complete = assertBinary(await transition("complete"), "plan");
+    assert.equal(complete.state, "completed");
+    assert.deepEqual(
+      assertBinary(await transition("complete"), "plan"),
+      complete,
+    );
+    const jsonRead = await call(base, nativeGet(jar));
+    assert.equal(jsonRead.status, 200, jsonRead.text);
+    assert.deepEqual(fromJson(UploadPlanSchema, jsonRead.json.data), complete);
+    const object = await storage.send(
+      new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: row.object_key }),
+    );
+    assert.deepEqual(
+      Buffer.from(await object.Body.transformToByteArray()),
+      bytes,
+    );
+    assert.equal((await providerUploads(row.object_key)).length, 0);
+  });
+
+  test("owner Protobuf upload controls bound malformed and oversized bytes", async () => {
+    const jar = await signIn(users.collector.email);
+    const path = "/api/v1/uploads";
+    const malformed = binaryRequest(jar, Buffer.from([0x0a, 0x01]));
+    assertUploadError(
+      await call(path, { ...malformed, jar: null }),
+      401,
+      "unauthenticated",
+    );
+    assertUploadError(await call(path, malformed), 400, "invalid_request");
+    const oversize = Buffer.alloc(16 * 1024 + 1);
+    const declared = binaryRequest(jar, oversize);
+    declared.headers["content-length"] = String(oversize.length);
+    assertUploadError(await call(path, declared), 413, "payload_too_large");
+    const chunked = binaryRequest(jar);
+    chunked.headers["transfer-encoding"] = "chunked";
+    chunked.chunks = [oversize.subarray(0, -1), oversize.subarray(-1)];
+    assertUploadError(await call(path, chunked), 413, "payload_too_large");
   });
 
   test("anonymous, bearer, cross-site, header-less, non-JSON and malformed bodies are refused", async () => {
@@ -872,6 +1179,7 @@ describe("multipart upload routes on Next.js with Better Auth, admission, Postgr
     );
     const created = await call(base, workerPost(job.token, out));
     assert.equal(created.status, 200, created.text);
+    assert.match(created.headers["content-type"], /^application\/json\b/);
     assertNoStore(created, "output create");
     const plan = created.json.data;
     // The published (catalog.v15) contracts, not a private validator.
@@ -1055,6 +1363,383 @@ describe("multipart upload routes on Next.js with Better Auth, admission, Postgr
       401,
     );
     evidence.worker = { fileId: plan.fileId, parts: 1 };
+  });
+
+  test("worker Protobuf output upload preserves the job slot and exact bytes", async () => {
+    await permissionFor(users.collector.id);
+    const job = await runningJob(users.collector.id);
+    const base = "/internal/v1/jobs/" + job.jobId + "/outputs";
+    const bytes = Buffer.from("protobuf worker output fixture");
+    const output = {
+      slot: "clips/protobuf/rgb.mp4",
+      role: "clip_mp4",
+      sizeBytes: String(bytes.length),
+      sha256: sha(bytes),
+    };
+    const binary = (body, method = "POST") => ({
+      method,
+      body,
+      headers: {
+        accept: protobuf,
+        "content-type": protobuf,
+        authorization: "Bearer " + job.token,
+      },
+    });
+    const encodeOutput = (body) =>
+      toBinary(JobOutputCreateSchema, fromJson(JobOutputCreateSchema, body));
+    const encoded = encodeOutput(output);
+
+    const jar = await signIn(users.collector.email);
+    assertUploadError(
+      await call(base, binaryRequest(jar, encoded)),
+      401,
+      "unauthenticated",
+    );
+    assertUploadError(
+      await call(base.replace(job.jobId, randomUUID()), binary(encoded)),
+      403,
+      "forbidden",
+    );
+    assertUploadError(
+      await call(base, binary(Buffer.from([0x0a, 0x01]))),
+      400,
+      "invalid_request",
+    );
+    assertUploadError(
+      await call(base, binary(Buffer.alloc(4097))),
+      413,
+      "payload_too_large",
+    );
+
+    const json = await call(base, workerPost(job.token, output));
+    assert.equal(json.status, 200, json.text);
+    const plan = assertBinary(await call(base, binary(encoded)), "plan");
+    assert.deepEqual(plan, fromJson(UploadPlanSchema, json.json.data));
+    assertUploadError(
+      await call(
+        base,
+        binary(encodeOutput({ ...output, sha256: sha("changed") })),
+      ),
+      409,
+      "conflict",
+    );
+    assertUploadError(
+      await call(
+        base,
+        binary(encodeOutput({ ...output, sizeBytes: "9007199254740993" })),
+      ),
+      400,
+      "invalid_request",
+    );
+    const slot = (
+      await owner.query(
+        "SELECT f.object_key, s.request_digest FROM job_output_slots s JOIN files f ON f.id = s.file_id WHERE s.job_id = $1 AND s.slot = $2",
+        [job.jobId, output.slot],
+      )
+    ).rows[0];
+    assert.equal(
+      slot.request_digest,
+      sha(
+        JSON.stringify([
+          output.slot,
+          output.role,
+          output.sizeBytes,
+          output.sha256,
+        ]),
+      ),
+    );
+    assert.equal((await providerUploads(slot.object_key)).length, 1);
+
+    const filePath = base + "/" + plan.fileId;
+    const getPlan = () =>
+      call(filePath, {
+        headers: { accept: protobuf, authorization: "Bearer " + job.token },
+      });
+    assert.deepEqual(assertBinary(await getPlan(), "plan"), plan);
+    const sign = (epoch) =>
+      call(
+        filePath + "/parts/sign",
+        binary(
+          toBinary(
+            PartsSignSchema,
+            create(PartsSignSchema, {
+              expectedTransportEpoch: epoch,
+              partNumbers: [1],
+            }),
+          ),
+        ),
+      );
+    assertUploadError(await sign(plan.transportEpoch + 1), 409, "conflict");
+    const signed = assertBinary(await sign(plan.transportEpoch), "signed");
+    assert.equal(signed.transportEpoch, plan.transportEpoch);
+    assert.equal(signed.parts.length, 1);
+    const part = signed.parts[0];
+    assert.equal(part.offsetBytes, 0n);
+    assert.equal(part.lengthBytes, BigInt(bytes.length));
+    assert.equal(part.headers["Content-Length"], String(bytes.length));
+
+    const put = await directPut(part, bytes);
+    assert.equal(put.status, 200);
+    assert.ok(put.etag);
+    const receipts = () =>
+      call(
+        filePath + "/parts/receipts",
+        binary(
+          toBinary(
+            PartsReceiptsSchema,
+            create(PartsReceiptsSchema, {
+              expectedTransportEpoch: plan.transportEpoch,
+              receipts: [
+                {
+                  partNumber: 1,
+                  etag: put.etag,
+                  sizeBytes: BigInt(bytes.length),
+                },
+              ],
+            }),
+          ),
+          "PUT",
+        ),
+      );
+    assert.deepEqual(assertBinary(await receipts(), "receipts").journaled, [1]);
+    assert.deepEqual(
+      assertBinary(await receipts(), "receipts").alreadyJournaled,
+      [1],
+    );
+
+    const transition = (name) =>
+      call(
+        filePath + "/" + name,
+        binary(
+          toBinary(
+            UploadTransitionSchema,
+            create(UploadTransitionSchema, {
+              expectedTransportEpoch: plan.transportEpoch,
+            }),
+          ),
+        ),
+      );
+    assert.deepEqual(assertBinary(await transition("reconcile"), "plan"), plan);
+    const completed = assertBinary(await transition("complete"), "plan");
+    assert.equal(completed.state, "completed");
+    assert.deepEqual(
+      assertBinary(await transition("complete"), "plan"),
+      completed,
+    );
+    const object = await storage.send(
+      new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: slot.object_key }),
+    );
+    assert.deepEqual(
+      Buffer.from(await object.Body.transformToByteArray()),
+      bytes,
+    );
+    assert.equal((await providerUploads(slot.object_key)).length, 0);
+
+    const large = assertBinary(
+      await call(
+        base,
+        binary(
+          encodeOutput({
+            ...output,
+            slot: "clips/protobuf/large.mp4",
+            sizeBytes: "4294967297",
+          }),
+        ),
+      ),
+      "plan",
+    );
+    assert.equal(large.sizeBytes, 4294967297n);
+    assert.equal(large.partCount, 65);
+    const cancelled = await call(
+      base + "/" + large.fileId + "/cancel",
+      binary(
+        toBinary(
+          UploadTransitionSchema,
+          create(UploadTransitionSchema, {
+            expectedTransportEpoch: large.transportEpoch,
+          }),
+        ),
+      ),
+    );
+    assert.equal(assertBinary(cancelled, "plan").state, "cancelled");
+  });
+
+  test("the Python worker sink uploads exact bytes through lost replies and refusals", async () => {
+    await permissionFor(users.collector.id);
+    const job = await runningJob(users.collector.id);
+    const tap = await startControlTap();
+    const dir = mkdtempSync(join(tmpdir(), "sa-sink-"));
+    try {
+      const file = (name, bytes) => {
+        const path = join(dir, name);
+        writeFileSync(path, bytes);
+        return { path, sha256: sha(bytes), size: bytes.length };
+      };
+      const put = (slot, source, capability = job.token) =>
+        runSink({
+          context: {
+            apiUrl: tap.url,
+            jobId: job.jobId,
+            nonce: "n".repeat(43),
+            capability,
+          },
+          role: "clip_mp4",
+          slot,
+          path: source.path,
+          sha256: source.sha256,
+        });
+      const receiptFor = (result, source) => {
+        assert.equal(result.error, undefined, JSON.stringify(result.error));
+        assert.deepEqual(result.receipt, {
+          fileId: result.receipt.fileId,
+          role: "clip_mp4",
+          sizeBytes: source.size,
+          sha256: source.sha256,
+        });
+        return result.receipt.fileId;
+      };
+      const stored = async (fileId, source, parts) => {
+        const row = (
+          await owner.query(
+            `SELECT object_key, state, size_bytes::text AS size, sha256,
+                    (SELECT count(*)::int FROM file_part_receipts r WHERE r.file_id = f.id) AS parts
+             FROM files f WHERE id = $1`,
+            [fileId],
+          )
+        ).rows[0];
+        assert.deepEqual(
+          [row.state, row.size, row.sha256, row.parts],
+          ["completed", String(source.size), source.sha256, parts],
+        );
+        const object = await storage.send(
+          new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: row.object_key }),
+        );
+        const digest = createHash("sha256");
+        let size = 0;
+        for await (const chunk of object.Body) {
+          digest.update(chunk);
+          size += chunk.length;
+        }
+        assert.deepEqual(
+          [size, digest.digest("hex")],
+          [source.size, source.sha256],
+        );
+        assert.equal((await providerUploads(row.object_key)).length, 0);
+      };
+      const slotCount = async () =>
+        (
+          await owner.query(
+            "SELECT count(*)::int n FROM job_output_slots WHERE job_id = $1",
+            [job.jobId],
+          )
+        ).rows[0].n;
+      const trace = (seen) =>
+        seen.map((x) => `${x.name} ${x.status}${x.dropped ? " dropped" : ""}`);
+
+      // Two parts: the second one reads from a non-zero signed offset.
+      const large = file("large", randomBytes(64 * MiB + 321));
+      const largeId = receiptFor(
+        await put("clips/sink/large.mp4", large),
+        large,
+      );
+      let seen = tap.take();
+      assert.deepEqual(trace(seen), [
+        "reserve 200",
+        "parts/sign 200",
+        "parts/receipts 200",
+        "complete 200",
+      ]);
+      for (const exchange of seen)
+        assert.deepEqual(
+          [exchange.sent, exchange.received],
+          [protobuf, protobuf],
+        );
+      await stored(largeId, large, 2);
+      assert.equal(
+        receiptFor(await put("clips/sink/large.mp4", large), large),
+        largeId,
+      );
+      assert.deepEqual(trace(tap.take()), ["reserve 200"]);
+
+      // Every committed reply is lost once; each replay converges on one file.
+      const small = file("small", randomBytes(4096));
+      for (const name of [
+        "reserve",
+        "parts/sign",
+        "parts/receipts",
+        "complete",
+      ])
+        tap.drop.add(name);
+      const smallId = receiptFor(
+        await put("clips/sink/small.mp4", small),
+        small,
+      );
+      assert.deepEqual(trace(tap.take()), [
+        "reserve 200 dropped",
+        "reserve 200",
+        "parts/sign 200 dropped",
+        "parts/sign 200",
+        "parts/receipts 200 dropped",
+        "parts/receipts 200",
+        "complete 200 dropped",
+        "complete 200",
+      ]);
+      await stored(smallId, small, 1);
+
+      // A refusal is a decision: one request, JSON problem body, no retry.
+      const other = file("other", randomBytes(4096));
+      assert.deepEqual(await put("clips/sink/small.mp4", other), {
+        error: { kind: "ApiError", status: 409, code: "conflict" },
+      });
+      seen = tap.take();
+      assert.deepEqual(trace(seen), ["reserve 409"]);
+      assert.match(seen[0].received, /^application\/json\b/);
+      assert.deepEqual(
+        await put("clips/sink/denied.mp4", other, `sa_svc_${"x".repeat(43)}`),
+        { error: { kind: "ApiError", status: 401, code: "unauthenticated" } },
+      );
+      assert.deepEqual(trace(tap.take()), ["reserve 401"]);
+      assert.equal(await slotCount(), 2);
+
+      // The provider drops between signing and the part PUT. The PUT is not
+      // retried in place; running the sink again resumes the same file.
+      const cut = file("cut", randomBytes(8192));
+      tap.before.set("parts/sign", () => outage.down());
+      let failed;
+      try {
+        failed = await put("clips/sink/cut.mp4", cut);
+      } finally {
+        tap.before.clear();
+        outage.up();
+      }
+      assert.equal(failed.receipt, undefined);
+      assert.deepEqual(trace(tap.take()), ["reserve 200", "parts/sign 200"]);
+      const cutId = receiptFor(await put("clips/sink/cut.mp4", cut), cut);
+      await stored(cutId, cut, 1);
+      assert.equal(await slotCount(), 3);
+      tap.take();
+
+      // Storage down at reservation: bounded retries, then a truthful failure.
+      const down = file("down", randomBytes(1024));
+      outage.down();
+      let unavailable;
+      try {
+        unavailable = await put("clips/sink/down.mp4", down);
+      } finally {
+        outage.up();
+      }
+      assert.deepEqual(unavailable, {
+        error: { kind: "RuntimeError", reason: "api_unavailable" },
+      });
+      assert.deepEqual(trace(tap.take()), Array(3).fill("reserve 503"));
+      evidence.pythonSink = { cutFailure: failed.error, files: 3 };
+      process.stdout.write(
+        `PYTHON_SINK_EVIDENCE ${JSON.stringify(evidence.pythonSink)}\n`,
+      );
+    } finally {
+      tap.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("provider outage is a private retryable 503 that issues no URL, then recovers", async () => {

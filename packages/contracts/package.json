@@ -4,7 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./dataset-browser": "./dist/dataset-browser.js",
+    "./graph-retry": "./dist/graph-retry.js",
+    "./hand-frames": "./dist/hand-frames.js",
+    "./media-grant": "./dist/media-grant.js",
+    "./review-commands": "./dist/review-commands.js",
+    "./staff-operations": "./dist/staff-operations.js"
   },
   "types": "./dist/index.d.ts",
   "files": [
@@ -14,12 +20,18 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test --test-concurrency=2 test/*.test.ts"
+    "test": "tsx --test --test-concurrency=2 test/*.test.ts",
+    "proto:generate": "node proto/generate.mjs generate",
+    "proto:check": "node proto/generate.mjs check",
+    "proto:breaking": "buf breaking proto"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "2.16.0",
     "ajv": "8.20.0"
   },
   "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@bufbuild/protoc-gen-es": "2.16.0",
     "@types/node": "24.12.0",
     "tsx": "4.21.0",
     "typescript": "5.9.3"

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import {
   validateBytes,
   validateValue,
-  type ControllerActionV4,
   type ControllerResult,
   type HeartbeatAck,
   type InputRead,
@@ -21,13 +20,37 @@ import {
   type OutputClosure,
   type ResultAck,
 } from "../acceptance/service.js";
+import { acceptsProtobuf } from "../protobuf-http.js";
 import { TransportError } from "../transport/errors.js";
 import {
   errorResponse,
   readBoundedBytes,
   readBoundedJson,
 } from "../transport/http.js";
+import {
+  acceptsBinaryControllerReply,
+  binaryControllerReply,
+  CONTROLLER_RESULT,
+  readControllerCommand,
+} from "./controller-command-http.js";
+import {
+  acceptsBinaryGraphGrant,
+  binaryGraphGrant,
+  readGraphClaim,
+} from "./graph-claim-http.js";
+import {
+  acceptsBinaryGraphControlResult,
+  binaryGraphControlResult,
+  GRAPH_CONTROL_RESULT,
+  readGraphControl,
+} from "./graph-control-http.js";
 import { applyGraphAction, claimGraphNode, readGraphRun } from "./graph-run.js";
+import { binaryGraphRun, GRAPH_RUN_CONTRACT } from "./graph-run-http.js";
+import { binaryJobStatus } from "./job-status-http.js";
+import {
+  binaryReconcileResult,
+  RECONCILE_RESULT_CONTRACT,
+} from "./reconcile-http.js";
 import { runRepair } from "./recovery.js";
 import { prepareStageRerun } from "./stage-rerun-preparation.js";
 import {
@@ -61,9 +84,6 @@ import {
   taskInputV2Projection,
 } from "./stages.js";
 
-/** controller-action.v2 bodies may carry a stage receipt (<= 64 KiB). */
-const CONTROLLER_BODY_MAX_BYTES = 81920;
-
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -75,10 +95,14 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-async function respond(work: () => Promise<unknown>): Promise<Response> {
+async function respond<T>(
+  work: () => Promise<T>,
+  success: (data: T, requestId: string) => Response = (data, requestId) =>
+    json(200, { data, requestId }),
+): Promise<Response> {
   const requestId = randomUUID();
   try {
-    return json(200, { data: await work(), requestId });
+    return success(await work(), requestId);
   } catch (error) {
     if (!(error instanceof TransportError))
       console.error("[jobs] unexpected error", error);
@@ -146,54 +170,60 @@ export function jobHandlers(deps: () => JobsDeps) {
      * task for undelivered dispatches with the fixed `job:{id}` key. The caller
      * holds only this API capability; the Render start authority is the API's.
      */
-    reconcile: (_request: Request, principalId = "repair") =>
-      respond(async () => {
-        const passStart = Date.now();
-        const d = deps();
-        // Repair first: a result whose facts are now complete frees the slot
-        // before this pass tries to admit the next job.
-        if (d.acceptance) await repairResults(acceptanceOf(d));
-        const { report, pending, admission } = await runRepair(
-          d,
-          {
-            recordedBy: `repair:${principalId}`.slice(0, 200),
-            startedAt: passStart,
-          },
-          () => admitNextJob(d),
-        );
-        // Counts and IDs only: no tokens, URLs or credentials.
-        console.log(
-          "[jobs] repair",
-          JSON.stringify({
-            ran: report.ran,
-            cancelled: report.cancelled.length,
-            failedUndispatched: report.failedUndispatched.length,
-            markedUnknown: report.markedUnknown.length,
-            markedAttention: report.markedAttention.length,
-            dispatchAvailable: report.dispatch.available,
-            started: report.dispatch.started.length,
-            ambiguous: report.dispatch.ambiguous,
-            pending: pending.length,
-          }),
-        );
-        return checked<ReconcileResult>("jobs.reconcile-result.v1", {
-          admission:
-            admission.state === "admitted"
-              ? {
-                  state: "admitted",
-                  jobId: admission.job.jobId,
-                  dispatchKey: admission.job.dispatchKey,
-                  executionDeadline: iso(admission.job.executionDeadline),
-                }
-              : admission.state === "idle"
-                ? { state: "idle" }
-                : admission,
-          pendingDispatches: pending,
-        });
-      }),
+    reconcile: (request: Request, principalId = "repair") =>
+      respond(
+        async () => {
+          const passStart = Date.now();
+          const d = deps();
+          // Repair first: a result whose facts are now complete frees the slot
+          // before this pass tries to admit the next job.
+          if (d.acceptance) await repairResults(acceptanceOf(d));
+          const { report, pending, admission } = await runRepair(
+            d,
+            {
+              recordedBy: `repair:${principalId}`.slice(0, 200),
+              startedAt: passStart,
+            },
+            () => admitNextJob(d),
+          );
+          // Counts and IDs only: no tokens, URLs or credentials.
+          console.log(
+            "[jobs] repair",
+            JSON.stringify({
+              ran: report.ran,
+              cancelled: report.cancelled.length,
+              failedUndispatched: report.failedUndispatched.length,
+              markedUnknown: report.markedUnknown.length,
+              markedAttention: report.markedAttention.length,
+              dispatchAvailable: report.dispatch.available,
+              started: report.dispatch.started.length,
+              ambiguous: report.dispatch.ambiguous,
+              pending: pending.length,
+            }),
+          );
+          return checked<ReconcileResult>(RECONCILE_RESULT_CONTRACT, {
+            admission:
+              admission.state === "admitted"
+                ? {
+                    state: "admitted",
+                    jobId: admission.job.jobId,
+                    dispatchKey: admission.job.dispatchKey,
+                    executionDeadline: iso(admission.job.executionDeadline),
+                  }
+                : admission.state === "idle"
+                  ? { state: "idle" }
+                  : admission,
+            pendingDispatches: pending,
+          });
+        },
+        acceptsProtobuf(request) ? binaryReconcileResult : undefined,
+      ),
 
-    status: (_request: Request, jobId: string) =>
-      respond(() => getJobStatus(deps(), jobId)),
+    status: (request: Request, jobId: string) =>
+      respond(
+        () => getJobStatus(deps(), jobId),
+        acceptsProtobuf(request) ? binaryJobStatus : undefined,
+      ),
 
     /**
      * SA-91 controller reads (jobs:status): the admitted recipe (404 for a job without one) and
@@ -234,193 +264,190 @@ export function jobHandlers(deps: () => JobsDeps) {
         );
       }),
 
-    graphRun: (_request: Request, jobId: string) =>
-      respond(async () =>
-        checked("jobs.graph-run.v1", await readGraphRun(deps(), jobId)),
+    graphRun: (request: Request, jobId: string) =>
+      respond(
+        async () =>
+          checked(GRAPH_RUN_CONTRACT, await readGraphRun(deps(), jobId)),
+        acceptsProtobuf(request) ? binaryGraphRun : undefined,
       ),
     graphControl: (request: Request, jobId: string) =>
-      respond(async () => {
-        const action = (await readBoundedJson(
-          request,
-          "jobs.graph-control.v1",
-          1048576,
-        )) as
-          | Parameters<typeof applyGraphAction>[2]
-          | { action: "prepare_graph"; owner: string }
-          | { action: "seal_graph"; owner: string };
-        if (action.action === "prepare_graph") {
-          const { state } = await prepareStageRerun(
-            deps(),
-            jobId,
-            action.owner,
-          );
-          return checked("jobs.graph-control-result.v1", { state });
-        }
-        if (action.action === "seal_graph") {
-          const d = deps();
-          if (!d.sealTransport)
-            throw new TransportError(
-              "provider_unavailable",
-              "Graph assembly transport is unavailable",
+      respond(
+        async () => {
+          const action = await readGraphControl(request);
+          if (action.action === "prepare_graph") {
+            const { state } = await prepareStageRerun(
+              deps(),
+              jobId,
+              action.owner,
             );
-          const sealed = await sealGraphRecipe(
-            acceptanceOf(d),
-            d.sealTransport(),
-            jobId,
-            action.owner,
-          );
-          if (!sealed)
-            throw new TransportError("conflict", "Graph seal was rejected");
-          return checked("jobs.graph-control-result.v1", { state: "recorded" });
-        }
-        return checked(
-          "jobs.graph-control-result.v1",
-          await applyGraphAction(deps(), jobId, action),
-        );
-      }),
-    graphClaim: (request: Request, jobId: string) =>
-      respond(async () => {
-        const token = bearer(request);
-        if (!/^sa_svc_[A-Za-z0-9_-]{43}$/.test(token))
-          throw bad("Invalid node bootstrap");
-        const claim = (await readBoundedJson(
-          request,
-          "jobs.graph-claim.v1",
-          8192,
-        )) as Parameters<typeof claimGraphNode>[2];
-        return checked(
-          "jobs.graph-grant.v1",
-          await claimGraphNode(deps(), jobId, claim, token),
-        );
-      }),
-    controller: (request: Request, jobId: string, principalId: string) =>
-      respond(async () => {
-        const a = (await readBoundedJson(
-          request,
-          "jobs.controller-action.v4",
-          CONTROLLER_BODY_MAX_BYTES,
-        )) as ControllerActionV4;
-        const d = deps();
-        const out = async (): Promise<unknown> => {
-          switch (a.action) {
-            case "record_workflow_run":
-              return recordWorkflowRun(d, { jobId, runRef: a.runRef });
-            case "claim_lease": {
-              const r = await claimControllerLease(d, {
-                jobId,
-                runRef: a.runRef,
-                owner: a.owner,
-              });
-              return r.granted
-                ? { granted: true, expiresAt: iso(r.expiresAt) }
-                : r;
-            }
-            case "renew_lease": {
-              const r = await renewControllerLease(d, {
-                jobId,
-                owner: a.owner,
-              });
-              return r.renewed
-                ? { renewed: true, expiresAt: iso(r.expiresAt!) }
-                : { renewed: false };
-            }
-            case "record_worker_submission": {
-              const r = await recordWorkerSubmissionIntent(d, {
-                jobId,
-                owner: a.owner,
-              });
-              return r.state === "recorded"
-                ? {
-                    ...r,
-                    startDeadline: iso(r.startDeadline),
-                    executionDeadline: iso(r.executionDeadline),
-                    taskInput: taskInputV2Projection(r.taskInput),
-                  }
-                : r;
-            }
-            case "record_execution":
-              return recordExecutionRef(d, {
-                jobId,
-                owner: a.owner,
-                executor: parseExecutor(a.executor),
-              });
-            case "mark_submit_unknown":
-              return markSubmissionUnknown(d, { jobId, owner: a.owner });
-            case "record_execution_evidence": {
-              const recorded = await recordExecutionEvidence(d, {
-                jobId,
-                recordedBy: principalId,
-                evidence:
-                  a.evidence.kind === "pre_submission_rejected"
-                    ? { kind: a.evidence.kind, detail: a.evidence.detail }
-                    : {
-                        kind: a.evidence.kind,
-                        executionRef: a.evidence.executionRef,
-                        detail: a.evidence.detail,
-                      },
-              });
-              // Either arrival order converges here: the evidence may be the
-              // last fact an already verified result was waiting for.
-              await advanceQuietly(d, jobId);
-              const held = await executeSql(
-                d.pool,
-                "SELECT 1 FROM dispatch_admission WHERE slot = 1 AND job_id = $1",
-                [jobId],
-              );
-              return { ...recorded, slotReleased: held.rowCount === 0 };
-            }
-            case "start_parallel_recipe":
-              return {
-                recorded: await startParallelRecipe(d.pool, jobId, a.owner),
-              };
-            case "seal_parallel_recipe": {
-              if (!d.sealTransport)
-                throw new TransportError(
-                  "provider_unavailable",
-                  "Seal transport is not configured",
-                );
-              const recorded = await sealParallelRecipe(
-                acceptanceOf(d),
-                jobId,
-                a.owner,
-                principalId,
-                d.sealTransport(),
-              );
-              await advanceQuietly(d, jobId);
-              return { recorded };
-            }
-            case "issue_stage_claim": {
-              const r = await issueStageClaim(d, {
-                jobId,
-                owner: a.owner,
-                stage: a.stage,
-              });
-              return r.state === "recorded"
-                ? {
-                    ...r,
-                    startDeadline: iso(r.startDeadline),
-                    executionDeadline: iso(r.executionDeadline),
-                  }
-                : r;
-            }
-            case "record_stage_run":
-              return recordStageRun(d, {
-                jobId,
-                owner: a.owner,
-                stage: a.stage,
-                state: a.state,
-                module: a.module,
-                callId: a.callId,
-                errorCode: a.errorCode,
-                receipt: a.receipt,
-              });
+            return checked(GRAPH_CONTROL_RESULT, { state });
           }
-        };
-        return checked<ControllerResult>(
-          "jobs.controller-result.v1",
-          await out(),
-        );
-      }),
+          if (action.action === "seal_graph") {
+            const d = deps();
+            if (!d.sealTransport)
+              throw new TransportError(
+                "provider_unavailable",
+                "Graph assembly transport is unavailable",
+              );
+            const sealed = await sealGraphRecipe(
+              acceptanceOf(d),
+              d.sealTransport(),
+              jobId,
+              action.owner,
+            );
+            if (!sealed)
+              throw new TransportError("conflict", "Graph seal was rejected");
+            return checked(GRAPH_CONTROL_RESULT, { state: "recorded" });
+          }
+          return checked(
+            GRAPH_CONTROL_RESULT,
+            await applyGraphAction(deps(), jobId, action),
+          );
+        },
+        acceptsBinaryGraphControlResult(request)
+          ? binaryGraphControlResult
+          : undefined,
+      ),
+    graphClaim: (request: Request, jobId: string) =>
+      respond(
+        async () => {
+          const token = bearer(request);
+          if (!/^sa_svc_[A-Za-z0-9_-]{43}$/.test(token))
+            throw bad("Invalid node bootstrap");
+          const claim = await readGraphClaim(request);
+          return checked<Awaited<ReturnType<typeof claimGraphNode>>>(
+            "jobs.graph-grant.v1",
+            await claimGraphNode(deps(), jobId, claim, token),
+          );
+        },
+        acceptsBinaryGraphGrant(request) ? binaryGraphGrant : undefined,
+      ),
+    controller: (request: Request, jobId: string, principalId: string) =>
+      respond(
+        async () => {
+          const a = await readControllerCommand(request);
+          const d = deps();
+          const out = async (): Promise<unknown> => {
+            switch (a.action) {
+              case "record_workflow_run":
+                return recordWorkflowRun(d, { jobId, runRef: a.runRef });
+              case "claim_lease": {
+                const r = await claimControllerLease(d, {
+                  jobId,
+                  runRef: a.runRef,
+                  owner: a.owner,
+                });
+                return r.granted
+                  ? { granted: true, expiresAt: iso(r.expiresAt) }
+                  : r;
+              }
+              case "renew_lease": {
+                const r = await renewControllerLease(d, {
+                  jobId,
+                  owner: a.owner,
+                });
+                return r.renewed
+                  ? { renewed: true, expiresAt: iso(r.expiresAt!) }
+                  : { renewed: false };
+              }
+              case "record_worker_submission": {
+                const r = await recordWorkerSubmissionIntent(d, {
+                  jobId,
+                  owner: a.owner,
+                });
+                return r.state === "recorded"
+                  ? {
+                      ...r,
+                      startDeadline: iso(r.startDeadline),
+                      executionDeadline: iso(r.executionDeadline),
+                      taskInput: taskInputV2Projection(r.taskInput),
+                    }
+                  : r;
+              }
+              case "record_execution":
+                return recordExecutionRef(d, {
+                  jobId,
+                  owner: a.owner,
+                  executor: parseExecutor(a.executor),
+                });
+              case "mark_submit_unknown":
+                return markSubmissionUnknown(d, { jobId, owner: a.owner });
+              case "record_execution_evidence": {
+                const recorded = await recordExecutionEvidence(d, {
+                  jobId,
+                  recordedBy: principalId,
+                  evidence:
+                    a.evidence.kind === "pre_submission_rejected"
+                      ? { kind: a.evidence.kind, detail: a.evidence.detail }
+                      : {
+                          kind: a.evidence.kind,
+                          executionRef: a.evidence.executionRef,
+                          detail: a.evidence.detail,
+                        },
+                });
+                // Either arrival order converges here: the evidence may be the
+                // last fact an already verified result was waiting for.
+                await advanceQuietly(d, jobId);
+                const held = await executeSql(
+                  d.pool,
+                  "SELECT 1 FROM dispatch_admission WHERE slot = 1 AND job_id = $1",
+                  [jobId],
+                );
+                return { ...recorded, slotReleased: held.rowCount === 0 };
+              }
+              case "start_parallel_recipe":
+                return {
+                  recorded: await startParallelRecipe(d.pool, jobId, a.owner),
+                };
+              case "seal_parallel_recipe": {
+                if (!d.sealTransport)
+                  throw new TransportError(
+                    "provider_unavailable",
+                    "Seal transport is not configured",
+                  );
+                const recorded = await sealParallelRecipe(
+                  acceptanceOf(d),
+                  jobId,
+                  a.owner,
+                  principalId,
+                  d.sealTransport(),
+                );
+                await advanceQuietly(d, jobId);
+                return { recorded };
+              }
+              case "issue_stage_claim": {
+                const r = await issueStageClaim(d, {
+                  jobId,
+                  owner: a.owner,
+                  stage: a.stage,
+                });
+                return r.state === "recorded"
+                  ? {
+                      ...r,
+                      startDeadline: iso(r.startDeadline),
+                      executionDeadline: iso(r.executionDeadline),
+                    }
+                  : r;
+              }
+              case "record_stage_run":
+                return recordStageRun(d, {
+                  jobId,
+                  owner: a.owner,
+                  stage: a.stage,
+                  state: a.state,
+                  module: a.module,
+                  callId: a.callId,
+                  errorCode: a.errorCode,
+                  receipt: a.receipt,
+                });
+            }
+          };
+          return checked<ControllerResult>(CONTROLLER_RESULT, await out());
+        },
+        acceptsBinaryControllerReply(request)
+          ? binaryControllerReply
+          : undefined,
+      ),
 
     claim: (request: Request, jobId: string, principalId = "") =>
       respond(async () => {

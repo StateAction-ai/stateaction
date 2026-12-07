@@ -1,4 +1,4 @@
-// Generated listing of the published schema files; keep in sync with api/catalog.v25.json (checked by tests).
+// Generated listing of the published schema files; keep in sync with api/catalog.json (checked by tests).
 // Catalog v21 adds selective stage rerun and result selection contracts.
 import captureRecipeSelect from "../api/http/capture-recipe-select.v1.schema.json" with { type: "json" };
 import clipReviewCommandV2 from "../api/http/clip-review-command.v2.schema.json" with { type: "json" };
@@ -23,7 +23,7 @@ import dagRunV2 from "../api/http/dag-run.v2.schema.json" with { type: "json" };
 import stageRerunPlanV1 from "../api/http/stage-rerun-plan.v1.schema.json" with { type: "json" };
 import recordingAnnotationsV3 from "../api/http/recording-annotations.v3.schema.json" with { type: "json" };
 import segmentMarksV2 from "../api/http/segment-marks.v2.schema.json" with { type: "json" };
-import catalog from "../api/catalog.v25.json" with { type: "json" };
+import catalog from "../api/catalog.json" with { type: "json" };
 import common from "../api/common.v1.schema.json" with { type: "json" };
 import commonV2 from "../api/common.v2.schema.json" with { type: "json" };
 import s0 from "../api/artifacts/frame-map.v1.schema.json" with { type: "json" };
@@ -44,21 +44,13 @@ import s14 from "../api/http/upload-transition.v1.schema.json" with { type: "jso
 import s15 from "../api/jobs/claim-grant.v1.schema.json" with { type: "json" };
 import s16 from "../api/jobs/controller-input.v1.schema.json" with { type: "json" };
 import s17 from "../api/jobs/heartbeat.v1.schema.json" with { type: "json" };
-import s18 from "../api/jobs/job-status.v1.schema.json" with { type: "json" };
 import s19 from "../api/jobs/result-candidate.v1.schema.json" with { type: "json" };
 import s20 from "../api/jobs/task-input.v1.schema.json" with { type: "json" };
 import s21 from "../api/jobs/worker-claim.v1.schema.json" with { type: "json" };
-import s22 from "../api/native/capture-capabilities.v1.schema.json" with { type: "json" };
-import s23 from "../api/native/capture-command.v1.schema.json" with { type: "json" };
-import s24 from "../api/native/capture-error.v1.schema.json" with { type: "json" };
-import s25 from "../api/native/capture-recoverable.v1.schema.json" with { type: "json" };
-import s26 from "../api/native/capture-snapshot.v1.schema.json" with { type: "json" };
 import s27 from "../api/http/me.v1.schema.json" with { type: "json" };
 import s28 from "../api/http/recording-registration.v1.schema.json" with { type: "json" };
 import s29 from "../api/http/profile-update.v1.schema.json" with { type: "json" };
 import s30 from "../api/http/profile.v1.schema.json" with { type: "json" };
-import s31 from "../api/http/output-create.v1.schema.json" with { type: "json" };
-import s32 from "../api/http/output-plan.v1.schema.json" with { type: "json" };
 import s33 from "../api/artifacts/simulation-provenance.v1.schema.json" with { type: "json" };
 import s34 from "../api/artifacts/recording-source.v2.schema.json" with { type: "json" };
 import s35 from "../api/http/simulation-provenance.v1.schema.json" with { type: "json" };
@@ -66,7 +58,6 @@ import s36 from "../api/http/recording-create.v2.schema.json" with { type: "json
 import s37 from "../api/http/recording.v2.schema.json" with { type: "json" };
 import s38 from "../api/http/recording-registration.v2.schema.json" with { type: "json" };
 import s39 from "../api/jobs/task-input.v2.schema.json" with { type: "json" };
-import s40 from "../api/jobs/controller-action.v1.schema.json" with { type: "json" };
 import s41 from "../api/jobs/controller-result.v1.schema.json" with { type: "json" };
 import s42 from "../api/jobs/reconcile-result.v1.schema.json" with { type: "json" };
 import s43 from "../api/jobs/heartbeat-ack.v1.schema.json" with { type: "json" };
@@ -207,8 +198,6 @@ export const contractSchemas: Readonly<Record<string, object>> = {
   "http.dataset-change.v1": s55,
   "http.input-read.v1": s44,
   "http.me.v1": s27,
-  "http.output-create.v1": s31,
-  "http.output-plan.v1": s32,
   "http.output-create.v2": s81,
   "http.output-plan.v2": s82,
   "http.parts-receipts.v1": s5,
@@ -231,13 +220,11 @@ export const contractSchemas: Readonly<Record<string, object>> = {
   "jobs.claim-grant.v1": s15,
   "jobs.controller-input.v1": s16,
   "jobs.heartbeat.v1": s17,
-  "jobs.controller-action.v1": s40,
   "jobs.controller-result.v1": s41,
   "jobs.heartbeat-ack.v1": s43,
   "jobs.output-close.v1": s57,
   "jobs.output-closure.v1": s58,
   "jobs.result-ack.v1": s59,
-  "jobs.job-status.v1": s18,
   "jobs.job-status.v3": clipJobStatus,
   "jobs.job-status.v2": s65,
   "jobs.reconcile-result.v1": s42,
@@ -245,11 +232,6 @@ export const contractSchemas: Readonly<Record<string, object>> = {
   "jobs.task-input.v1": s20,
   "jobs.task-input.v2": s39,
   "jobs.worker-claim.v1": s21,
-  "native.capture-capabilities.v1": s22,
-  "native.capture-command.v1": s23,
-  "native.capture-error.v1": s24,
-  "native.capture-recoverable.v1": s25,
-  "native.capture-snapshot.v1": s26,
   "artifacts.segments.v1": s70,
   "artifacts.captions.v1": s71,
   "artifacts.hand-presence.v1": s72,

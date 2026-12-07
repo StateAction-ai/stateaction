@@ -73,6 +73,68 @@ void main() {
     expect(t.needsOrchestrator, isFalse);
   });
 
+  test("enqueue transmits only bounded typed plan bytes", () async {
+    reply = (_) => {"schemaVersion": 1, "task": task()};
+    const source = NativeSourceBinding(
+      root: "/r",
+      relativePath: "a",
+      sha256: "x",
+      identity: NativeFileIdentity(
+        dev: 1,
+        inode: 1,
+        size: 134230073,
+        mtimeNs: 1,
+        ctimeNs: 1,
+      ),
+    );
+    final bridge = NativeUploadBridge();
+    final plan = Uint8List.fromList([10, 1, 255]);
+    await bridge.enqueue(
+      ownerId: "owner_a",
+      ownerGeneration: 4,
+      planProtobuf: plan,
+      source: source,
+    );
+    final args = calls.single.arguments as Map;
+    expect(args["planProtobuf"], isA<Uint8List>());
+    expect(args["planProtobuf"], plan);
+    expect(
+      args.keys,
+      unorderedEquals([
+        "schemaVersion",
+        "ownerId",
+        "ownerGeneration",
+        "planProtobuf",
+        "source",
+      ]),
+    );
+
+    for (final (legacy, binary) in <(String?, Uint8List?)>[
+      ("{}", plan),
+      (null, null),
+      (null, Uint8List(0)),
+      (null, Uint8List(NativeUploadBridge.maxPlanProtobufBytes + 1)),
+    ]) {
+      await expectLater(
+        bridge.enqueue(
+          ownerId: "owner_a",
+          ownerGeneration: 4,
+          planJson: legacy,
+          planProtobuf: binary,
+          source: source,
+        ),
+        throwsA(
+          isA<NativeUploadException>().having(
+            (e) => e.code,
+            "code",
+            "plan_invalid",
+          ),
+        ),
+      );
+    }
+    expect(calls, hasLength(1));
+  });
+
   test("a reply with the wrong schemaVersion or shape is refused", () async {
     reply = (call) => {"schemaVersion": 2};
     await expectLater(

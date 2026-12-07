@@ -1,17 +1,41 @@
 package open.fpvlabs.stera.upload
 
+import com.google.protobuf.InvalidProtocolBufferException
 import open.fpvlabs.stera.source_integrity.FdIdentity
+import stateaction.capture.UploadPlan as WireUploadPlan
+
+class EnqueueRequest @JvmOverloads constructor(
+    val ownerId: String,
+    val ownerGeneration: Long,
+    val planJson: String?,
+    val source: SourceBinding,
+    val planProtobuf: ByteArray? = null,
+) {
+    internal fun decodePlan(): UploadPlan {
+        val bytes = planProtobuf
+        if (bytes == null && planJson != null) return UploadPlan.parse(planJson)
+        if (planJson != null || bytes == null || bytes.isEmpty() || bytes.size > BridgeArgs.MAX_PLAN_PROTOBUF) {
+            throw PlanException("plan_invalid", "expected exactly one bounded plan")
+        }
+        val plan = try {
+            WireUploadPlan.parseFrom(bytes)
+        } catch (_: InvalidProtocolBufferException) {
+            throw PlanException("plan_invalid", "malformed protobuf plan")
+        }
+        return UploadPlan.fromJson(UploadControlCodec.plan(plan))
+    }
+}
 
 /**
  * Strict, bounded parsing for the `ai.stateaction/native_upload` MethodChannel.
  * The channel is an app-internal, versioned (schemaVersion 1) typed control,
- * not a new HTTP contract; the wire HTTP plans stay the frozen published
- * schemas and are passed through as raw JSON text.
+ * with an UploadPlan submessage for new callers and JSON for legacy callers.
  */
 object BridgeArgs {
     const val SCHEMA_VERSION = 1
     const val MAX_STRING = 512
     const val MAX_PLAN_JSON = 4096
+    const val MAX_PLAN_PROTOBUF = 4096
     const val MAX_COOKIES = 16
     const val MAX_COOKIE_VALUE = 4096
 
@@ -75,7 +99,15 @@ object BridgeArgs {
     }
 
     fun enqueue(m: Map<*, *>): EnqueueRequest {
-        val plan = str(m, "planJson", MAX_PLAN_JSON)
+        val hasJson = m.containsKey("planJson")
+        val hasProtobuf = m.containsKey("planProtobuf")
+        if (hasJson == hasProtobuf) throw Invalid("exactly one plan encoding is required")
+        val planJson = if (hasJson) str(m, "planJson", MAX_PLAN_JSON) else null
+        val planProtobuf = if (hasProtobuf) {
+            val bytes = m["planProtobuf"] as? ByteArray ?: throw Invalid("planProtobuf must be bytes")
+            if (bytes.isEmpty() || bytes.size > MAX_PLAN_PROTOBUF) throw Invalid("planProtobuf length out of range")
+            bytes.copyOf()
+        } else null
         val src = m["source"] as? Map<*, *> ?: throw Invalid("source must be a map")
         val id = src["identity"] as? Map<*, *> ?: throw Invalid("identity must be a map")
         val root = str(src, "root", 1024)
@@ -83,7 +115,7 @@ object BridgeArgs {
         val sha = str(src, "sha256", 64)
         if (!isSha256(sha)) throw Invalid("sha256 malformed")
         val identity = FdIdentity(dec(id, "dev"), dec(id, "inode"), dec(id, "size"), dec(id, "mtimeNs"), dec(id, "ctimeNs"))
-        return EnqueueRequest(ownerId(m), dec(m, "ownerGeneration"), plan, SourceBinding(root, rel, sha, identity))
+        return EnqueueRequest(ownerId(m), dec(m, "ownerGeneration"), planJson, SourceBinding(root, rel, sha, identity), planProtobuf)
     }
 
     fun snapshot(t: TaskRecord): Map<String, Any?> {

@@ -21,8 +21,13 @@
     },
     "test": {
       "executor": "nx:run-commands",
+      "inputs": [
+        "default",
+        "^production",
+        { "env": "STATEACTION_CONTRACT_BASE" }
+      ],
       "options": {
-        "command": "pnpm --filter @stateaction/contracts test"
+        "command": "pnpm --filter @stateaction/contracts proto:check ts && pnpm --filter @stateaction/contracts exec node proto/check-base.mjs && pnpm --filter @stateaction/contracts test"
       }
     },
     "format": {
@@ -37,10 +42,13 @@
     "externalDeps": [
       {
         "externalDependencies": [
+          "npm:@bufbuild/buf",
+          "npm:@bufbuild/protobuf",
+          "npm:@bufbuild/protoc-gen-es",
           "npm:@types/node",
           "npm:ajv",
           "npm:tsx",
-          "npm:typescript"
+          "npm:typescript@5.9.3"
         ]
       }
     ]

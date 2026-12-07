@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { END_EPSILON_S, shouldRestartFromEnd } from "../lib/review/playback.ts";
+import {
+  END_EPSILON_S,
+  confirmedSeekTime,
+  shouldRestartFromEnd,
+} from "../lib/review/playback.ts";
+
+test("preserves the chosen segment across media rounding and follows a real seek displacement", () => {
+  assert.equal(confirmedSeekTime(14.3, 99.899999 - 85.6), 14.3);
+  assert.equal(confirmedSeekTime(14.3, 14.2), 14.2);
+});
 
 test("restarts when the media element or ranged clip explicitly ended", () => {
   assert.equal(

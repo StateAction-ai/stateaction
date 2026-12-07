@@ -2,12 +2,12 @@
 
 import hashlib
 import io
-import json
 import unittest
 from unittest.mock import patch
 
 from indexed_fixture import chunked
 from stage_helpers import GOLDEN_MCAP, JOB, MANIFEST_SHA, RECORDING
+from stateaction_contracts.clip_plan import decode_clip_plan
 
 from stateaction_processing import clip_plan
 from stateaction_processing.artifact_types import LocalDirectorySink
@@ -86,7 +86,9 @@ class ClipPlanWorkerTests(unittest.TestCase):
             self.assertEqual(
                 [req[1] for req in requests], ["task-input", "outputs/close", "result"]
             )
-            plan = json.loads((root / "result-manifest.json").read_bytes())
+            raw_plan = (root / "result-manifest.json").read_bytes()
+            self.assertFalse(raw_plan.startswith(b"{"))
+            plan = decode_clip_plan(raw_plan)
             self.assertEqual(plan["frame_count"], 5)
             self.assertEqual(plan["spans"][0]["last_source_frame_id"], "5")
             if fail_remux:

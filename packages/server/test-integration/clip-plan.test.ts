@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { requestSha256, type ClipPlanV1 } from "@stateaction/contracts";
+import { encodeClipPlanArtifact } from "../src/acceptance/clip-plan-protobuf.js";
 import {
   advanceResult,
   closeOutputs,
@@ -32,12 +33,24 @@ import { createBody, reserveSourceScenario, sha } from "./source-scenario.js";
 import { ensurePermission } from "./transport-harness.js";
 
 const scenarios = [
-  "the CPU plan owns the original and admits one bounded clip after terminal evidence",
-  "a failed remux still admits one whole-recording clip without publishing a video",
+  {
+    name: "the CPU plan owns the original and admits one bounded clip after terminal evidence",
+    fallback: false,
+    binary: false,
+  },
+  {
+    name: "a failed remux still admits one whole-recording clip without publishing a video",
+    fallback: true,
+    binary: false,
+  },
+  {
+    name: "a binary CPU plan preserves the exact stored digest and admits one bounded clip",
+    fallback: false,
+    binary: true,
+  },
 ];
-for (const [index, name] of scenarios.entries())
+for (const { name, fallback, binary } of scenarios)
   test(name, async (t) => {
-    const fallback = index === 1;
     const db = await jobsDatabase();
     t.after(() => db.close());
     const jobs = {
@@ -210,7 +223,9 @@ for (const [index, name] of scenarios.entries())
       worker,
       "result-manifest.json",
       "result_manifest",
-      Buffer.from(JSON.stringify(plan)),
+      binary
+        ? Buffer.from(encodeClipPlanArtifact(plan))
+        : Buffer.from(JSON.stringify(plan)),
     );
     assert.equal(
       (

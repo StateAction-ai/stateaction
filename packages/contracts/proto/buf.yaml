@@ -1,0 +1,34 @@
+version: v2
+lint:
+  use:
+    - STANDARD
+  except:
+    - PACKAGE_DIRECTORY_MATCH
+    - PACKAGE_VERSION_SUFFIX
+  ignore_only:
+    DIRECTORY_SAME_PACKAGE:
+      - captions.proto
+      - compiled_graph.proto
+      - dataset_browser.proto
+      - frame_map.proto
+      - graph_claim.proto
+      - graph_retry.proto
+      - hand_frames.proto
+      - hand_observations.proto
+      - hand_presence.proto
+      - me.proto
+      - media_grant.proto
+      - node_process.proto
+      - node_receipt.proto
+      - recording.proto
+      - review_commands.proto
+      - result_manifest.proto
+      - segments.proto
+      - source.proto
+      - staff_operations.proto
+      - upload.proto
+breaking:
+  use:
+    - WIRE
+    - ENUM_VALUE_NO_DELETE_UNLESS_NAME_RESERVED
+    - FIELD_NO_DELETE_UNLESS_NAME_RESERVED

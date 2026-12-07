@@ -72,7 +72,6 @@ _HTTP_KEYS = _COMMON | {
 _DIR_KEYS = _COMMON | {"taskInput", "segmentsSha256"}
 _ROLE = {"segment": "segments_json", "caption": "captions_json"}
 _DOCUMENT = {"segment": "segments.json", "caption": "captions.json"}
-_CONTRACT = {"segment": "artifacts.segments.v1", "caption": "artifacts.captions.v1"}
 
 
 def _now() -> str:
@@ -371,7 +370,9 @@ def execute(
     io: Any, boot: dict[str, Any], manifest: dict[str, Any], log: _Log
 ) -> dict[str, Any]:
     """Run the stage and return its receipt (status succeeded or failed). Never raises a stage error."""
-    from stateaction_contracts import validate_bytes, validate_value
+    from stateaction_contracts import ContractViolation, validate_value
+    from stateaction_contracts.captions import encode_captions
+    from stateaction_contracts.segments import encode_segments, validate_segments
 
     from . import modules
     from .artifact_types import make_output
@@ -436,7 +437,7 @@ def execute(
             segments_sha = hashlib.sha256(data).hexdigest()
             if segments_sha != boot["segmentsSha256"]:
                 raise StageFailure("segments_digest_mismatch")
-            parsed = validate_bytes(_CONTRACT["segment"], data)
+            parsed = validate_segments(data)
             if not parsed.valid or parsed.value["producer"]["module_id"].startswith(
                 "imported_"
             ):
@@ -479,11 +480,13 @@ def execute(
             result.observed_gpu,
         )
         tamper, extra = result.tamper_receipt_digest, result.extra_diagnostics
-        document = _json(result.document)
-        checked = validate_bytes(_CONTRACT[stage], document)
-        if not checked.valid:
+        encode = encode_segments if stage == "segment" else encode_captions
+        try:
+            document = encode(result.document)
+        except ContractViolation as exc:
+            checked = exc.result
             log(f"contract rejected: {checked.code} {checked.errors[:1]}")
-            raise StageFailure(f"contract_{checked.code}")
+            raise StageFailure(f"contract_{checked.code}") from exc
         io.beat("uploading", len(frames))
         primary = upload(_ROLE[stage], _DOCUMENT[stage], document)
         if (

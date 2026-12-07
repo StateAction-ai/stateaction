@@ -1,11 +1,19 @@
 "use client";
 
+import {
+  decodeGraphRetryPlan,
+  decodeGraphRetryQueued,
+  encodeGraphRetryConfirm,
+  encodeGraphRetryPreview,
+  GRAPH_RETRY_MEDIA_TYPE,
+  type GraphRetryPlan,
+} from "@stateaction/contracts/graph-retry";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { submitJobControl } from "../../lib/client-api";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "./confirm-dialog";
-import { postRecordingCommand } from "./commands";
+import { postRecordingProtobuf } from "./commands";
 
 type RetryAction =
   | {
@@ -23,17 +31,6 @@ type RetryAction =
       };
     };
 
-type GraphClipPlan = {
-  clipId: string;
-  ordinal: number;
-  execute: string[];
-  reuse: { nodeId: string }[];
-};
-type GraphRetryPlan = {
-  planSha256: string;
-  maxComputeCostUsd: string;
-  maxGpuCostUsd: string;
-} & (GraphClipPlan | { clips: GraphClipPlan[] });
 type Prepared = { requestId: string; graphPlan?: GraphRetryPlan };
 
 function estimate(amount: string | null | undefined) {
@@ -77,9 +74,11 @@ export function RetryAction({
     setBusy(true);
     try {
       const requestId = crypto.randomUUID();
-      const graphPlan = await postRecordingCommand<GraphRetryPlan>(
+      const graphPlan = await postRecordingProtobuf(
         `${graphEndpoint}/preview`,
-        { schemaVersion: 1, ...action.graph },
+        encodeGraphRetryPreview(action.graph),
+        GRAPH_RETRY_MEDIA_TYPE,
+        decodeGraphRetryPlan,
       );
       setPrepared({ requestId, graphPlan });
     } catch (failure) {
@@ -104,13 +103,17 @@ export function RetryAction({
         });
         if (!result.ok) throw new Error(result.message);
       } else if (action.graph && graphPlan) {
-        await postRecordingCommand(`${graphEndpoint}/confirm`, {
-          schemaVersion: 1,
-          ...action.graph,
-          requestId: prepared.requestId,
-          expectedPlanSha256: graphPlan.planSha256,
-          reason: label,
-        });
+        await postRecordingProtobuf(
+          `${graphEndpoint}/confirm`,
+          encodeGraphRetryConfirm({
+            ...action.graph,
+            requestId: prepared.requestId,
+            expectedPlanSha256: graphPlan.planSha256,
+            reason: label,
+          }),
+          GRAPH_RETRY_MEDIA_TYPE,
+          decodeGraphRetryQueued,
+        );
       }
       setOpen(false);
       setOutcome("Retry queued.");

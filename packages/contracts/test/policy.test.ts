@@ -6,8 +6,11 @@ import { requestSha256 } from "../src/canonical.js";
 
 const api = new URL("../api/", import.meta.url);
 const text = (path: string) => readFileSync(new URL(path, api), "utf8");
-// Prior catalog revisions stay published and immutable.
-const catalog = JSON.parse(text("catalog.v25.json"));
+// Numbered catalogs and schema files are published history: immutable and hashed
+// in schemas.lock.json. The unsuffixed catalog.json is the one active registry,
+// edited in place before v1: never hashed, and never copied to a new number.
+const catalog = JSON.parse(text("catalog.json"));
+const catalogV25 = JSON.parse(text("catalog.v25.json"));
 const catalogV24 = JSON.parse(text("catalog.v24.json"));
 const catalogV23 = JSON.parse(text("catalog.v23.json"));
 const catalogV22 = JSON.parse(text("catalog.v22.json"));
@@ -114,11 +117,30 @@ function files(dir = ""): string[] {
   );
 }
 
-test("catalog lists every published contract schema exactly once", () => {
+/**
+ * Left out of the active registry, catalog.json. Their schema files, lock
+ * entries and older catalogs stay published, so historical readers still load.
+ */
+const RETIRED = [
+  "http.output-create.v1",
+  "http.output-plan.v1",
+  "jobs.controller-action.v1",
+  "jobs.job-status.v1",
+  "native.capture-capabilities.v1",
+  "native.capture-command.v1",
+  "native.capture-error.v1",
+  "native.capture-recoverable.v1",
+  "native.capture-snapshot.v1",
+];
+
+test("every published contract schema is either active or retired, once", () => {
   const schemas = files()
     .filter((f) => f.includes("/") && f.endsWith(".schema.json"))
     .sort();
-  const listed = Object.values(catalog.contracts)
+  const listed = [
+    ...Object.values(catalog.contracts),
+    ...RETIRED.map((id) => catalogV25.contracts[id]),
+  ]
     .map((c: any) => c.schema)
     .sort();
   assert.deepEqual(listed, schemas);
@@ -606,13 +628,9 @@ test("v11 lock entries are unchanged and every v11 file keeps its exact bytes", 
 test("published schema bytes match the immutability lock", () => {
   const actual = Object.fromEntries(
     files()
-      // modules.json is the append-only module registry, pinned per entry below.
-      .filter(
-        (f) =>
-          f.endsWith(".json") &&
-          f !== "schemas.lock.json" &&
-          f !== "modules.json",
-      )
+      // Only numbered files are published history. catalog.json is the active
+      // registry, and modules.json is append-only, pinned per entry below.
+      .filter((f) => /\.v[0-9]+(\.schema)?\.json$/.test(f))
       .sort()
       .map((f) => [
         f,
@@ -1220,10 +1238,21 @@ test("catalog v24 pins graph execution and result contracts", () => {
 
 test("catalog v25 adds processing-result.v8 for swappable hand-pose model provenance", () => {
   assertExactSuperset(
-    catalog,
+    catalogV25,
     catalogV24,
     ["v24", "v25"],
     ["artifacts.processing-result.v8"],
   );
   assert.equal(lock.files["catalog.v25.json"], sha256("catalog.v25.json"));
+});
+
+test("the active catalog keeps every published entry except the retired ones", () => {
+  assert.equal(catalog.catalog, "stateaction.contracts.catalog");
+  for (const [id, entry] of Object.entries(catalogV25.contracts))
+    assert.deepEqual(
+      catalog.contracts[id],
+      RETIRED.includes(id) ? undefined : entry,
+      id,
+    );
+  assert.equal(lock.files["catalog.json"], undefined);
 });

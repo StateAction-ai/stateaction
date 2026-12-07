@@ -3,7 +3,8 @@
 Loaded by `run_job` ONLY after the physical claim was won; nothing heavy is imported before. It
 adds no second pipeline: the work is the SA-31 streaming exporter (`export_artifacts`) writing
 through a server-backed `OutputSink`. Authority comes only from the claim: every output is
-allocated, uploaded, receipted and completed through the job-scoped output routes, the manifest
+allocated, uploaded, receipted and completed through the job-scoped output routes (protobuf
+requests and `UploadSuccess` replies; problem responses and the other routes stay JSON), the manifest
 cites the SERVER's file ids, the output inventory is closed, and a provisional result candidate
 is posted. The server alone verifies and accepts; this worker never selects a result.
 
@@ -25,6 +26,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from google.protobuf.message import DecodeError, Message
+from stateaction_contracts import upload_pb2
+
 from .run_job import _OPENER
 
 EXIT_OK = 0
@@ -35,6 +39,8 @@ PART_BYTES = 64 * 1024 * 1024
 _RETRIES = 3
 _HEARTBEAT_SECONDS = 20.0
 _HTTP_TIMEOUT = 120
+_MAX_REPLY_BYTES = 8 * 1024 * 1024
+_PROTOBUF = "application/x-protobuf"
 
 
 class ApiError(RuntimeError):
@@ -51,8 +57,12 @@ def _http(
     body: dict[str, Any] | None = None,
     raw: bytes | None = None,
     headers: dict[str, str] | None = None,
-) -> tuple[dict[str, Any], Any]:
-    """One bounded request through the no-redirect opener. Returns (json-or-empty, response headers)."""
+) -> tuple[Any, Any]:
+    """One bounded request through the no-redirect opener. Returns (reply, response headers).
+
+    The reply is the JSON `data` of an authenticated call, the raw bytes when the caller asked for
+    protobuf, and empty for a signed-URL transfer.
+    """
     data = (
         raw
         if raw is not None
@@ -68,7 +78,9 @@ def _http(
             request.add_header(key, value)
     try:
         with _OPENER.open(request, timeout=_HTTP_TIMEOUT) as response:
-            payload = response.read(8 * 1024 * 1024)
+            payload = response.read(_MAX_REPLY_BYTES)
+            if request.get_header("Accept") == _PROTOBUF:
+                return payload, response.headers
             parsed: dict[str, Any] = {}
             if payload and token:
                 parsed = json.loads(payload)["data"]
@@ -94,10 +106,30 @@ class Api:
     def call(
         self, method: str, path: str, body: dict[str, Any] | None = None
     ) -> dict[str, Any]:
+        data: dict[str, Any] = self._retry(method, path, body=body)
+        return data
+
+    def upload(self, method: str, path: str, message: Message, arm: str) -> Any:
+        """Send one protobuf upload request; return the expected `UploadSuccess.data` arm."""
+        payload = self._retry(
+            method,
+            path,
+            raw=message.SerializeToString(),
+            headers={"content-type": _PROTOBUF, "accept": _PROTOBUF},
+        )
+        try:
+            reply = upload_pb2.UploadSuccess.FromString(payload)
+        except DecodeError:
+            raise RuntimeError("upload_reply_invalid") from None
+        if reply.WhichOneof("data") != arm:
+            raise RuntimeError("upload_reply_invalid")
+        return getattr(reply, arm)
+
+    def _retry(self, method: str, path: str, **request: Any) -> Any:
         last: Exception | None = None
         for attempt in range(_RETRIES):
             try:
-                return _http(method, f"{self.base}/{path}", self.token, body)[0]
+                return _http(method, f"{self.base}/{path}", self.token, **request)[0]
             except ApiError as error:
                 # 5xx/503 are retryable; 4xx are decisions (forbidden, conflict, invalid).
                 if error.status < 500:
@@ -156,39 +188,37 @@ class ServerOutputSink:
     def _upload(self, out: Any) -> Any:
         from .artifact_types import OutputReceipt
 
-        plan = self.api.call(
+        plan = self.api.upload(
             "POST",
             "outputs",
-            {
-                "slot": out.relative_path,
-                "role": out.role,
-                "sizeBytes": str(out.size_bytes),
-                "sha256": out.sha256,
-            },
+            upload_pb2.JobOutputCreate(
+                slot=out.relative_path,
+                role=out.role,
+                size_bytes=out.size_bytes,
+                sha256=out.sha256,
+            ),
+            "plan",
         )
-        file_id, epoch = plan["fileId"], plan["transportEpoch"]
-        if (plan["role"], int(plan["sizeBytes"]), plan["sha256"]) != (
+        file_id, epoch = plan.file_id, plan.transport_epoch
+        if (plan.role, plan.size_bytes, plan.sha256) != (
             out.role,
             out.size_bytes,
             out.sha256,
         ):
             raise RuntimeError("output_plan_mismatch")
-        if plan["state"] not in ("completed", "verified"):
+        if plan.state not in ("completed", "verified"):
             if self.beater:
                 self.beater.phase = "uploading"
-            self._send_parts(out, file_id, epoch, int(plan["partCount"]))
-            done = self.api.call(
-                "POST",
-                f"outputs/{file_id}/complete",
-                {"expectedTransportEpoch": epoch},
+            self._send_parts(out, file_id, epoch, plan.part_count)
+            transition = upload_pb2.UploadTransition(expected_transport_epoch=epoch)
+            done = self.api.upload(
+                "POST", f"outputs/{file_id}/complete", transition, "plan"
             )
-            if done["state"] not in ("completed", "verified"):
-                done = self.api.call(
-                    "POST",
-                    f"outputs/{file_id}/reconcile",
-                    {"expectedTransportEpoch": epoch},
+            if done.state not in ("completed", "verified"):
+                done = self.api.upload(
+                    "POST", f"outputs/{file_id}/reconcile", transition, "plan"
                 )
-            if done["state"] not in ("completed", "verified"):
+            if done.state not in ("completed", "verified"):
                 raise RuntimeError("output_not_completed")
         return OutputReceipt(file_id, out.role, out.size_bytes, out.sha256)
 
@@ -197,31 +227,44 @@ class ServerOutputSink:
         with out.path.open("rb") as handle:
             for start in range(0, len(numbers), 32):
                 batch = numbers[start : start + 32]
-                signed = self.api.call(
+                signed = self.api.upload(
                     "POST",
                     f"outputs/{file_id}/parts/sign",
-                    {"expectedTransportEpoch": epoch, "partNumbers": batch},
+                    upload_pb2.PartsSign(
+                        expected_transport_epoch=epoch, part_numbers=batch
+                    ),
+                    "signed",
                 )
                 receipts = []
-                for part in signed["parts"]:
-                    handle.seek(int(part["offsetBytes"]))
-                    chunk = handle.read(int(part["lengthBytes"]))
-                    if len(chunk) != int(part["lengthBytes"]):
+                for part in signed.parts:
+                    # Optional on the wire: an absent offset must not read as zero.
+                    if not part.HasField("offset_bytes"):
+                        raise RuntimeError("upload_reply_invalid")
+                    handle.seek(part.offset_bytes)
+                    chunk = handle.read(part.length_bytes)
+                    if len(chunk) != part.length_bytes:
                         raise RuntimeError("short_read")
                     _, headers = _http(
-                        "PUT", part["url"], None, raw=chunk, headers=part["headers"]
+                        "PUT",
+                        part.url,
+                        None,
+                        raw=chunk,
+                        headers=dict(part.headers),
                     )
                     receipts.append(
-                        {
-                            "partNumber": part["partNumber"],
-                            "etag": _etag(headers),
-                            "sizeBytes": str(len(chunk)),
-                        }
+                        upload_pb2.PartReceipt(
+                            part_number=part.part_number,
+                            etag=_etag(headers),
+                            size_bytes=len(chunk),
+                        )
                     )
-                self.api.call(
+                self.api.upload(
                     "PUT",
                     f"outputs/{file_id}/parts/receipts",
-                    {"expectedTransportEpoch": epoch, "receipts": receipts},
+                    upload_pb2.PartsReceipts(
+                        expected_transport_epoch=epoch, receipts=receipts
+                    ),
+                    "receipts",
                 )
 
     def put(self, out: Any) -> Any:
@@ -256,7 +299,13 @@ def _snake_simulation(sim: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 _RUNTIME_REASONS = frozenset(
-    {"api_unavailable", "output_plan_mismatch", "output_not_completed", "short_read"}
+    {
+        "api_unavailable",
+        "output_plan_mismatch",
+        "output_not_completed",
+        "short_read",
+        "upload_reply_invalid",
+    }
 )
 
 

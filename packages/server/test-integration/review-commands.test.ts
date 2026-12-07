@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
+import {
+  decodeReviewCommandSuccess,
+  encodeCaptionCorrectionCommand,
+  encodeReviewDecisionCommand,
+  encodeSegmentMarkCommand,
+  type ReviewCommandKind,
+} from "@stateaction/contracts";
 import { advanceResult } from "../src/acceptance/service.js";
+import { mutationOriginProblem } from "../src/auth/guard.js";
+import {
+  datasetRoutes,
+  reviewClipRoutes,
+  type DatasetAuthenticate,
+} from "../src/datasets/http.js";
+import { storedSegmentIds } from "../src/datasets/marks.js";
 import {
   commitCaptionCorrection,
   getCaptionCorrectionHistory,
@@ -511,5 +525,231 @@ test("caption edits commit their marks, support replay and undo, and protect res
       ])
     ).rowCount,
     4,
+  );
+});
+
+test("review writes take protobuf or JSON with one idempotency and the same fences", async (t) => {
+  const { s: fixture, run, selected } = await acceptedRecipe(t);
+  const { db } = fixture;
+  const { clipId, ...pin } = selected;
+  const { staff, customer } = db.actors;
+  const segmentId = segmentsDoc(fixture).rows[0]!.segment_id;
+  const segmentsSha256 = run.files.find((f) => f.role === "segments_json")!.sha;
+  const recordingId = (
+    await db.app.query<{ id: string }>(
+      "SELECT recording_id AS id FROM jobs WHERE id = $1",
+      [pin.jobId],
+    )
+  ).rows[0]!.id;
+  const origin = "http://web.test";
+  // The production origin rule, with a header in place of the session.
+  const authenticate: DatasetAuthenticate = async (request, _need, options) =>
+    request.method !== "GET" &&
+    mutationOriginProblem(request, [origin], options?.allowProtobufBody)
+      ? { ok: false, response: new Response(null, { status: 403 }) }
+      : {
+          ok: true,
+          principal: { userId: request.headers.get("x-test-user")! },
+        };
+  const reader = fixture.accept.reader;
+  const signer = {} as never;
+  const clips = reviewClipRoutes({
+    pool: db.app,
+    reader,
+    signer,
+    authenticate,
+  });
+  const datasets = datasetRoutes({
+    pool: db.app,
+    signer,
+    authenticate,
+    segmentIds: storedSegmentIds(db.app, reader),
+  });
+  const request = (
+    body: Uint8Array<ArrayBuffer> | object,
+    headers: Record<string, string> = {},
+    query = "",
+  ) => {
+    const binary = body instanceof Uint8Array;
+    return new Request(origin + "/x" + query, {
+      method: "POST",
+      headers: {
+        origin,
+        "x-stateaction-client": "web",
+        "x-test-user": staff,
+        "content-type": binary ? "application/x-protobuf" : "application/json",
+        ...headers,
+      },
+      body: binary ? body : JSON.stringify(body),
+    });
+  };
+  const binary = async <K extends ReviewCommandKind>(
+    kind: K,
+    response: Response,
+    status = 200,
+  ) => {
+    assert.equal(response.status, status);
+    assert.equal(
+      response.headers.get("content-type"),
+      "application/x-protobuf",
+    );
+    assert.match(response.headers.get("cache-control")!, /no-store/);
+    return decodeReviewCommandSuccess(
+      kind,
+      new Uint8Array(await response.arrayBuffer()),
+    );
+  };
+  const json = async (response: Response, status = 200) => {
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("content-type"), "application/json");
+    return (await response.json()) as {
+      data?: Record<string, unknown>;
+      error?: { code: string };
+    };
+  };
+  const refused = async (response: Response, status: number, code: string) =>
+    assert.equal((await json(response, status)).error?.code, code);
+
+  const datasetId = randomUUID();
+  await createDatasetRecord(db.app, {
+    datasetId,
+    name: datasetId,
+    actorUserId: staff,
+  });
+  const add = {
+    ...pin,
+    commandId: randomUUID(),
+    expectedReviewRevision: 0,
+    action: "add" as const,
+    taskLabel: "cup",
+    datasetRevisions: { [datasetId]: 1 },
+  };
+  const decide = (body: Parameters<typeof request>[0], headers = {}) =>
+    clips.decision(request(body, headers), clipId);
+  const wire = encodeReviewDecisionCommand(add);
+  assert.equal(
+    (await decide(wire, { origin: "http://evil.test" })).status,
+    404,
+  );
+  await refused(
+    await decide(wire, { "x-test-user": customer }),
+    404,
+    "not_found",
+  );
+  const added = await binary("decision", await decide(wire));
+  assert.deepEqual(added.added, [datasetId]);
+  assert.equal(added.replayed, false);
+  assert.deepEqual((await json(await decide(add))).data, {
+    ...added,
+    replayed: true,
+  });
+  await refused(
+    await decide(
+      encodeReviewDecisionCommand({ ...add, taskLabel: "different" }),
+    ),
+    409,
+    "idempotency_conflict",
+  );
+  const reject = {
+    ...pin,
+    commandId: randomUUID(),
+    expectedReviewRevision: added.reviewRevision,
+    action: "reject" as const,
+    reason: "blurred",
+  };
+  const rejected = (await json(await decide(reject))).data;
+  assert.deepEqual(
+    await binary("decision", await decide(encodeReviewDecisionCommand(reject))),
+    { ...rejected, replayed: true },
+  );
+  await refused(
+    await decide(
+      encodeReviewDecisionCommand({
+        ...reject,
+        commandId: randomUUID(),
+        selectionRevision: pin.selectionRevision + 1,
+      }),
+    ),
+    409,
+    "conflict",
+  );
+  // An omitted revision is refused, never read as zero.
+  const { expectedReviewRevision: _, ...incomplete } = add;
+  await refused(
+    await decide(encodeReviewDecisionCommand(incomplete as typeof add)),
+    422,
+    "invalid_request",
+  );
+  await refused(
+    await decide(new Uint8Array([0x0a, 0x05])),
+    422,
+    "invalid_request",
+  );
+  await refused(await decide(new Uint8Array(16385)), 413, "payload_too_large");
+
+  const correction = {
+    ...pin,
+    segmentsSha256,
+    correctionId: randomUUID(),
+    expectedRevision: 0,
+    expectedMarkRevision: 0,
+    action: "edit" as const,
+    text: "Lift the cup.",
+  };
+  const correct = (body: Parameters<typeof request>[0]) =>
+    clips.caption(request(body), clipId, segmentId);
+  const edited = await binary(
+    "caption",
+    await correct(encodeCaptionCorrectionCommand(correction)),
+  );
+  assert.equal(edited.correction.text, "Lift the cup.");
+  assert.equal(edited.correction.undoRevision, null);
+  assert.deepEqual((await json(await correct(correction))).data, {
+    ...edited,
+    replayed: true,
+  });
+  await refused(
+    await correct(
+      encodeCaptionCorrectionCommand({
+        ...correction,
+        correctionId: randomUUID(),
+        expectedRevision: 1,
+        expectedMarkRevision: 1,
+        segmentsSha256: "0".repeat(64),
+        text: "Other.",
+      }),
+    ),
+    409,
+    "conflict",
+  );
+
+  const mark = {
+    markId: randomUUID(),
+    jobId: pin.jobId,
+    segmentsSha256,
+    expectedRevision: 1,
+    verdict: "good" as const,
+  };
+  const post = (body: Parameters<typeof request>[0], headers = {}) =>
+    datasets.postSegmentMark(request(body, headers), recordingId, segmentId);
+  const markWire = encodeSegmentMarkCommand(mark);
+  assert.equal(
+    (await post(markWire, { origin: "http://evil.test" })).status,
+    403,
+  );
+  const saved = await binary("mark", await post(markWire), 201);
+  assert.deepEqual((await json(await post(mark))).data, {
+    ...saved,
+    replayed: true,
+  });
+  await refused(
+    await post(encodeSegmentMarkCommand({ ...mark, markId: randomUUID() })),
+    409,
+    "conflict",
+  );
+  // Dataset membership still accepts only JSON.
+  assert.equal(
+    (await datasets.addDatasetClips(request(markWire), randomUUID())).status,
+    403,
   );
 });

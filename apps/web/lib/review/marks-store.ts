@@ -1,4 +1,10 @@
 import type { SegmentMarkCommand } from "@stateaction/contracts";
+import {
+  decodeReviewCommandSuccess,
+  decodeReviewSegmentMarks,
+  encodeSegmentMarkCommand,
+  REVIEW_COMMAND_MEDIA_TYPE,
+} from "@stateaction/contracts/review-commands";
 import { rowOf, type SegmentMarkRow } from "./marks.ts";
 
 /**
@@ -23,7 +29,8 @@ export interface MarksStore {
 
 const TIMEOUT_MS = 15_000;
 const HEADERS = {
-  "Content-Type": "application/json",
+  Accept: REVIEW_COMMAND_MEDIA_TYPE,
+  "Content-Type": REVIEW_COMMAND_MEDIA_TYPE,
   "X-StateAction-Client": "web",
 } as const;
 
@@ -60,6 +67,7 @@ export function apiMarksStore(
       const response = await fetch(
         `${base}/segment-marks?version=2${jobId ? `&run=${encodeURIComponent(jobId)}` : ""}`,
         {
+          headers: { Accept: REVIEW_COMMAND_MEDIA_TYPE + ", application/json" },
           credentials: "same-origin",
           cache: "no-store",
           redirect: "error",
@@ -67,11 +75,20 @@ export function apiMarksStore(
         },
       );
       if (!response.ok) throw new Error(`marks failed: ${response.status}`);
-      const body = (await response.json()) as { data: MarksListing };
+      const data: MarksListing =
+        response.headers
+          .get("content-type")
+          ?.split(";", 1)[0]
+          ?.trim()
+          .toLowerCase() === REVIEW_COMMAND_MEDIA_TYPE
+          ? decodeReviewSegmentMarks(
+              new Uint8Array(await response.arrayBuffer()),
+            )
+          : ((await response.json()) as { data: MarksListing }).data;
       return {
-        jobId: body.data.jobId,
-        segmentsSha256: body.data.segmentsSha256,
-        marks: body.data.marks.map(rowOf),
+        jobId: data.jobId,
+        segmentsSha256: data.segmentsSha256,
+        marks: data.marks.map(rowOf),
       };
     },
     async post(segmentId, command) {
@@ -83,7 +100,7 @@ export function apiMarksStore(
           cache: "no-store",
           redirect: "error",
           headers: HEADERS,
-          body: JSON.stringify(command),
+          body: encodeSegmentMarkCommand(command),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         },
       ).catch(() => null);
@@ -94,12 +111,15 @@ export function apiMarksStore(
       if (response.status === 404 || response.status === 422)
         return fail("invalid");
       if (!response.ok) return fail("unavailable");
-      const body = (await response.json().catch(() => null)) as {
-        data?: Parameters<typeof rowOf>[0];
-      } | null;
-      return body?.data
-        ? { ok: true, row: rowOf(body.data) }
-        : fail("unavailable");
+      try {
+        const mark = decodeReviewCommandSuccess(
+          "mark",
+          new Uint8Array(await response.arrayBuffer()),
+        );
+        return { ok: true, row: rowOf(mark) };
+      } catch {
+        return fail("unavailable");
+      }
     },
   };
 }

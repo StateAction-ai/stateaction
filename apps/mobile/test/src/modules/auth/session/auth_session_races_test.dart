@@ -13,6 +13,7 @@ import "package:stera/src/modules/auth/session/server_identity.dart";
 import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
 import "package:stera/src/modules/capture_ownership/capture_owner_gate.dart";
 import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_contracts/stateaction_contracts.dart";
 import "package:stateaction_recorder/stateaction_recorder.dart";
 import "dart:io";
 
@@ -42,6 +43,26 @@ class _Pending {
   final http.Request request;
   final Completer<http.Response> completer = Completer<http.Response>();
   void reply(int status, Object? body, {List<String> cookies = const []}) {
+    if (status == 200 && request.url.path == "/api/v1/me") {
+      expect(request.headers["accept"], "application/x-protobuf");
+      final envelope = body! as Map<String, Object?>;
+      final me = Me()
+        ..mergeFromProto3Json({
+          "requestId": envelope["requestId"],
+          ...(envelope["data"]! as Map<String, Object?>),
+        });
+      completer.complete(
+        http.Response.bytes(
+          me.writeToBuffer(),
+          status,
+          headers: {
+            "content-type": "application/x-protobuf",
+            if (cookies.isNotEmpty) "set-cookie": cookies.join(", "),
+          },
+        ),
+      );
+      return;
+    }
     completer.complete(
       http.Response(
         jsonEncode(body),

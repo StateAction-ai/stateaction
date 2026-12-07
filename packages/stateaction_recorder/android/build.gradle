@@ -12,6 +12,7 @@ buildscript {
 
     dependencies {
         classpath 'com.android.tools.build:gradle:8.9.1'
+        classpath 'com.google.protobuf:protobuf-gradle-plugin:0.9.5'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }
@@ -25,6 +26,7 @@ rootProject.allprojects {
 
 apply plugin: 'com.android.library'
 apply plugin: 'kotlin-android'
+apply plugin: 'com.google.protobuf'
 
 android {
     namespace 'open.fpvlabs.stera.ar_recorder'
@@ -41,6 +43,10 @@ android {
 
     sourceSets {
         main.java.srcDirs += 'src/main/kotlin'
+        main.proto {
+            srcDir '../../contracts/proto'
+            include 'me.proto', 'upload.proto'
+        }
     }
 
     testOptions {
@@ -60,7 +66,21 @@ android {
     }
 }
 
+protobuf {
+    protoc {
+        artifact = 'com.google.protobuf:protoc:4.31.1'
+    }
+    generateProtoTasks {
+        all().configureEach { task ->
+            task.builtins {
+                java { option 'lite' }
+            }
+        }
+    }
+}
+
 dependencies {
+    implementation 'com.google.protobuf:protobuf-javalite:4.31.1'
     implementation 'com.google.ar:core:1.44.0'
     // SA-57: foreground WorkManager fallback for API 33 (UIDT JobScheduler covers API 34+).
     implementation 'androidx.work:work-runtime:2.10.0'

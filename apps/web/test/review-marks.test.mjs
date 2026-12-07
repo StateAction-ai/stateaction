@@ -11,7 +11,12 @@ import {
   nextUnchecked,
   passesMarkFilter,
 } from "../lib/review/marks.ts";
-import { memoryMarksStore } from "../lib/review/marks-store.ts";
+import { apiMarksStore, memoryMarksStore } from "../lib/review/marks-store.ts";
+import {
+  decodeSegmentMarkCommand,
+  encodeReviewCommandSuccess,
+  encodeReviewSegmentMarks,
+} from "@stateaction/contracts/review-commands";
 import { buildReviewModel } from "../lib/review/model.ts";
 import { filterCards } from "../lib/review/timeline.ts";
 
@@ -229,4 +234,90 @@ test("the previous note carries into a new revision unless cleared", () => {
     }).note,
     "new",
   );
+});
+
+test("the API store sends protobuf and keeps the JSON problem statuses", async (t) => {
+  const command = {
+    markId: "7c2d3e4f-5061-4728-9bac-1d2e3f4a5b6c",
+    jobId: JOB,
+    segmentsSha256: SHA,
+    expectedRevision: 0,
+    verdict: "good",
+  };
+  let reply;
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    sent.push({ url, ...options });
+    return reply;
+  });
+  const store = apiMarksStore("rec");
+  const saved = {
+    ...command,
+    segmentId: ids[0],
+    revision: 1,
+    issueType: null,
+    note: null,
+    createdAt: "2026-11-22T10:00:00.000000Z",
+    replayed: false,
+  };
+  delete saved.expectedRevision;
+  reply = new Response(encodeReviewCommandSuccess("mark", saved, "request"), {
+    status: 201,
+  });
+  assert.deepEqual(await store.post(ids[0], command), {
+    ok: true,
+    row: row(ids[0], 1, "good"),
+  });
+  assert.equal(sent[0].headers["Content-Type"], "application/x-protobuf");
+  assert.equal(sent[0].headers["X-StateAction-Client"], "web");
+  assert.equal(sent[0].credentials, "same-origin");
+  assert.deepEqual(decodeSegmentMarkCommand(sent[0].body), command);
+  for (const [status, code] of [
+    [409, "conflict"],
+    [403, "forbidden"],
+    [404, "invalid"],
+    [500, "unavailable"],
+    // A success that is not the expected protobuf reply is not trusted.
+    [200, "unavailable"],
+  ]) {
+    reply = new Response('{"error":{"code":"x"}}', { status });
+    assert.equal((await store.post(ids[0], command)).code, code, `${status}`);
+  }
+});
+
+test("marks GET negotiates typed lineage and retains legacy JSON", async (t) => {
+  let binary = true;
+  const mark = {
+    ...row(ids[0], 0, "issue", "caption"),
+    originJobId: "00000000-0000-4000-8000-000000000077",
+    originRevision: 3,
+  };
+  const view = {
+    jobId: JOB,
+    segmentsSha256: SHA,
+    marks: [mark],
+    segmentCount: 1,
+    checkedCount: 1,
+    issueCount: 1,
+  };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(
+      url,
+      "/api/v1/recordings/rec/segment-marks?version=2&run=" + JOB,
+    );
+    assert.equal(
+      options.headers.Accept,
+      "application/x-protobuf, application/json",
+    );
+    return binary
+      ? new Response(encodeReviewSegmentMarks(view, "fixture"), {
+          headers: { "Content-Type": "application/x-protobuf" },
+        })
+      : Response.json({ data: view });
+  });
+  const store = apiMarksStore("rec", JOB);
+  const expected = { jobId: JOB, segmentsSha256: SHA, marks: [mark] };
+  assert.deepEqual(await store.load(), expected);
+  binary = false;
+  assert.deepEqual(await store.load(), expected);
 });

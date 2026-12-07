@@ -1,0 +1,143 @@
+{
+  "schema": "stateaction.recipe-node-receipt/v2",
+  "jobId": "019a4b2c-3d4e-7f50-8a6b-7c8d9e0f1a2b",
+  "recipeRef": "cpu_hand_canary@1",
+  "recipeSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "nodeId": "track_hands",
+  "module": "hand_pose_cpu@1",
+  "recordingId": "41217451-7311-545d-89e4-fbbb5c943d77",
+  "sourceFileId": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+  "sourceManifestSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "sourceSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "claimRef": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+  "executionRef": "local-call",
+  "observedGpu": null,
+  "binding": {
+    "mode": "local_cpu",
+    "moduleLockSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "definitionSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "imageSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "codeRevision": "1111111111111111111111111111111111111111",
+    "gpu": null,
+    "microUsdPerGpuSecond": 0
+  },
+  "clipId": "c3d4e5f6-a7b8-4c9d-8e1f-2a3b4c5d6e7f",
+  "requestSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "status": "succeeded",
+  "outputs": {
+    "hands": {
+      "kind": "hand_pose@2",
+      "files": {
+        "frame_map_0": {
+          "name": "frame_map_0.json",
+          "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+          "sizeBytes": 4294967297
+        },
+        "rgb_0": {
+          "name": "rgb_0.mp4",
+          "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+          "sizeBytes": 7
+        }
+      }
+    }
+  },
+  "counts": {
+    "frames": 5,
+    "no_hand": 0
+  },
+  "handMetadata": {
+    "provenance": {
+      "code_revision": "1111111111111111111111111111111111111111",
+      "image_spec_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "config_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "profile_revision": "cpu-mediapipe-1",
+      "model": {
+        "name": "mediapipe_hand_landmarker",
+        "asset_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+        "license": "Apache-2.0"
+      },
+      "rerun_sdk_version": "0.41.0"
+    },
+    "checks": [
+      {
+        "code": "coordinate_range",
+        "status": "measured",
+        "message": "Synthetic clock evidence",
+        "rule_revision": "1",
+        "measurements": {
+          "end_ns": "9223372036854775807",
+          "zero": "0"
+        }
+      },
+      {
+        "code": "optional_check",
+        "status": "not_evaluated",
+        "message": "No check results",
+        "rule_revision": "1",
+        "measurements": {}
+      }
+    ],
+    "verified_sources": [
+      {
+        "file_id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+        "size_bytes": "4294967297",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "clips": [
+      {
+        "clip_id": "c3d4e5f6-a7b8-4c9d-8e1f-2a3b4c5d6e7f",
+        "clip_ordinal": 0,
+        "title": "Clip 1",
+        "source_start_ns": "9223372036854775797",
+        "source_end_ns": "9223372036854775807",
+        "duration_ns": "10",
+        "clock_domain": "android.elapsed_realtime",
+        "raster": {
+          "width": 640,
+          "height": 480
+        },
+        "frame_count": 5,
+        "frame_map_schema": "stateaction.frame_map.v1",
+        "hand_observations_schema": "stateaction.hand_observations.v1",
+        "hand_arrays": {
+          "format": "npz",
+          "joint_order_ref": "stateaction.hand_observations.v1#joint_order",
+          "arrays": [
+            {
+              "name": "frame_index",
+              "dtype": "int64",
+              "shape": [5]
+            }
+          ]
+        }
+      }
+    ],
+    "limitations": ["Simulation only"],
+    "metric_accuracy_validated": false,
+    "attestation": {
+      "invocation_nonce": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "rgb_profile": "h264_mcap_simulation_v1",
+      "source_file_id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+      "source_eof_verified": true
+    },
+    "simulation": {
+      "schema": "stateaction.simulation_provenance.v1",
+      "qualification": "simulation_only",
+      "mapped_timeline_semantics": "simulation_transport_only",
+      "production_qualified": false,
+      "provenance": {
+        "camera": {
+          "status": "known",
+          "label": "fixture"
+        },
+        "encoder": {
+          "status": "unknown"
+        },
+        "clock": {
+          "status": "unknown"
+        }
+      }
+    }
+  }
+}

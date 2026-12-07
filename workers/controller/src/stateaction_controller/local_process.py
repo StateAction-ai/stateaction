@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import time
 
+from stateaction_contracts.node_process import RESULT_LOG_PREFIX
+
 PROC = Path("/proc")
 RECHECKS = 10
 FD_LAUNCHER = (
@@ -325,6 +327,8 @@ def last_graph_result(store, record):
                 size = os.fstat(log.fileno()).st_size
                 log.seek(max(0, size - limit))
                 for line in reversed(log.read(limit).splitlines()):
+                    if line.startswith(RESULT_LOG_PREFIX):
+                        return line
                     try:
                         value = json.loads(line)
                     except (ValueError, RecursionError):

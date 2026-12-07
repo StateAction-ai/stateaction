@@ -1,8 +1,10 @@
 import "dart:convert";
+import "dart:typed_data";
 
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.dart";
 import "package:stera/src/modules/auth/session/auth_http_client.dart";
+import "recording_protobuf.dart";
+import "upload_protobuf.dart";
 
 enum ControlFailure {
   /// 401: the session ended. Same-owner sign-in is required; nothing restarts.
@@ -43,9 +45,10 @@ class ControlApiException implements Exception {
 /// A validated `http.upload-plan.v1` document and the exact JSON handed to the
 /// native uploader.
 class UploadPlanDocument {
-  const UploadPlanDocument(this.data, this.json);
+  const UploadPlanDocument(this.data, this.json, {this.planProtobuf});
   final Map<String, Object?> data;
   final String json;
+  final Uint8List? planProtobuf;
 
   String get fileId => data["fileId"]! as String;
   String get recordingId => data["recordingId"]! as String;
@@ -64,31 +67,32 @@ class OwnerControlApi {
 
   final AuthHttpClient _client;
 
-  static const String recordingV2MediaType =
-      "application/vnd.stateaction.recording.v2+json";
+  static const _registrationContract = "http.recording-registration.v2";
 
   int get jarGeneration => _client.jar.generation;
 
   Future<Map<String, Object?>> register(
     Map<String, Object?> createV2,
     int generation,
-  ) => _json(
+  ) => _request(
     "POST",
     "/api/v1/recordings",
-    contract: "http.recording-registration.v2",
-    body: createV2,
-    headers: const {"accept": recordingV2MediaType},
+    decodeSuccess: (bytes) => decodeRecordingSuccess(
+      _registrationContract,
+      bytes,
+      registration: true,
+    ),
+    encodeBody: () => encodeRecordingCreate(createV2),
     generation: generation,
   );
 
   Future<Map<String, Object?>> getRecording(
     String recordingId,
     int generation,
-  ) => _json(
+  ) => _request(
     "GET",
     "/api/v1/recordings/$recordingId",
-    contract: "http.recording.v2",
-    headers: const {"accept": recordingV2MediaType},
+    decodeSuccess: _decodeRecordingView,
     generation: generation,
   );
 
@@ -97,36 +101,31 @@ class OwnerControlApi {
     String recordingId,
     Map<String, Object?> sealBody,
     int generation,
-  ) => _json(
+  ) => _request(
     "POST",
     "/api/v1/recordings/$recordingId/seal",
-    contract: "http.recording.v2",
-    body: sealBody,
-    headers: const {"accept": recordingV2MediaType},
+    decodeSuccess: _decodeRecordingView,
+    encodeBody: () => encodeRecordingSeal(sealBody),
     generation: generation,
   );
 
   Future<UploadPlanDocument> createUpload(
     Map<String, Object?> body,
     int generation,
-  ) async => _plan(
-    await _json(
-      "POST",
-      "/api/v1/uploads",
-      contract: "http.upload-plan.v1",
-      body: body,
-      generation: generation,
-    ),
+  ) => _request(
+    "POST",
+    "/api/v1/uploads",
+    decodeSuccess: _decodePlan,
+    encodeBody: () => encodeSourceUploadCreate(body),
+    generation: generation,
   );
 
-  Future<UploadPlanDocument> getUpload(String fileId, int generation) async =>
-      _plan(
-        await _json(
-          "GET",
-          "/api/v1/uploads/$fileId",
-          contract: "http.upload-plan.v1",
-          generation: generation,
-        ),
+  Future<UploadPlanDocument> getUpload(String fileId, int generation) =>
+      _request(
+        "GET",
+        "/api/v1/uploads/$fileId",
+        decodeSuccess: _decodePlan,
+        generation: generation,
       );
 
   /// Reconcile an uncertain `completing` upload (read-only for the provider).
@@ -134,14 +133,12 @@ class OwnerControlApi {
     String fileId,
     int expectedEpoch,
     int generation,
-  ) async => _plan(
-    await _json(
-      "POST",
-      "/api/v1/uploads/$fileId/reconcile",
-      contract: "http.upload-plan.v1",
-      body: {"expectedTransportEpoch": expectedEpoch},
-      generation: generation,
-    ),
+  ) => _request(
+    "POST",
+    "/api/v1/uploads/$fileId/reconcile",
+    decodeSuccess: _decodePlan,
+    encodeBody: () => encodeUploadTransition(expectedEpoch),
+    generation: generation,
   );
 
   /// Full restart of an expired multipart upload (new epoch, full
@@ -150,32 +147,56 @@ class OwnerControlApi {
     String fileId,
     int expectedEpoch,
     int generation,
-  ) async => _plan(
-    await _json(
-      "POST",
-      "/api/v1/uploads/$fileId/restart",
-      contract: "http.upload-plan.v1",
-      body: {"expectedTransportEpoch": expectedEpoch},
-      generation: generation,
-    ),
+  ) => _request(
+    "POST",
+    "/api/v1/uploads/$fileId/restart",
+    decodeSuccess: _decodePlan,
+    encodeBody: () => encodeUploadTransition(expectedEpoch),
+    generation: generation,
   );
 
-  UploadPlanDocument _plan(Map<String, Object?> data) =>
-      UploadPlanDocument(data, jsonEncode(data));
+  static UploadPlanDocument _decodePlan(List<int> bytes) {
+    final (:data, :planProtobuf) = decodeUploadPlan(bytes);
+    return UploadPlanDocument(
+      data,
+      jsonEncode(data),
+      planProtobuf: planProtobuf.asUnmodifiableView(),
+    );
+  }
 
-  Future<Map<String, Object?>> _json(
+  static Map<String, Object?> _decodeRecordingView(List<int> bytes) =>
+      decodeRecordingSuccess("http.recording.v2", bytes, registration: false);
+
+  Future<T> _request<T>(
     String method,
     String path, {
-    required String contract,
+    required T Function(List<int>) decodeSuccess,
     required int generation,
-    Map<String, Object?>? body,
-    Map<String, String> headers = const {},
+    List<int> Function()? encodeBody,
   }) async {
+    if (jarGeneration != generation) {
+      throw const ControlApiException(ControlFailure.superseded);
+    }
+    final List<int>? byteBody;
+    try {
+      byteBody = encodeBody?.call();
+    } on ContractViolation {
+      throw const ControlApiException(ControlFailure.invalid);
+    } on FormatException {
+      throw const ControlApiException(ControlFailure.invalid);
+    }
+    if (byteBody != null && byteBody.length > recordingControlMaxBytes) {
+      throw const ControlApiException(ControlFailure.invalid);
+    }
     final outcome = await _client.sendApi(
       method,
       path,
-      jsonBody: body,
-      headers: headers,
+      byteBody: byteBody,
+      maxResponseBytes: recordingControlMaxBytes,
+      headers: {
+        "accept": recordingProtobufMediaType,
+        if (byteBody != null) "content-type": recordingProtobufMediaType,
+      },
       expectedJarGeneration: generation,
     );
     final ApiExchange exchange;
@@ -191,16 +212,21 @@ class OwnerControlApi {
       case AuthRejected():
         throw const ControlApiException(ControlFailure.transient);
     }
-    if (exchange.jarGeneration != generation) {
+    if (exchange.jarGeneration != generation || jarGeneration != generation) {
       throw const ControlApiException(ControlFailure.superseded);
     }
     if (exchange.isSuccess) {
       try {
-        return PublishedContracts.parseSuccessData(
-          contract,
-          exchange.bodyBytes,
-        );
+        if (exchange.contentType?.split(";").first.trim().toLowerCase() !=
+            recordingProtobufMediaType) {
+          throw const FormatException(
+            "Unexpected control response content type",
+          );
+        }
+        return decodeSuccess(exchange.bodyBytes);
       } on ContractViolation {
+        throw const ControlApiException(ControlFailure.contract);
+      } on FormatException {
         throw const ControlApiException(ControlFailure.contract);
       }
     }

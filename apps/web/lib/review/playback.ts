@@ -1,5 +1,10 @@
 export const END_EPSILON_S = 0.25;
 
+export function confirmedSeekTime(requestedS: number, mediaS: number): number {
+  // The media element can round a seek down to a microsecond boundary.
+  return Math.abs(requestedS - mediaS) <= 2e-6 ? requestedS : mediaS;
+}
+
 export interface RestartFromEndInput {
   currentTimeS: number;
   durationS: number;
