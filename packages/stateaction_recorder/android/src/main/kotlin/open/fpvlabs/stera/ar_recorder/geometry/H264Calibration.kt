@@ -4,14 +4,21 @@ import open.fpvlabs.stera.ar_recorder.data.h264.H264Evidence
 
 /**
  * Saved-pixel calibration of one H.264 take. The hardware/simulation H.264 path feeds ARCore's CPU image to the
- * codec without crop, resize, rotation or mirroring, so the saved raster is the identity of the *actual* source
- * image. A source image whose size is not the encoder raster, or intrinsics that describe a different raster, is an
- * impossible mapping and is rejected, never relabelled. Requested dimensions are never reported as actual: the
- * encoded size comes from the codec's output format via [report].
+ * codec with an optional take-locked upright clockwise quarter-turn rotation ([rotationCwDegrees] in 0/90/180/270)
+ * and no crop, resize or mirroring. A source image whose rotated size does not match the encoder raster, or
+ * intrinsics that describe a different raster, is an impossible mapping and is rejected, never relabelled.
+ * Requested dimensions are never reported as actual: the encoded size comes from the codec's output format via [report].
  *
  * Single producer-thread use; [report] is called after the producer has stopped.
  */
-class H264Calibration(private val encoderWidth: Int, private val encoderHeight: Int) {
+class H264Calibration(
+    private val encoderWidth: Int,
+    private val encoderHeight: Int,
+    val rotationCwDegrees: Int = 0,
+) {
+    init {
+        require(rotationCwDegrees in setOf(0, 90, 180, 270)) { "Unsupported rotation $rotationCwDegrees" }
+    }
     data class StoredRevision(
         val revisionIndex: Int,
         val calibrationId: String,
@@ -41,11 +48,11 @@ class H264Calibration(private val encoderWidth: Int, private val encoderHeight: 
      */
     fun observe(frameIndex: Long, sourceWidth: Int, sourceHeight: Int, source: Map<String, Any>?): String? {
         if (source == null) return reject("ARCore camera intrinsics are unavailable for this frame")
-        if (sourceWidth != encoderWidth || sourceHeight != encoderHeight) {
-            return reject("Source image ${sourceWidth}x$sourceHeight does not map to the ${encoderWidth}x$encoderHeight encoded raster " +
-                "(H.264 capture does no crop/resize/rotation)")
+        val raster = SavedRaster(sourceWidth, sourceHeight, rotationCwDegrees = rotationCwDegrees)
+        if (raster.savedWidth != encoderWidth || raster.savedHeight != encoderHeight) {
+            return reject("Source image ${sourceWidth}x$sourceHeight rotated ${rotationCwDegrees}deg (${raster.savedWidth}x${raster.savedHeight}) " +
+                "does not map to the ${encoderWidth}x$encoderHeight encoded raster (H.264 capture does no crop/resize)")
         }
-        val raster = SavedRaster.identity(sourceWidth, sourceHeight)
         val saved = try { raster.intrinsics(source) } catch (e: IllegalArgumentException) {
             return reject(e.message ?: "Invalid camera intrinsics")
         }

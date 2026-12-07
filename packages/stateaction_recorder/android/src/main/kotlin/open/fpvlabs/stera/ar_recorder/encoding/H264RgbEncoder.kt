@@ -23,6 +23,15 @@ data class H264EncoderProfile(
     val levelIdc: Int,
     val levelLabel: String,
 ) {
+    fun rotated(rotationCwDegrees: Int): H264EncoderProfile {
+        require(rotationCwDegrees in setOf(0, 90, 180, 270)) { "Unsupported rotation $rotationCwDegrees" }
+        return if (rotationCwDegrees == 90 || rotationCwDegrees == 270) {
+            copy(width = height, height = width)
+        } else {
+            this
+        }
+    }
+
     companion object {
         /** Candidate physical profile: 1920x1080, requested 30 fps, Main 4.0, no B frames, 12 Mb/s, 1 s IDR. */
         val HARDWARE = H264EncoderProfile("h264_mcap_v1", false, 1920, 1080, 30, 12_000_000,
@@ -40,7 +49,14 @@ class H264PreflightException(message: String) : IllegalStateException(message)
  * Bounded synchronous MediaCodec adapter. The caller keeps the ARCore image lease only until [submit] returns.
  * Output buffers are copied once and released immediately; whole access units come from [H264AccessUnitAssembler].
  */
-class H264RgbEncoder(val profile: H264EncoderProfile, private val onAccessUnit: (H264AccessUnit) -> Unit) {
+class H264RgbEncoder(
+    val profile: H264EncoderProfile,
+    private val onAccessUnit: (H264AccessUnit) -> Unit,
+    val rotationCwDegrees: Int = 0,
+) {
+    private val quarterTurn: Boolean = rotationCwDegrees == 90 || rotationCwDegrees == 270
+    val sourceWidth: Int = if (quarterTurn) profile.height else profile.width
+    val sourceHeight: Int = if (quarterTurn) profile.width else profile.height
     private val codec: MediaCodec
     private val info = MediaCodec.BufferInfo()
     private val assembler = H264AccessUnitAssembler()
@@ -62,6 +78,7 @@ class H264RgbEncoder(val profile: H264EncoderProfile, private val onAccessUnit: 
     val eosSeen: Boolean get() = assembler.endOfStream
 
     init {
+        require(rotationCwDegrees in setOf(0, 90, 180, 270)) { "Unsupported rotation $rotationCwDegrees" }
         if (profile.simulation && !isEmulator()) throw H264PreflightException("The H.264 simulation profile is restricted to verified Android emulators")
         if (!profile.simulation && isEmulator()) throw H264PreflightException("The hardware H.264 profile cannot be qualified on an emulator")
         if (!profile.simulation && Build.VERSION.SDK_INT < 29) throw H264PreflightException("Hardware encoder identity requires Android 10 (API 29) or newer")
@@ -95,16 +112,17 @@ class H264RgbEncoder(val profile: H264EncoderProfile, private val onAccessUnit: 
     fun submit(image: Image, ptsUs: Long, onQueued: () -> Unit): Boolean {
         check(!eosSeen) { "Encoder already ended" }
         require(image.format == ImageFormat.YUV_420_888) { "Only native YUV_420_888 input is supported" }
-        require(image.width == profile.width && image.height == profile.height) {
-            "Native image ${image.width}x${image.height} does not match ${profile.width}x${profile.height}; no resize/crop fallback"
+        require(image.width == sourceWidth && image.height == sourceHeight) {
+            "Native image ${image.width}x${image.height} does not match expected source ${sourceWidth}x$sourceHeight " +
+                "(encoded ${profile.width}x${profile.height}, rotation ${rotationCwDegrees}deg); no resize/crop fallback"
         }
         val crop = image.cropRect
-        require(crop.left == 0 && crop.top == 0 && crop.right == profile.width && crop.bottom == profile.height) { "Cropped camera image; no crop fallback" }
+        require(crop.left == 0 && crop.top == 0 && crop.right == sourceWidth && crop.bottom == sourceHeight) { "Cropped camera image; no crop fallback" }
         drain()
         val index = codec.dequeueInputBuffer(INPUT_WAIT_US)
         if (index < 0) return false
         val target = checkNotNull(codec.getInputImage(index)) { "Codec has no flexible-YUV input image" }
-        copyYuv(image, target)
+        copyYuv(image, target, rotationCwDegrees)
         // Request sync frames on the true media timeline: VFR/dropped camera frames make nominal frame counts wrong.
         val lastSync = lastSyncRequestPtsUs
         if (lastSync == null || ptsUs - lastSync >= 1_000_000L) {
@@ -168,7 +186,8 @@ class H264RgbEncoder(val profile: H264EncoderProfile, private val onAccessUnit: 
     fun identity(): Map<String, Any?> = mapOf(
         "codec_name" to codecName, "canonical_name" to canonicalName, "hardware" to hardware,
         "requested" to mapOf("profile" to profile.name, "width" to profile.width, "height" to profile.height, "fps" to profile.fps,
-            "bitrate" to profile.bitrate, "avc_profile" to "main", "avc_level" to profile.levelLabel, "b_frames" to 0, "idr_interval_seconds" to 1),
+            "bitrate" to profile.bitrate, "avc_profile" to "main", "avc_level" to profile.levelLabel, "b_frames" to 0, "idr_interval_seconds" to 1,
+            "rotation_cw_degrees" to rotationCwDegrees),
         "input_color_format" to inputColorFormat, "output_format" to outputFormat,
         "sps_profile_idc" to spsProfileIdc, "sps_level_idc" to spsLevelIdc,
         "submitted" to submitted, "access_units" to output, "idr_access_units" to idrCount, "requested_sync_frames" to requestedSyncFrames,
@@ -231,23 +250,94 @@ class H264RgbEncoder(val profile: H264EncoderProfile, private val onAccessUnit: 
             } catch (_: Exception) { false }
         }
 
-        /** Copies YUV planes using both images' actual row and pixel strides; never assumes NV12 or I420. */
-        fun copyYuv(source: Image, destination: Image) {
+        /**
+         * Copies (and optionally rotates clockwise by 0/90/180/270 degrees) YUV planes using both images'
+         * actual row and pixel strides; never assumes NV12 or I420.
+         */
+        fun copyYuv(source: Image, destination: Image, rotationCwDegrees: Int = 0) {
             require(source.planes.size == 3 && destination.planes.size == 3)
+            require(rotationCwDegrees in setOf(0, 90, 180, 270)) { "Unsupported rotation $rotationCwDegrees" }
+            val quarterTurn = rotationCwDegrees == 90 || rotationCwDegrees == 270
+            val expectedDstW = if (quarterTurn) source.height else source.width
+            val expectedDstH = if (quarterTurn) source.width else source.height
+            require(destination.width == expectedDstW && destination.height == expectedDstH) {
+                "Destination image ${destination.width}x${destination.height} does not match rotated source ${expectedDstW}x$expectedDstH"
+            }
             for (plane in 0..2) {
-                val w = if (plane == 0) source.width else source.width / 2
-                val h = if (plane == 0) source.height else source.height / 2
+                val sw = if (plane == 0) source.width else source.width / 2
+                val sh = if (plane == 0) source.height else source.height / 2
                 val src = source.planes[plane]; val dst = destination.planes[plane]
                 val sb = src.buffer.duplicate(); val db = dst.buffer.duplicate()
-                val so = sb.position(); val d = db.position()
-                if (src.pixelStride == 1 && dst.pixelStride == 1) {
-                    val row = ByteArray(w)
-                    for (y in 0 until h) {
-                        sb.position(so + y * src.rowStride); sb.get(row)
-                        db.position(d + y * dst.rowStride); db.put(row)
+                copyPlane(
+                    sb, sb.position(), sw, sh, src.rowStride, src.pixelStride,
+                    db, db.position(), dst.rowStride, dst.pixelStride,
+                    rotationCwDegrees,
+                )
+            }
+        }
+
+        /** Pure ByteBuffer plane copy/rotation helper (0/90/180/270 CW), unit-testable on the JVM. */
+        internal fun copyPlane(
+            src: java.nio.ByteBuffer,
+            srcOffset: Int,
+            srcWidth: Int,
+            srcHeight: Int,
+            srcRowStride: Int,
+            srcPixelStride: Int,
+            dst: java.nio.ByteBuffer,
+            dstOffset: Int,
+            dstRowStride: Int,
+            dstPixelStride: Int,
+            rotationCwDegrees: Int = 0,
+        ) {
+            require(rotationCwDegrees in setOf(0, 90, 180, 270)) { "Unsupported rotation $rotationCwDegrees" }
+            if (srcWidth <= 0 || srcHeight <= 0) return
+            if (rotationCwDegrees == 0 && srcPixelStride == 1 && dstPixelStride == 1) {
+                val row = ByteArray(srcWidth)
+                for (y in 0 until srcHeight) {
+                    src.position(srcOffset + y * srcRowStride); src.get(row)
+                    dst.position(dstOffset + y * dstRowStride); dst.put(row)
+                }
+                return
+            }
+            val srcSpan = (srcHeight - 1) * srcRowStride + (srcWidth - 1) * srcPixelStride + 1
+            val srcBytes = ByteArray(srcSpan)
+            src.position(srcOffset)
+            src.get(srcBytes)
+            val quarterTurn = rotationCwDegrees == 90 || rotationCwDegrees == 270
+            val dstWidth = if (quarterTurn) srcHeight else srcWidth
+            val dstHeight = if (quarterTurn) srcWidth else srcHeight
+            if (dstPixelStride == 1) {
+                val dstRow = ByteArray(dstWidth)
+                for (dy in 0 until dstHeight) {
+                    for (dx in 0 until dstWidth) {
+                        val sx: Int
+                        val sy: Int
+                        when (rotationCwDegrees) {
+                            90 -> { sx = dy; sy = srcHeight - 1 - dx }
+                            180 -> { sx = srcWidth - 1 - dx; sy = srcHeight - 1 - dy }
+                            270 -> { sx = srcWidth - 1 - dy; sy = dx }
+                            else -> { sx = dx; sy = dy }
+                        }
+                        dstRow[dx] = srcBytes[sy * srcRowStride + sx * srcPixelStride]
                     }
-                } else for (y in 0 until h) for (x in 0 until w) {
-                    db.put(d + y * dst.rowStride + x * dst.pixelStride, sb.get(so + y * src.rowStride + x * src.pixelStride))
+                    dst.position(dstOffset + dy * dstRowStride)
+                    dst.put(dstRow)
+                }
+            } else {
+                for (dy in 0 until dstHeight) {
+                    val dstRowBase = dstOffset + dy * dstRowStride
+                    for (dx in 0 until dstWidth) {
+                        val sx: Int
+                        val sy: Int
+                        when (rotationCwDegrees) {
+                            90 -> { sx = dy; sy = srcHeight - 1 - dx }
+                            180 -> { sx = srcWidth - 1 - dx; sy = srcHeight - 1 - dy }
+                            270 -> { sx = srcWidth - 1 - dy; sy = dx }
+                            else -> { sx = dx; sy = dy }
+                        }
+                        dst.put(dstRowBase + dx * dstPixelStride, srcBytes[sy * srcRowStride + sx * srcPixelStride])
+                    }
                 }
             }
         }
