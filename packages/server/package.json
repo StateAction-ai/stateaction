@@ -91,7 +91,7 @@
     "@bufbuild/protobuf": "2.16.0",
     "@renderinc/sdk": "1.6.0",
     "@stateaction/contracts": "workspace:*",
-    "better-auth": "1.7.15",
+    "better-auth": "1.7.16",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",
     "server-only": "0.0.1"
