@@ -1,10 +1,10 @@
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/profile/providers/profile_provider.dart";
-import "package:stera/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
-import "package:stera/src/modules/home/providers/navigation_provider.dart";
-import "package:stera/src/modules/onboarding/providers/onboarding_provider.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/profile/providers/profile_provider.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
+import "package:stateaction_collector/src/modules/home/providers/navigation_provider.dart";
+import "package:stateaction_collector/src/modules/onboarding/providers/onboarding_provider.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
 import "package:provider/provider.dart";
 
 class AuthHelper {

@@ -2,8 +2,8 @@ import "dart:async";
 import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/db/schema/enums/upload_error_category.dart";
-import "package:stera/src/services/upload_service/retry/upload_error_classifier.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_error_category.dart";
+import "package:stateaction_collector/src/services/upload_service/retry/upload_error_classifier.dart";
 
 void main() {
   group("UploadErrorClassifier.fromNativeCode", () {

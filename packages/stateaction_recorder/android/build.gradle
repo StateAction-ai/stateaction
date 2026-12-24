@@ -1,4 +1,4 @@
-group 'open.fpvlabs.stera.ar_recorder'
+group 'ai.stateaction.capture.recorder'
 version '1.0'
 
 buildscript {
@@ -29,7 +29,7 @@ apply plugin: 'kotlin-android'
 apply plugin: 'com.google.protobuf'
 
 android {
-    namespace 'open.fpvlabs.stera.ar_recorder'
+    namespace 'ai.stateaction.capture.recorder'
     compileSdk 36
 
     compileOptions {
@@ -54,11 +54,11 @@ android {
     }
 
     defaultConfig {
-        // ARCore requires API 24.
+        // Keep the explicit Android 13 explanation available on older installs.
         minSdk 24
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         if (project.hasProperty('sa57Qualification')) {
-            testApplicationId 'open.fpvlabs.stera.upload.qualification'
+            testApplicationId 'ai.stateaction.capture.upload.qualification'
             // Match the pinned Flutter app target for foreground start rules.
             targetSdk 36
         }
@@ -81,7 +81,7 @@ protobuf {
 
 dependencies {
     implementation 'com.google.protobuf:protobuf-javalite:4.31.1'
-    implementation 'com.google.ar:core:1.44.0'
+    implementation 'com.google.mediapipe:tasks-vision:0.10.32'
     // SA-57: foreground WorkManager fallback for API 33 (UIDT JobScheduler covers API 34+).
     implementation 'androidx.work:work-runtime:2.10.0'
     testImplementation 'junit:junit:4.13.2'

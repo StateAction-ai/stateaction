@@ -1,7 +1,7 @@
 import "dart:convert";
 
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
 
 const recordingProtobufMediaType = "application/x-protobuf";
 const recordingControlMaxBytes = 1024 * 1024;

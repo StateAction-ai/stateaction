@@ -1,15 +1,15 @@
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/home/data/enums/current_page.dart";
-import "package:stera/src/modules/home/providers/navigation_provider.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/modules/upload/ui/widgets/connect_to_wifi_bottomsheet.dart";
-import "package:stera/src/modules/upload_estimate/ui/upload_estimate_bottomsheet.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/network_info_service/network_info_service.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/home/data/enums/current_page.dart";
+import "package:stateaction_collector/src/modules/home/providers/navigation_provider.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/connect_to_wifi_bottomsheet.dart";
+import "package:stateaction_collector/src/modules/upload_estimate/ui/upload_estimate_bottomsheet.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/network_info_service/network_info_service.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
 

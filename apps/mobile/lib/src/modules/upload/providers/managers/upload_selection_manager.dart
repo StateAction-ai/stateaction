@@ -1,4 +1,4 @@
-import "package:stera/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
 import "package:flutter/foundation.dart";
 
 class UploadSelectionManager extends ChangeNotifier {

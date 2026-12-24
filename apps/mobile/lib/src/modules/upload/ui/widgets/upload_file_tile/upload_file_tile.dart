@@ -1,13 +1,13 @@
-import "package:stera/src/core/common/formatters/format_file_name.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_file_tile/upload_file_tile_thumbnail_placeholder.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_file_tile/upload_file_status_badge.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/upload_service/data/typedef/upload_progress.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_file_name.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_file_tile/upload_file_tile_thumbnail_placeholder.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_file_tile/upload_file_status_badge.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/upload_service/data/typedef/upload_progress.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
 

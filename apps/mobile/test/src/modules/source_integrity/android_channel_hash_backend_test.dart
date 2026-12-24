@@ -1,9 +1,9 @@
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/modules/source_integrity/android_channel_hash_backend.dart";
-import "package:stera/src/modules/source_integrity/file_identity.dart";
-import "package:stera/src/modules/source_integrity/source_limits.dart";
-import "package:stera/src/modules/source_integrity/stable_hasher.dart";
+import "package:stateaction_collector/src/modules/source_integrity/android_channel_hash_backend.dart";
+import "package:stateaction_collector/src/modules/source_integrity/file_identity.dart";
+import "package:stateaction_collector/src/modules/source_integrity/source_limits.dart";
+import "package:stateaction_collector/src/modules/source_integrity/stable_hasher.dart";
 
 /// Dart-side channel contract against a recording fake native handler. The
 /// real Flutter -> plugin -> Kotlin path is `tool/source_hash_probe`.

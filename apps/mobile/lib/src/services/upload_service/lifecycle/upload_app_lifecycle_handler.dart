@@ -1,9 +1,9 @@
 import "dart:io";
 
 import "package:flutter/material.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/services/upload_service/channels/ios_windowed_uploader_service.dart";
-import "package:stera/src/services/upload_service/coordinator/windowed_upload_coordinator.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/services/upload_service/channels/ios_windowed_uploader_service.dart";
+import "package:stateaction_collector/src/services/upload_service/coordinator/windowed_upload_coordinator.dart";
 
 /// Upload-only app lifecycle reactions: hand notification duty to the native
 /// uploader when we lose the screen, and drain the windowed-engine journal on

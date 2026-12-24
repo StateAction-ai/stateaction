@@ -4,20 +4,20 @@ import "dart:developer" as dev;
 import "package:flutter/widgets.dart";
 import "package:google_sign_in/google_sign_in.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/modules/auth/data/models/app_auth_type.dart";
-import "package:stera/src/modules/auth/data/models/user.dart";
-import "package:stera/src/modules/auth/data/repo/auth_repo.dart";
-import "package:stera/src/modules/auth/data/repo/user_repo.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/kv_store/kv_store.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/modules/auth/data/models/app_auth_type.dart";
+import "package:stateaction_collector/src/modules/auth/data/models/user.dart";
+import "package:stateaction_collector/src/modules/auth/data/repo/auth_repo.dart";
+import "package:stateaction_collector/src/modules/auth/data/repo/user_repo.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/kv_store/kv_store.dart";
 
 /// UI-facing auth state, derived from [AuthSessionController].
 class AuthProvider extends ChangeNotifier {

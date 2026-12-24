@@ -1,13 +1,13 @@
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/common/widgets/app_text_field/app_text_field.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/auth/data/models/app_auth_type.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_text_field/app_text_field.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/auth/data/models/app_auth_type.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
 
 /// Opt-in development sign-in with a seeded email/password account on the
 /// same Better Auth instance, sessions and roles as Google. Shown only when

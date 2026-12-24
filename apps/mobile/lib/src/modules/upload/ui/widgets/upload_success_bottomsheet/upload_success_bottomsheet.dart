@@ -1,13 +1,13 @@
 import "dart:math" show pi;
 
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/material.dart";
 
 class UploadSuccessBottomsheet extends StatelessWidget {

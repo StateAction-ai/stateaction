@@ -1,8 +1,8 @@
 import "dart:async";
 
-import "package:stera/src/modules/owner_upload/native_source_guard.dart";
-import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
-import "package:stera/src/services/recordings_service/recordings_service.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_source_guard.dart";
+import "package:stateaction_collector/src/services/recordings_service/data/models/recording_session.dart";
+import "package:stateaction_collector/src/services/recordings_service/recordings_service.dart";
 import "package:flutter/foundation.dart";
 
 class RecordingsProvider extends ChangeNotifier {

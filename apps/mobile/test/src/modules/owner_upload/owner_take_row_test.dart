@@ -1,9 +1,9 @@
 import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/core/theme/app_theme.dart";
-import "package:stera/src/modules/owner_upload/take_upload_view.dart";
-import "package:stera/src/modules/owner_upload/ui/owner_recordings_upload_section.dart";
-import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
+import "package:stateaction_collector/src/core/theme/app_theme.dart";
+import "package:stateaction_collector/src/modules/owner_upload/take_upload_view.dart";
+import "package:stateaction_collector/src/modules/owner_upload/ui/owner_recordings_upload_section.dart";
+import "package:stateaction_collector/src/services/recordings_service/data/models/recording_session.dart";
 
 /// Regression for the missing Home section found on the emulator: the app's
 /// `AppButton` is `double.infinity` wide, so placing it in a `Row` beside an
@@ -97,6 +97,7 @@ void main() {
 
   testWidgets("the action calls back once", (tester) async {
     var taps = 0;
+    var previews = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
@@ -105,12 +106,17 @@ void main() {
             session: session,
             view: views.first,
             onAction: () => taps++,
+            onPreview: () => previews++,
           ),
         ),
       ),
     );
     await tester.tap(find.text("Upload"));
     await tester.pump();
+    expect(taps, 1);
+    expect(previews, 0);
+    await tester.tap(find.byIcon(Icons.play_circle_fill));
+    expect(previews, 1);
     expect(taps, 1);
   });
 }

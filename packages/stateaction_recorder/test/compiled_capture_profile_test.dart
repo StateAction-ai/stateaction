@@ -15,7 +15,7 @@ void main() {
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    const channel = MethodChannel("ar_recorder");
+    const channel = MethodChannel("capture_recorder");
     final calls = <MethodCall>[];
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -28,14 +28,14 @@ void main() {
         _ => {"success": true},
       };
     });
-    final provider = ArRecorderProvider(
+    final provider = CaptureRecorderProvider(
       preferences: InMemoryRecorderPreferences(),
       permissions: _GrantedPermissions(),
     );
     try {
       const codec = String.fromEnvironment(
         "STATEACTION_RGB_CODEC",
-        defaultValue: "jpeg",
+        defaultValue: "h264",
       );
       const simulation = bool.fromEnvironment("STATEACTION_H264_SIMULATION");
       await provider.initializeSession();
@@ -49,8 +49,8 @@ void main() {
       final start = calls.singleWhere(
         (call) => call.method == "startRecording",
       );
-      expect(initialize.arguments, start.arguments);
       final arguments = initialize.arguments as Map;
+      expect(start.arguments, arguments);
       expect(arguments["rgbCodec"], codec);
       expect(arguments["h264SimulationMode"], simulation);
       expect(arguments["rgbVideoHeight"], simulation ? 480 : 1080);

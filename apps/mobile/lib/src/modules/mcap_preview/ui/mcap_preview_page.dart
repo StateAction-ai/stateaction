@@ -1,15 +1,18 @@
+import "dart:io";
+
 import "package:flutter/material.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/modules/mcap_preview/providers/mcap_preview_provider.dart";
-import "package:stera/src/modules/mcap_preview/ui/mcap_topic_player_page.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_error_state.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_loading_state.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_metadata_sheet.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_preview_content.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_preview_header.dart";
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/providers/mcap_preview_provider.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/helpers/h264_playback.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/h264_playback_page.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/mcap_topic_player_page.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_error_state.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_loading_state.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_metadata_sheet.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_preview_content.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_preview_header.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
 
 /// Lists the topics (and metadata records) inside a recording's MCAP file.
 /// Tapping a topic opens a playable viewer for it.
@@ -59,7 +62,10 @@ class _McapPreviewPageState extends State<McapPreviewPage> {
     if (reader == null) return;
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => McapTopicPlayerPage(reader: reader, topic: topic),
+        builder: (_) =>
+            Platform.isAndroid && topic.schemaName == compressedVideoSchema
+            ? H264PlaybackPage(reader: reader, topic: topic)
+            : McapTopicPlayerPage(reader: reader, topic: topic),
       ),
     );
   }
@@ -87,16 +93,7 @@ class _McapPreviewPageState extends State<McapPreviewPage> {
       body: Container(
         width: context.w,
         height: context.h,
-        decoration: BoxDecoration(
-          image: DecorationImage(
-            image: const AssetImage(AppAssets.texture),
-            fit: BoxFit.cover,
-            colorFilter: ColorFilter.mode(
-              context.colors.surfacePrimary,
-              BlendMode.modulate,
-            ),
-          ),
-        ),
+        color: context.colors.surfacePrimary,
         child: SafeArea(
           child: Scaffold(
             backgroundColor: Colors.transparent,

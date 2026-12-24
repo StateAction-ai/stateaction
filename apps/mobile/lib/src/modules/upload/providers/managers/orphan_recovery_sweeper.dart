@@ -1,8 +1,8 @@
 import "dart:async";
 import "dart:developer" as dev;
 
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/modules/upload/providers/managers/video_source_manager.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/modules/upload/providers/managers/video_source_manager.dart";
 
 /// Post-exit safety net for takes that finished on disk but never got their
 /// Upload row (missed finalize event, app backgrounded mid-finalize, …) and
@@ -31,7 +31,7 @@ class OrphanRecoverySweeper {
   /// pending restarts it from sweep one.
   static void scheduleAfterRecorderExit() {
     // An auth-free build has no uploads to recover into. The guard lives here
-    // rather than at the `ArRecorderPage.dispose()` call site so the recorder
+    // rather than at the `CaptureRecorderPage.dispose()` call site so the recorder
     // stays upload-agnostic — and because this sweep is otherwise the one path
     // that would open the Drift DB and write Upload rows after every recording.
     if (AppConfig.noAuthMode) return;

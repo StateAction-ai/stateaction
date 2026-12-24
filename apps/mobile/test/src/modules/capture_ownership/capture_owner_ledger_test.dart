@@ -2,10 +2,10 @@ import "dart:convert";
 import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/auth/session/offline_eligibility.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_gate.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/auth/session/offline_eligibility.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_gate.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
 import "package:stateaction_recorder/stateaction_recorder.dart";
 
 void main() {

@@ -1,7 +1,7 @@
 import "package:path/path.dart" as p;
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/capture_ownership/capture_owner_ledger.dart";
-import "package:stera/src/modules/owner_upload/capture_pause_coordinator.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/capture_owner_ledger.dart";
+import "package:stateaction_collector/src/modules/owner_upload/capture_pause_coordinator.dart";
 import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// Persists the verified owner before native Start and binds the native output

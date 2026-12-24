@@ -1,8 +1,8 @@
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/db/schema/models/multipart_start_response_type_converter.dart";
-import "package:stera/src/services/db/schema/models/part_url_type_converter.dart";
-import "package:stera/src/services/db/schema/models/s3_presign_response_type_converter.dart";
-import "package:stera/src/services/db/schema/models/upload_part.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/db/schema/models/multipart_start_response_type_converter.dart";
+import "package:stateaction_collector/src/services/db/schema/models/part_url_type_converter.dart";
+import "package:stateaction_collector/src/services/db/schema/models/s3_presign_response_type_converter.dart";
+import "package:stateaction_collector/src/services/db/schema/models/upload_part.dart";
 import "package:drift/drift.dart";
 
 /// Uploads table - tracks video upload queue and progress

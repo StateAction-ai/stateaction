@@ -1,9 +1,9 @@
 import "dart:math" as math;
 
-import "package:stera/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
-import "package:stera/src/services/mcap_reader/cdr/scene3d.dart";
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
-import "package:stera/src/services/mcap_reader/mcap_reader.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/scene3d.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/services/mcap_reader/mcap_reader.dart";
 
 /// Presentation rotation for known native Android captures. Never transforms
 /// stored pixels, calibration, depth, timestamps or camera poses.

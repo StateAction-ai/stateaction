@@ -1,14 +1,14 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/common/widgets/sheet_header.dart";
-import "package:stera/src/core/common/utils/app_url_launcher.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/modules/startup/ui/startup_view.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/common/widgets/sheet_header.dart";
+import "package:stateaction_collector/src/core/common/utils/app_url_launcher.dart";
+import "package:stateaction_collector/src/core/constants/app_assets.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/modules/startup/ui/startup_view.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/material.dart";
 
 class AppUpdateBottomSheet extends StatelessWidget {
@@ -53,7 +53,7 @@ class AppUpdateBottomSheet extends StatelessWidget {
                 title: isMajorUpdate ? "Update required" : "Update available",
                 subtitle: isMajorUpdate
                     ? "A required update is ready to install."
-                    : "A new version of Stera is ready to install.",
+                    : "A new version of StateAction is ready to install.",
                 onClose: isMajorUpdate ? null : () => AppRouter.pop(),
               ),
               const SizedBox(height: AppSpacing.lgPlus),
@@ -131,7 +131,7 @@ class _UpdateCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Image.asset(
-              AppAssets.update(Theme.of(context).brightness),
+              AppAssets.logoAsset(context),
               width: context.w * 0.5,
               height: context.w * 0.5,
               fit: BoxFit.contain,

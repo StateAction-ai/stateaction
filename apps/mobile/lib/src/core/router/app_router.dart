@@ -1,13 +1,12 @@
-import "package:stera/src/core/router/app_routes.dart";
-import "package:stera/src/core/router/demo_inline_video_route_observer.dart";
-import "package:stera/src/core/common/utils/app_update.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/home/data/enums/current_page.dart";
-import "package:stera/src/modules/home/providers/navigation_provider.dart";
-import "package:stera/src/modules/home/ui/navigation_page.dart";
-import "package:stera/src/modules/auth/ui/login_page.dart";
-import "package:stera/src/modules/onboarding/ui/onboarding_page.dart";
+import "package:stateaction_collector/src/core/router/app_routes.dart";
+import "package:stateaction_collector/src/core/common/utils/app_update.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/home/data/enums/current_page.dart";
+import "package:stateaction_collector/src/modules/home/providers/navigation_provider.dart";
+import "package:stateaction_collector/src/modules/home/ui/navigation_page.dart";
+import "package:stateaction_collector/src/modules/auth/ui/login_page.dart";
+import "package:stateaction_collector/src/modules/onboarding/ui/onboarding_page.dart";
 import "package:flutter/widgets.dart";
 import "package:go_router/go_router.dart";
 import "package:provider/provider.dart";
@@ -40,9 +39,7 @@ class AppRouter {
     routes: AppRoutes.routes,
     navigatorKey: _navigatorKey,
     refreshListenable: refreshListenable,
-    observers: AppConfig.noAuthMode
-        ? [demoInlineVideoRouteObserver]
-        : [AppUpdateObserver(), demoInlineVideoRouteObserver],
+    observers: AppConfig.noAuthMode ? [] : [AppUpdateObserver()],
     // A null redirect is deliberate rather than an early-returning closure:
     // GoRouter skips the callback entirely, so there is no
     // `context.read<AuthProvider>()` on any navigation in a build where that

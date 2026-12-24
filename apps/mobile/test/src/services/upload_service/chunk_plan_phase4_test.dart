@@ -1,7 +1,7 @@
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/upload_service/chunk_plan/upload_chunk_sizer.dart";
-import "package:stera/src/services/upload_service/chunk_plan/upload_chunk_planner.dart";
-import "package:stera/src/services/upload_service/chunk_plan/upload_disk_preflight.dart";
+import "package:stateaction_collector/src/services/upload_service/chunk_plan/upload_chunk_sizer.dart";
+import "package:stateaction_collector/src/services/upload_service/chunk_plan/upload_chunk_planner.dart";
+import "package:stateaction_collector/src/services/upload_service/chunk_plan/upload_disk_preflight.dart";
 
 const int _mib = 1024 * 1024;
 const int _gib = 1024 * 1024 * 1024;

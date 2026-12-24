@@ -2,11 +2,11 @@ import "dart:convert";
 import "dart:io";
 import "dart:typed_data";
 
-import "package:stera/src/core/common/formatters/format_date.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/utils/network_image_url.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_date.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/utils/network_image_url.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:cached_network_image/cached_network_image.dart";
 import "package:flutter/material.dart";
 

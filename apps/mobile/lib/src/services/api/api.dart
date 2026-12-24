@@ -2,12 +2,12 @@ import "dart:convert";
 import "dart:developer";
 import "dart:io" show Platform;
 
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/enums/method_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/api/token_service.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/enums/method_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/api/token_service.dart";
 import "package:http/http.dart" as http;
 
 class Api {

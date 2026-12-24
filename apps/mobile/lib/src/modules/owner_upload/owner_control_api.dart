@@ -2,7 +2,7 @@ import "dart:convert";
 import "dart:typed_data";
 
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
 import "recording_protobuf.dart";
 import "upload_protobuf.dart";
 

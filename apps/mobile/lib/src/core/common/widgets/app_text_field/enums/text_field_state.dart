@@ -1,4 +1,4 @@
-import "package:stera/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
 import "package:flutter/material.dart";
 
 enum TextFieldState { defaultState, focused, disabled, error }

@@ -1,4 +1,4 @@
-import "package:stera/src/services/kv_store/kv_store.dart";
+import "package:stateaction_collector/src/services/kv_store/kv_store.dart";
 import "package:flutter/material.dart";
 
 class ThemeNotifier {

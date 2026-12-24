@@ -1,9 +1,9 @@
-import "package:stera/src/core/config/constants/app_endpoints.dart";
-import "package:stera/src/modules/home/data/models/video_metadata.dart";
-import "package:stera/src/services/api/api.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/enums/method_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/core/config/constants/app_endpoints.dart";
+import "package:stateaction_collector/src/modules/home/data/models/video_metadata.dart";
+import "package:stateaction_collector/src/services/api/api.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/enums/method_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
 
 class UploadedVideosRepo {
   static Future<(List<VideoMetadata>?, Failure?)> getUploadedVideos() async {

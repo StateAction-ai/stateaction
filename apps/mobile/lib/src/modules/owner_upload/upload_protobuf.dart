@@ -4,7 +4,7 @@ import "dart:typed_data";
 import "package:stateaction_contracts/stateaction_contracts.dart";
 import "package:stateaction_recorder/stateaction_recorder.dart"
     show NativeUploadBridge;
-import "package:stera/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
 
 const uploadPlanContract = "http.upload-plan.v1";
 

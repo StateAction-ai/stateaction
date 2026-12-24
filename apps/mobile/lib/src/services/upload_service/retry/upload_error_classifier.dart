@@ -1,7 +1,7 @@
 import "dart:async";
 import "dart:io";
 
-import "package:stera/src/services/db/schema/enums/upload_error_category.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_error_category.dart";
 
 /// Maps a raw failure — a native channel error code, an HTTP status, or a
 /// thrown Dart exception — to exactly one [UploadErrorCategory]. The category,

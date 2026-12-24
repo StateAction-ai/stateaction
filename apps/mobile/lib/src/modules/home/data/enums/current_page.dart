@@ -1,4 +1,4 @@
-import "package:stera/src/core/constants/app_assets.dart";
+import "package:stateaction_collector/src/core/constants/app_assets.dart";
 
 enum CurrentPage { home, addUpload, upload }
 

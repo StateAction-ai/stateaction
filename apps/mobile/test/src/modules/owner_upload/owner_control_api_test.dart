@@ -4,12 +4,12 @@ import "package:flutter_test/flutter_test.dart";
 import "package:http/http.dart" as http;
 import "package:http/testing.dart";
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.dart";
-import "package:stera/src/modules/auth/session/auth_http_client.dart";
-import "package:stera/src/modules/auth/session/backend_origin.dart";
-import "package:stera/src/modules/auth/session/secret_store.dart";
-import "package:stera/src/modules/auth/session/session_cookie_jar.dart";
-import "package:stera/src/modules/owner_upload/owner_control_api.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_http_client.dart";
+import "package:stateaction_collector/src/modules/auth/session/backend_origin.dart";
+import "package:stateaction_collector/src/modules/auth/session/secret_store.dart";
+import "package:stateaction_collector/src/modules/auth/session/session_cookie_jar.dart";
+import "package:stateaction_collector/src/modules/owner_upload/owner_control_api.dart";
 
 const _id = "3f1b8c2e-6a4d-4e7b-9c1a-2b5d8e9f0a11";
 const _profile = "h264_mcap_simulation_v1";

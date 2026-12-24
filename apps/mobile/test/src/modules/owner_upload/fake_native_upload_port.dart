@@ -4,7 +4,7 @@ import "dart:convert";
 import "dart:typed_data";
 
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/modules/owner_upload/native_upload_port.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_upload_port.dart";
 import "package:stateaction_recorder/stateaction_recorder.dart";
 
 /// In-memory stand-in for the SA-57 bridge. Records every call and plays back

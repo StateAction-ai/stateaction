@@ -1,13 +1,13 @@
 import "package:drift/drift.dart";
 import "package:drift/native.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/part_state.dart";
-import "package:stera/src/services/db/schema/enums/session_state.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/db/schema/models/upload_part.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_start_response.dart";
-import "package:stera/src/services/legacy_upload_migration_service/legacy_upload_migration_service.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/part_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/session_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/db/schema/models/upload_part.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_start_response.dart";
+import "package:stateaction_collector/src/services/legacy_upload_migration_service/legacy_upload_migration_service.dart";
 
 void main() {
   late AppDatabase db;

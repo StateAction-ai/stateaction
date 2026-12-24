@@ -1,10 +1,10 @@
 import "package:drift/drift.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/part_state.dart";
-import "package:stera/src/services/db/schema/enums/session_state.dart";
-import "package:stera/src/services/db/schema/enums/upload_error_category.dart";
-import "package:stera/src/services/db/upload_session_db.dart";
-import "package:stera/src/services/upload_service/retry/upload_retry_policy.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/part_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/session_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_error_category.dart";
+import "package:stateaction_collector/src/services/db/upload_session_db.dart";
+import "package:stateaction_collector/src/services/upload_service/retry/upload_retry_policy.dart";
 
 /// Drives the upload session/part state machines (doc 03) off the normalized
 /// DB, applying the retry taxonomy + budgets (doc 06 via [UploadRetryPolicy]).

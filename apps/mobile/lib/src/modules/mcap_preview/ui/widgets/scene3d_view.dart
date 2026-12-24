@@ -3,10 +3,10 @@ import "dart:typed_data";
 import "dart:ui" show PointMode;
 
 import "package:flutter/material.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/services/mcap_reader/cdr/scene3d.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/scene3d.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 
 /// Orbitable 3D viewport for decoded MCAP geometry: point clouds, mesh
 /// wireframes, trajectories and pose triads, plus an optional playback trail

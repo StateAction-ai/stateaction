@@ -1,16 +1,17 @@
 import "package:flutter/material.dart";
 import "package:solar_icons/solar_icons.dart";
-import "package:stera/src/core/common/formatters/format_bytes.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/enums/interactive_list_tile_enums.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/interactive_list.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/interactive_list_tile.dart";
-import "package:stera/src/core/common/widgets/section_header.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/mcap_preview/helpers/mcap_formatters.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_card.dart";
-import "package:stera/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_bytes.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/enums/interactive_list_tile_enums.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/interactive_list.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/interactive_list_tile.dart";
+import "package:stateaction_collector/src/core/common/widgets/section_header.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/helpers/h264_playback.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/helpers/mcap_formatters.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_card.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
 
 /// Topics and metadata sections for a loaded MCAP file: one tile per topic
 /// (opens the player) and one per metadata record (opens the detail sheet).
@@ -114,6 +115,7 @@ class McapPreviewContent extends StatelessWidget {
 
   IconData _iconFor(String schemaName) {
     switch (schemaName) {
+      case compressedVideoSchema:
       case Ros2MessageDecoder.compressedImageSchema:
         return SolarIconsOutline.videocameraRecord;
       case Ros2MessageDecoder.rawImageSchema:

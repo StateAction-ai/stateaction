@@ -1,8 +1,8 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_file_tile/upload_file_tile.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_file_tile/upload_file_tile.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
 import "package:flutter/cupertino.dart";
 import "package:provider/provider.dart";
 

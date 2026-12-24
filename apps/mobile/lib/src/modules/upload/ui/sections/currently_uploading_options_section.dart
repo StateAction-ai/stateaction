@@ -1,15 +1,15 @@
-import "package:stera/src/core/common/widgets/dotted_line.dart";
-import "package:stera/src/core/common/widgets/pressable.dart";
-import "package:stera/src/core/common/widgets/section_header.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/modules/upload/ui/widgets/manage_uploads_bottomsheet.dart";
-import "package:stera/src/modules/upload/ui/widgets/resume_uploads_button.dart";
-import "package:stera/src/modules/upload/ui/widgets/upload_file_tile/upload_file_tile.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/widgets/dotted_line.dart";
+import "package:stateaction_collector/src/core/common/widgets/pressable.dart";
+import "package:stateaction_collector/src/core/common/widgets/section_header.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/manage_uploads_bottomsheet.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/resume_uploads_button.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/upload_file_tile/upload_file_tile.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
 

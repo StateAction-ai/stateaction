@@ -3,11 +3,11 @@ import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.dart";
-import "package:stera/src/modules/owner_upload/create_request_builder.dart";
-import "package:stera/src/modules/owner_upload/final_source_evidence.dart";
-import "package:stera/src/modules/source_integrity/closed_source_ack.dart";
-import "package:stera/src/modules/source_integrity/session_path.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/modules/owner_upload/create_request_builder.dart";
+import "package:stateaction_collector/src/modules/owner_upload/final_source_evidence.dart";
+import "package:stateaction_collector/src/modules/source_integrity/closed_source_ack.dart";
+import "package:stateaction_collector/src/modules/source_integrity/session_path.dart";
 
 import "../source_integrity/native_closed_source_ack_test.dart" as native;
 
@@ -87,6 +87,34 @@ void main() {
         evidence.startedAtUtc,
         DateTime(2026, 11, 2, 8).toUtc(),
         reason: "wall clock from the native session directory name",
+      );
+    },
+  );
+
+  test(
+    "Camera2 evidence is a second required recorder metadata file",
+    () async {
+      final meta = sidecar();
+      final closure = meta["source_closure"]! as Map<String, Object?>;
+      meta["source_closure"] = {
+        ...closure,
+        "files": [
+          ...closure["files"]! as List,
+          {
+            "role": "recorder_metadata",
+            "relativePath": "camera2-evidence.jsonl",
+            "required": true,
+          },
+        ],
+      };
+      write("metadata.json", meta);
+      write("finalization_journal.json", journalFor(meta));
+      final evidence = await reader.read(session.path);
+      expect(
+        evidence.ack.files
+            .where((f) => f.role == "recorder_metadata")
+            .map((f) => f.relativePath),
+        ["metadata.json", "camera2-evidence.jsonl"],
       );
     },
   );

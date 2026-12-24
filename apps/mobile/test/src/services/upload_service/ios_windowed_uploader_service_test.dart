@@ -1,6 +1,6 @@
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/upload_service/channels/ios_windowed_uploader_service.dart";
+import "package:stateaction_collector/src/services/upload_service/channels/ios_windowed_uploader_service.dart";
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

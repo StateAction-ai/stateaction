@@ -33,11 +33,11 @@ class _RecordingGate implements RecordingStartGate {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel("ar_recorder");
+  const channel = MethodChannel("capture_recorder");
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  Future<(ArRecorderProvider, List<String>)> setUpProvider(
+  Future<(CaptureRecorderProvider, List<String>)> setUpProvider(
     WidgetTester tester,
     RecordingStartClearance clearance, {
     bool nativeSucceeds = true,
@@ -49,7 +49,7 @@ void main() {
         case "initializeSession":
           return {"success": true, "textureId": 1};
         case "getRecordingState":
-          return {"state": "READY", "trackingState": "TRACKING"};
+          return {"state": "READY"};
         case "startRecording":
           events.add("native:start");
           return nativeSucceeds
@@ -61,7 +61,7 @@ void main() {
           return {"success": true};
       }
     });
-    final provider = ArRecorderProvider(
+    final provider = CaptureRecorderProvider(
       preferences: InMemoryRecorderPreferences(),
       permissions: _GrantedPermissions(),
       startGate: _RecordingGate(clearance, events),
@@ -81,6 +81,7 @@ void main() {
         const RecordingStartAllowed("intent-close"),
         stopResult: {
           "success": true,
+          "state": "INITIALIZING",
           "containerState": "closed",
           "captureOutcome": "completed",
           "recoveryState": "none",
@@ -99,11 +100,39 @@ void main() {
             as Map)["video_frames"],
         "12",
       );
+      expect(provider.isSessionReady, isFalse);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(provider.isSessionReady, isTrue);
       await provider.startRecording();
       expect(provider.lastCompletedStop, isNull);
       provider.dispose();
     },
   );
+
+  testWidgets("a previous stop reason cannot stop the next take", (
+    tester,
+  ) async {
+    final (provider, _) = await setUpProvider(
+      tester,
+      const RecordingStartAllowed("intent-next-take"),
+      stopResult: {
+        "success": true,
+        "state": "READY",
+        "captureStopReason": "camera_lost",
+      },
+    );
+    await provider.startRecording();
+    await provider.stopRecording();
+    expect(provider.captureStopReason, "camera_lost");
+    String? activeStopReason = "not_observed";
+    provider.addListener(() {
+      if (provider.isRecording) activeStopReason = provider.captureStopReason;
+    });
+    await provider.startRecording();
+    expect(provider.isRecording, isTrue);
+    expect(activeStopReason, isNull);
+    provider.dispose();
+  });
 
   testWidgets("owner clearance is obtained before native Start, then bound", (
     tester,

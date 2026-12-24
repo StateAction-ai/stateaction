@@ -1,7 +1,7 @@
-import "package:stera/src/modules/home/data/enums/current_page.dart";
-import "package:stera/src/modules/home/ui/home_page.dart";
-import "package:stera/src/modules/upload/ui/add_upload_page.dart";
-import "package:stera/src/modules/upload/ui/upload_page.dart";
+import "package:stateaction_collector/src/modules/home/data/enums/current_page.dart";
+import "package:stateaction_collector/src/modules/home/ui/home_page.dart";
+import "package:stateaction_collector/src/modules/upload/ui/add_upload_page.dart";
+import "package:stateaction_collector/src/modules/upload/ui/upload_page.dart";
 import "package:flutter/material.dart";
 
 class NavigationProvider extends ChangeNotifier {

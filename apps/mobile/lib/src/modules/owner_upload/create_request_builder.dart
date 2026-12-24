@@ -2,8 +2,8 @@ import "dart:io";
 
 import "package:device_info_plus/device_info_plus.dart";
 import "package:package_info_plus/package_info_plus.dart";
-import "package:stera/src/modules/owner_upload/final_source_evidence.dart";
-import "package:stera/src/modules/source_integrity/closed_source_ack.dart";
+import "package:stateaction_collector/src/modules/owner_upload/final_source_evidence.dart";
+import "package:stateaction_collector/src/modules/source_integrity/closed_source_ack.dart";
 
 /// Bounded, non-identifying facts about the device and app build.
 class DeviceFacts {

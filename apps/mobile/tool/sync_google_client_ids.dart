@@ -4,7 +4,7 @@ import "dart:io";
 /// `strings.xml`. The iOS half lives in `sync_ios_config.dart`.
 ///
 /// Run via `dart run tool/sync_google_client_ids.dart` (also invoked by
-/// `bun run pub-get:mobile` / `npm run pub-get --workspace @stera/mobile`).
+/// `bun run pub-get:mobile` / `npm run pub-get --workspace stateaction_collector`).
 Future<void> main(List<String> args) async {
   final repoRoot = Directory.current.path;
   final envPath = File("$repoRoot/.env");

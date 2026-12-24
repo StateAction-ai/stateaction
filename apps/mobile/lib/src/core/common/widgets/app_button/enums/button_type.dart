@@ -1,5 +1,5 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_state.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_state.dart";
 import "package:flutter/material.dart";
 
 enum ButtonType { primary, secondary, tertiary }

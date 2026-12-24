@@ -1,10 +1,9 @@
-import "package:stera/src/core/common/utils/app_url_launcher.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/open_source_badge.dart";
-import "package:stera/src/core/common/widgets/pressable.dart";
-import "package:stera/src/core/config/constants/app_constants.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/services/app_info/app_info.dart";
+import "package:stateaction_collector/src/core/common/utils/app_url_launcher.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/pressable.dart";
+import "package:stateaction_collector/src/core/config/constants/app_constants.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/services/app_info/app_info.dart";
 import "package:flutter/material.dart";
 
 class ProfileFooter extends StatelessWidget {
@@ -37,14 +36,13 @@ class ProfileFooter extends StatelessWidget {
           ),
           Pressable(
             behavior: HitTestBehavior.opaque,
-            semanticLabel: "View Stera source code on GitHub",
+            semanticLabel: "View StateAction source code on GitHub",
             onTap: () => AppUrlLauncher.launchUrl(AppConstants.sourceRepo),
             child: Column(
               spacing: AppSpacing.xsPlus,
               children: [
-                const OpenSourceBadge(),
                 Text(
-                  "Stera is open source — view the code on GitHub",
+                  "StateAction repository on GitHub",
                   textAlign: TextAlign.center,
                   style: context.textTheme.bodyXs.copyWith(
                     color: context.colors.textSecondary,

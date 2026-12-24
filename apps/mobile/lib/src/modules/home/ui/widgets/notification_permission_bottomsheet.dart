@@ -1,15 +1,15 @@
 import "dart:io";
 import "dart:math" show pi;
 
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/app_button/enums/button_type.dart";
-import "package:stera/src/core/common/widgets/sheet_header.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/services/kv_store/kv_store.dart";
-import "package:stera/src/services/permission_service/permission_service.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/enums/button_type.dart";
+import "package:stateaction_collector/src/core/common/widgets/sheet_header.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/services/kv_store/kv_store.dart";
+import "package:stateaction_collector/src/services/permission_service/permission_service.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 
 class NotificationPermissionBottomSheet extends StatelessWidget {

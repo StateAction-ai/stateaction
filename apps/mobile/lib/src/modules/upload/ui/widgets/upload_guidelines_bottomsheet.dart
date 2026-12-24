@@ -1,10 +1,10 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_button/app_button.dart";
-import "package:stera/src/core/common/widgets/interactive_list_tile/interactive_list_tile.dart";
-import "package:stera/src/core/common/widgets/sheet_header.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_button/app_button.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/interactive_list_tile.dart";
+import "package:stateaction_collector/src/core/common/widgets/sheet_header.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 
 class UploadGuidelinesCard extends StatelessWidget {

@@ -1,6 +1,6 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/modules/upload/helpers/upload_utils.dart";
-import "package:stera/src/modules/upload_estimate/helpers/upload_estimate_format.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/modules/upload/helpers/upload_utils.dart";
+import "package:stateaction_collector/src/modules/upload_estimate/helpers/upload_estimate_format.dart";
 import "package:flutter/material.dart";
 
 class UploadFileTileStatusBadge extends StatelessWidget {
