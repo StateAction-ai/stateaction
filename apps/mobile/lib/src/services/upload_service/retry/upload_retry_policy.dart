@@ -1,6 +1,6 @@
 import "dart:math";
 
-import "package:stera/src/services/db/schema/enums/upload_error_category.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_error_category.dart";
 
 /// Exponential backoff with ±jitter.
 ///

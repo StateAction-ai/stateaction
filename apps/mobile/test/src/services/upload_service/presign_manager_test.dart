@@ -1,13 +1,13 @@
 import "package:drift/drift.dart" hide isNull, isNotNull;
 import "package:drift/native.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/part_state.dart";
-import "package:stera/src/services/db/schema/enums/session_state.dart";
-import "package:stera/src/services/db/upload_session_db.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_parts_response.dart";
-import "package:stera/src/services/upload_service/presign/presign_manager.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/part_state.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/session_state.dart";
+import "package:stateaction_collector/src/services/db/upload_session_db.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/presign/presign_manager.dart";
 
 /// Records the part numbers it was asked to presign and returns a URL per part,
 /// expiring [ttl] from [issuedAt].

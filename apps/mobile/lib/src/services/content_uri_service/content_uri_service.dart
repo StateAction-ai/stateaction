@@ -1,8 +1,8 @@
 import "dart:developer";
 import "dart:typed_data";
 
-import "package:stera/src/core/enums/platform_channel_methods.dart";
-import "package:stera/src/core/enums/platform_channels.dart";
+import "package:stateaction_collector/src/core/enums/platform_channel_methods.dart";
+import "package:stateaction_collector/src/core/enums/platform_channels.dart";
 
 class ContentUriService {
   static const _channel = PlatformChannels.contentUriHelper;

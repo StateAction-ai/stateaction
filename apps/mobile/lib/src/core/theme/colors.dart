@@ -44,7 +44,7 @@ class C {
 
   /// Fork accent. The palette is otherwise near-monochrome (everything keys
   /// off [textPrimary]); this is the single chromatic token used to mark
-  /// Stera as the open-source build. Warm amber, in the same family as
+  /// StateAction as the open-source build. Warm amber, in the same family as
   /// the gold brand gradient below.
   final Color brandAccent;
 

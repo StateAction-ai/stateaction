@@ -1,6 +1,6 @@
 import "package:flutter/material.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 
 /// Mirrors [AppHeader]'s Garamond two-part title without its
 /// `GoRouterState.of` coupling, so it can live in raw-`Navigator` routes

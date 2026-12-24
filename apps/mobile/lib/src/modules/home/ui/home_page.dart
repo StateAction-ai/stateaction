@@ -1,16 +1,13 @@
-import "package:stera/src/modules/owner_upload/ui/owner_recordings_upload_section.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/core/common/widgets/app_header.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/demo/providers/demo_video_preload_provider.dart";
-import "package:stera/src/modules/demo/ui/widgets/app_demo_video_inline_intro_card.dart";
-import "package:stera/src/core/common/widgets/open_source_badge.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
-import "package:stera/src/modules/home/ui/widgets/upload_progress_card.dart";
-import "package:stera/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
+import "package:stateaction_collector/src/modules/owner_upload/ui/owner_recordings_upload_section.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_header.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/home/ui/widgets/recording_guide_button.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/modules/home/ui/widgets/upload_progress_card.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/providers/uploaded_videos_provider.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
 
@@ -31,11 +28,6 @@ class _HomePageState extends State<HomePage> {
       final upv = context.read<UploadedVideosProvider>();
 
       if (ap.user == null) return;
-
-      context
-          .read<DemoVideoPreloadProvider>()
-          .obtainFullscreenController()
-          .then((_) {}, onError: (_) {});
 
       if (upv.videos.isEmpty) {
         final err = await upv.getUploadedVideos();
@@ -64,34 +56,17 @@ class _HomePageState extends State<HomePage> {
     return Container(
       width: context.w,
       height: context.h,
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: const AssetImage(AppAssets.texture),
-          fit: BoxFit.cover,
-          colorFilter: ColorFilter.mode(
-            context.colors.surfacePrimary,
-            BlendMode.modulate,
-          ),
-        ),
-      ),
+      color: context.colors.surfacePrimary,
       child: SafeArea(
         child: Scaffold(
           backgroundColor: Colors.transparent,
           appBar: AppHeader(
-            text1: "Stera",
-            text2: " by FPV Labs",
+            text1: "StateAction",
+            text2: ".ai",
             customStyle2: context.textTheme.head3XlHandjet.copyWith(
               fontWeight: AppType.bold,
               fontSize: AppType.xl3Plus,
             ),
-            actions: const [
-              Center(
-                child: Padding(
-                  padding: EdgeInsets.only(right: AppSpacing.sm),
-                  child: OpenSourceBadge(),
-                ),
-              ),
-            ],
           ),
           body: RefreshIndicator(
             backgroundColor: context.colors.surfacePrimary,
@@ -108,7 +83,7 @@ class _HomePageState extends State<HomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  AppDemoVideoInlineIntroCard(),
+                  RecordingGuideButton(),
                   SizedBox(height: AppSpacing.lg),
                   UploadProgressCard(),
                   OwnerRecordingsUploadSection(),

@@ -1,7 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter/physics.dart";
 import "package:go_router/go_router.dart";
-import "package:stera/src/core/common/widgets/spring_scroll_physics.dart";
+import "package:stateaction_collector/src/core/common/widgets/spring_scroll_physics.dart";
 
 /// How long the spring is given to settle. [SpringCurve] samples the
 /// simulation across this window, so it must match the route's

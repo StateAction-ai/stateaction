@@ -1,7 +1,7 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/selectable_chip.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/selectable_chip.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
 import "package:flutter/material.dart";
 
 /// A titled, subtitled settings row with a wrapping set of single-select

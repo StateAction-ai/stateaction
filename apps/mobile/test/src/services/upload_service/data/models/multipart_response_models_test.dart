@@ -1,7 +1,7 @@
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/upload_service/data/models/list_parts_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_parts_response.dart";
-import "package:stera/src/services/upload_service/data/models/multipart_start_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/list_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_parts_response.dart";
+import "package:stateaction_collector/src/services/upload_service/data/models/multipart_start_response.dart";
 
 void main() {
   group("MultipartPartsResponse.fromMap", () {

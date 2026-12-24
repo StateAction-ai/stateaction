@@ -1,5 +1,5 @@
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/db/schema/enums/upload_error_category.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_error_category.dart";
 
 void main() {
   group("UploadErrorCategory.isRetryable", () {

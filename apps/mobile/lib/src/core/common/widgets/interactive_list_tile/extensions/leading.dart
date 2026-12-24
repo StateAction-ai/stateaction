@@ -1,4 +1,4 @@
-import "package:stera/src/core/common/widgets/interactive_list_tile/enums/interactive_list_tile_enums.dart";
+import "package:stateaction_collector/src/core/common/widgets/interactive_list_tile/enums/interactive_list_tile_enums.dart";
 import "package:flutter/material.dart";
 import "package:flutter_svg/svg.dart";
 

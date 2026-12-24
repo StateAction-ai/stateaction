@@ -1,14 +1,14 @@
 import "package:flutter/cupertino.dart";
 import "package:flutter/material.dart";
-import "package:stera/src/core/common/formatters/format_bytes.dart";
-import "package:stera/src/core/common/formatters/format_date.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_popup_menu/app_popup_menu.dart";
-import "package:stera/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/colors.dart";
-import "package:stera/src/services/recordings_service/data/models/recording_session.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_bytes.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_date.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_popup_menu/app_popup_menu.dart";
+import "package:stateaction_collector/src/core/common/widgets/video_thumbnail/video_thumbnail.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/colors.dart";
+import "package:stateaction_collector/src/services/recordings_service/data/models/recording_session.dart";
 
 /// One on-device recording, as a grid tile.
 ///

@@ -1,9 +1,9 @@
 import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/modules/owner_upload/native_source_guard.dart";
-import "package:stera/src/modules/recordings/providers/recordings_provider.dart";
-import "package:stera/src/modules/upload/providers/managers/video_source_manager.dart";
+import "package:stateaction_collector/src/modules/owner_upload/native_source_guard.dart";
+import "package:stateaction_collector/src/modules/recordings/providers/recordings_provider.dart";
+import "package:stateaction_collector/src/modules/upload/providers/managers/video_source_manager.dart";
 
 /// With the owner-bound native uploader enabled, the legacy Dart queue must
 /// neither create rows for AR recordings, sweep them, nor delete the sources

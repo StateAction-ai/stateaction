@@ -1,12 +1,12 @@
 import "dart:developer";
 
-import "package:stera/src/modules/auth/data/models/user.dart";
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/modules/auth/session/auth_session_controller.dart";
-import "package:stera/src/modules/auth/session/server_identity.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/kv_store/kv_store.dart";
+import "package:stateaction_collector/src/modules/auth/data/models/user.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_session_controller.dart";
+import "package:stateaction_collector/src/modules/auth/session/server_identity.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/kv_store/kv_store.dart";
 
 class UserRepo {
   /// App user view of the server-owned identity. Roles/status are copied

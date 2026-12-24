@@ -5,6 +5,7 @@ enum PlatformChannels {
   videoHelper("video_helper"),
   videoPicker("custom_document_picker"),
   galleryManager("gallery_manager"),
+  localRecordingPlayback("local_recording_playback"),
   uploadService("upload_service"),
   iosBackgroundUploader("ios_background_uploader");
 

@@ -1,4 +1,4 @@
-import "package:stera/src/services/db/upload_session_db.dart";
+import "package:stateaction_collector/src/services/db/upload_session_db.dart";
 
 /// Produces a redacted snapshot of normalized upload state for support bundles
 /// and diagnostic context (a background failure with no state snapshot is a report

@@ -1,5 +1,5 @@
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/services/upload_service/chunk_plan/upload_chunk_planner.dart";
+import "package:stateaction_collector/src/services/upload_service/chunk_plan/upload_chunk_planner.dart";
 
 void main() {
   group("UploadChunkPlanner.plan", () {

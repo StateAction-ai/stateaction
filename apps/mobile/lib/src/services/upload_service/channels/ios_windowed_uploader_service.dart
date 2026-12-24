@@ -1,8 +1,8 @@
 import "dart:developer" as dev;
 
 import "package:flutter/services.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
 
 /// One part handed to the native windowed engine: a file slice + a fresh URL.
 class WindowedPartPlan {

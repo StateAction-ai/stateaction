@@ -1,7 +1,7 @@
-import "package:stera/src/modules/home/data/models/video_metadata.dart";
-import "package:stera/src/modules/uploaded_videos/data/uploaded_videos_repo.dart";
-import "package:stera/src/modules/uploaded_videos/data/uploaded_videos_status.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/modules/home/data/models/video_metadata.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/data/uploaded_videos_repo.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/data/uploaded_videos_status.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
 import "package:flutter/material.dart";
 
 class UploadedVideosProvider extends ChangeNotifier {

@@ -1,12 +1,12 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/dotted_line.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/modules/upload/ui/widgets/cancel_all_uploads_confirmation_dialog.dart";
-import "package:stera/src/modules/upload/ui/widgets/delete_all_uploads_confirmation_dialog.dart";
-import "package:stera/src/modules/profile/ui/widgets/profile_options_item.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/dotted_line.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/cancel_all_uploads_confirmation_dialog.dart";
+import "package:stateaction_collector/src/modules/upload/ui/widgets/delete_all_uploads_confirmation_dialog.dart";
+import "package:stateaction_collector/src/modules/profile/ui/widgets/profile_options_item.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
 

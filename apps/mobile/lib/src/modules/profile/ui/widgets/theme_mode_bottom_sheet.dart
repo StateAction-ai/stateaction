@@ -1,7 +1,7 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/theme_notifier.dart";
-import "package:stera/src/core/theme/app_radii.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/theme_notifier.dart";
+import "package:stateaction_collector/src/core/theme/app_radii.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
 import "package:flutter/material.dart";
 
 class ThemeModeBottomSheet extends StatefulWidget {

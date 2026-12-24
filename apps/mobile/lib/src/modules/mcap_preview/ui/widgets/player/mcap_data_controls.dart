@@ -1,10 +1,10 @@
 import "package:flutter/material.dart";
 import "package:solar_icons/solar_icons.dart";
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/modules/mcap_preview/helpers/mcap_formatters.dart";
-import "package:stera/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/mcap_card.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/helpers/mcap_formatters.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/mcap_card.dart";
 
 /// Themed transport card for the data-topic player: scrubber, timecodes and
 /// prev/play/next. Unlike the visual player these controls never auto-hide,

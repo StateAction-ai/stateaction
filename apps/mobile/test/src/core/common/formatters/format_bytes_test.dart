@@ -1,5 +1,5 @@
 import "package:flutter_test/flutter_test.dart";
-import "package:stera/src/core/common/formatters/format_bytes.dart";
+import "package:stateaction_collector/src/core/common/formatters/format_bytes.dart";
 
 void main() {
   group("formatBytes", () {

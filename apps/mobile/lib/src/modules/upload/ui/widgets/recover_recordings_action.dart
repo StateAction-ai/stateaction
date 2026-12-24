@@ -2,11 +2,11 @@ import "dart:developer" as dev;
 
 import "package:flutter/widgets.dart";
 import "package:provider/provider.dart";
-import "package:stera/src/core/common/widgets/app_confirmation_dialog.dart";
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/modules/capture_ownership/owner_fence.dart";
-import "package:stera/src/services/recordings_service/recordings_service.dart";
-import "package:stera/src/modules/upload/providers/upload_provider.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_confirmation_dialog.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/modules/capture_ownership/owner_fence.dart";
+import "package:stateaction_collector/src/services/recordings_service/recordings_service.dart";
+import "package:stateaction_collector/src/modules/upload/providers/upload_provider.dart";
 
 /// Header overflow action on AddUploadPage that scans
 /// `<Documents>/ar_sessions/` for recordings saved on disk but missing from

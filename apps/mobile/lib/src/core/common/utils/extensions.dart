@@ -1,5 +1,5 @@
-import "package:stera/src/core/theme/app_text_theme.dart";
-import "package:stera/src/core/theme/colors.dart";
+import "package:stateaction_collector/src/core/theme/app_text_theme.dart";
+import "package:stateaction_collector/src/core/theme/colors.dart";
 import "package:flutter/material.dart";
 
 extension ThemeX on BuildContext {

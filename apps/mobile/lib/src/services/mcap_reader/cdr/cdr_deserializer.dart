@@ -2,7 +2,7 @@ import "dart:convert";
 import "dart:typed_data";
 
 /// Deserializer for the little-endian XCDR1 payloads produced by
-/// `ios/Runner/ar_recorder/data/CDRSerializer.swift`.
+/// `ios/Runner/capture_recorder/data/CDRSerializer.swift`.
 ///
 /// Alignment is computed relative to byte 4 (i.e. after the 4-byte CDR
 /// encapsulation header), matching the writer and Foxglove's reader.

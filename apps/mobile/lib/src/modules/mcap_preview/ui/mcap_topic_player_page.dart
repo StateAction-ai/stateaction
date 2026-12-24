@@ -2,12 +2,12 @@ import "dart:math" as math;
 
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
-import "package:stera/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/player/mcap_data_player_view.dart";
-import "package:stera/src/modules/mcap_preview/ui/widgets/player/mcap_visual_player_view.dart";
-import "package:stera/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
-import "package:stera/src/services/mcap_reader/data/models/mcap_records.dart";
-import "package:stera/src/services/mcap_reader/mcap_reader.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/providers/mcap_topic_player_provider.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/player/mcap_data_player_view.dart";
+import "package:stateaction_collector/src/modules/mcap_preview/ui/widgets/player/mcap_visual_player_view.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
+import "package:stateaction_collector/src/services/mcap_reader/data/models/mcap_records.dart";
+import "package:stateaction_collector/src/services/mcap_reader/mcap_reader.dart";
 
 /// Plays one MCAP topic back on its recorded timeline. Landscape-friendly:
 /// image/depth topics get a fullscreen immersive player

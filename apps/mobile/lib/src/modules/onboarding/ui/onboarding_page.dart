@@ -1,10 +1,9 @@
-import "package:stera/src/core/common/utils/extensions.dart";
-import "package:stera/src/core/common/widgets/app_slider_dialog.dart";
-import "package:stera/src/core/constants/app_assets.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/auth/ui/widgets/name_onboarding_modal.dart";
-import "package:stera/src/modules/onboarding/providers/onboarding_provider.dart";
-import "package:stera/src/modules/onboarding/ui/widgets/country_selector_modal.dart";
+import "package:stateaction_collector/src/core/common/utils/extensions.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_slider_dialog.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/auth/ui/widgets/name_onboarding_modal.dart";
+import "package:stateaction_collector/src/modules/onboarding/providers/onboarding_provider.dart";
+import "package:stateaction_collector/src/modules/onboarding/ui/widgets/country_selector_modal.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
 
@@ -51,12 +50,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          image: DecorationImage(
-            image: AssetImage(AppAssets.texture),
-            fit: BoxFit.cover,
-          ),
-        ),
+        color: context.colors.surfacePrimary,
       ),
     );
   }

@@ -13,7 +13,7 @@ void main() {
   testWidgets("native failed auto-stop is visible without a Dart Stop", (
     tester,
   ) async {
-    const channel = MethodChannel("ar_recorder");
+    const channel = MethodChannel("capture_recorder");
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     var autoStopped = false;
@@ -40,7 +40,7 @@ void main() {
           return {"success": true};
       }
     });
-    final provider = ArRecorderProvider(
+    final provider = CaptureRecorderProvider(
       preferences: InMemoryRecorderPreferences(),
       permissions: _GrantedPermissions(),
     );
@@ -69,7 +69,7 @@ void main() {
   testWidgets("failed empty capture clears saved output and recording state", (
     tester,
   ) async {
-    const channel = MethodChannel("ar_recorder");
+    const channel = MethodChannel("capture_recorder");
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -96,7 +96,7 @@ void main() {
           return {"success": true};
       }
     });
-    final provider = ArRecorderProvider(
+    final provider = CaptureRecorderProvider(
       preferences: InMemoryRecorderPreferences(),
       permissions: _GrantedPermissions(),
     );

@@ -1,13 +1,13 @@
 import "dart:io";
-import "package:stera/src/modules/home/data/models/video_metadata.dart";
-import "package:stera/src/services/api/enums/error_type.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
-import "package:stera/src/services/db/upload_db.dart";
-import "package:stera/src/services/content_uri_service/content_uri_service.dart";
-import "package:stera/src/services/video_picker_service/channels/video_metadata_method_channels.dart";
-import "package:stera/src/services/video_picker_service/channels/video_picker_method_channels.dart";
+import "package:stateaction_collector/src/modules/home/data/models/video_metadata.dart";
+import "package:stateaction_collector/src/services/api/enums/error_type.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/db/upload_db.dart";
+import "package:stateaction_collector/src/services/content_uri_service/content_uri_service.dart";
+import "package:stateaction_collector/src/services/video_picker_service/channels/video_metadata_method_channels.dart";
+import "package:stateaction_collector/src/services/video_picker_service/channels/video_picker_method_channels.dart";
 import "package:drift/drift.dart";
 
 class VideoPickerService {

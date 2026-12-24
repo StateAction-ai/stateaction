@@ -1,6 +1,6 @@
 import "dart:io";
-import "package:stera/src/services/app_info/models/device_details.dart";
-import "package:stera/src/services/kv_store/kv_store.dart";
+import "package:stateaction_collector/src/services/app_info/models/device_details.dart";
+import "package:stateaction_collector/src/services/kv_store/kv_store.dart";
 import "package:device_info_plus/device_info_plus.dart";
 import "package:package_info_plus/package_info_plus.dart";
 import "package:uuid/uuid.dart";

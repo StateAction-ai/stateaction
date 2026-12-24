@@ -3,10 +3,10 @@ import "dart:async";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/theme/app_spacing.dart";
-import "package:stera/src/core/theme/app_type.dart";
-import "package:stera/src/core/theme/colors.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/core/theme/app_spacing.dart";
+import "package:stateaction_collector/src/core/theme/app_type.dart";
+import "package:stateaction_collector/src/core/theme/colors.dart";
 
 /// Replaces Flutter's default error box (red in debug, grey in release) when a
 /// widget fails to build.

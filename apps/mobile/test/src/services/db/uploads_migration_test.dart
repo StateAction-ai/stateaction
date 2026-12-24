@@ -3,8 +3,8 @@ import "dart:io";
 import "package:drift/native.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:sqlite3/sqlite3.dart" as sqlite;
-import "package:stera/src/services/db/db.dart";
-import "package:stera/src/services/db/schema/enums/upload_status.dart";
+import "package:stateaction_collector/src/services/db/db.dart";
+import "package:stateaction_collector/src/services/db/schema/enums/upload_status.dart";
 
 /// Regression tests for [AppDatabase]'s `onUpgrade` migration.
 ///
@@ -33,7 +33,7 @@ void main() {
     required List<String> columnDefs,
     required Map<String, Object?> row,
   }) {
-    final file = File("${tempDir.path}/stera.sqlite");
+    final file = File("${tempDir.path}/stateaction.sqlite");
     final raw = sqlite.sqlite3.open(file.path);
     raw.execute("CREATE TABLE uploads (${columnDefs.join(", ")})");
     final cols = row.keys.toList();

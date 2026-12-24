@@ -102,7 +102,7 @@ class RecordingConfig {
   });
 
   /// Serializes the config into the map the native session expects. The keys
-  /// are part of the native contract — see `ArRecorderMethodChannelHandler`.
+  /// are part of the native contract — see `CaptureRecorderMethodChannelHandler`.
   Map<String, dynamic> toMap() {
     if (h264SimulationMode && rgbCodec != RgbVideoCodec.h264) {
       throw ArgumentError("H.264 simulation requires the h264 codec");

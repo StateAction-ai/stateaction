@@ -12,7 +12,7 @@ void main() {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final preferences = InMemoryRecorderPreferences();
-      final manager = ArRecordingConfigManager(
+      final manager = CaptureRecordingConfigManager(
         preferences: preferences,
         rgbCodec: RgbVideoCodec.jpeg,
       );
@@ -43,7 +43,7 @@ void main() {
   });
 
   test("simulation uses a separately declared raster", () {
-    final manager = ArRecordingConfigManager(
+    final manager = CaptureRecordingConfigManager(
       preferences: InMemoryRecorderPreferences(),
       rgbCodec: RgbVideoCodec.h264,
       h264SimulationMode: true,
@@ -61,7 +61,7 @@ void main() {
       throwsArgumentError,
     );
     expect(
-      () => ArRecordingConfigManager(
+      () => CaptureRecordingConfigManager(
         preferences: InMemoryRecorderPreferences(),
         rgbCodec: RgbVideoCodec.jpeg,
         h264SimulationMode: true,
@@ -84,7 +84,7 @@ void main() {
   });
 
   group("platform channel boundary", () {
-    const channel = MethodChannel("ar_recorder");
+    const channel = MethodChannel("capture_recorder");
     final calls = <MethodCall>[];
 
     setUp(() {
@@ -110,8 +110,10 @@ void main() {
           rgbCodec: RgbVideoCodec.h264,
           h264SimulationMode: true,
         );
-        await ArRecorderService.initializeSession(preferences: config.toMap());
-        await ArRecorderService.startRecording(config: config);
+        await CaptureRecorderService.initializeSession(
+          preferences: config.toMap(),
+        );
+        await CaptureRecorderService.startRecording(config: config);
         expect(calls.map((call) => call.method), <String>[
           "initializeSession",
           "startRecording",
@@ -129,16 +131,16 @@ void main() {
       () async {
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         expect(
-          ArRecorderService.startRecording(
+          CaptureRecorderService.startRecording(
             config: const RecordingConfig(rgbCodec: RgbVideoCodec.h264),
           ),
-          throwsA(isA<ArRecorderServiceException>()),
+          throwsA(isA<CaptureRecorderServiceException>()),
         );
         expect(
-          ArRecorderService.initializeSession(
+          CaptureRecorderService.initializeSession(
             preferences: <String, dynamic>{"rgbCodec": "h264"},
           ),
-          throwsA(isA<ArRecorderServiceException>()),
+          throwsA(isA<CaptureRecorderServiceException>()),
         );
         expect(calls, isEmpty);
       },

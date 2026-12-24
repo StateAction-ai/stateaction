@@ -3,9 +3,9 @@ import "dart:io";
 
 import "package:flutter_test/flutter_test.dart";
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.dart";
-import "package:stera/src/core/contracts/published_contracts.g.dart";
-import "package:stera/src/modules/auth/session/server_identity.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.dart";
+import "package:stateaction_collector/src/core/contracts/published_contracts.g.dart";
+import "package:stateaction_collector/src/modules/auth/session/server_identity.dart";
 
 const _api = "../../packages/contracts/api";
 const _fixtures = "../../packages/contracts/conformance/fixtures/contracts";

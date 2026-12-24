@@ -1,6 +1,6 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:stateaction_contracts/stateaction_contracts.dart";
-import "package:stera/src/modules/auth/session/server_identity.dart";
+import "package:stateaction_collector/src/modules/auth/session/server_identity.dart";
 
 Me _me() => Me(
   requestId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",

@@ -1,6 +1,6 @@
 import "dart:convert";
 
-import "package:stera/src/modules/uploaded_videos/data/uploaded_videos_status.dart";
+import "package:stateaction_collector/src/modules/uploaded_videos/data/uploaded_videos_status.dart";
 
 /// Backend may return [metadata] values as JSON strings (everything stringified
 /// for validation). Coerce for safe reads in [VideoMetadata.fromMap].

@@ -70,3 +70,13 @@ enum IosBackgroundUploaderMethod {
 
   static PlatformChannels get channel => PlatformChannels.iosBackgroundUploader;
 }
+
+enum LocalRecordingPlaybackMethod {
+  start("start"),
+  append("append"),
+  finish("finish"),
+  discard("discard");
+
+  const LocalRecordingPlaybackMethod(this.methodName);
+  final String methodName;
+}

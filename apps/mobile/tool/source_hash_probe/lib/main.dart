@@ -1,6 +1,6 @@
 // Headless probe: the REAL Dart backend (`AndroidChannelHashBackend`) talks over
 // the real `ai.stateaction/source_hash` MethodChannel to the registered
-// `SteraRecorderPlugin` -> `SourceHashMethodChannelHandler` -> Kotlin
+// `CaptureRecorderPlugin` -> `SourceHashMethodChannelHandler` -> Kotlin
 // `ConfinedFdHasher`/`AndroidFdOps` (android.system.Os). Nothing is mocked.
 //
 // Run via `scripts/source_hash_probe.sh` (emulator only). Results go to logcat
@@ -17,12 +17,12 @@ import "package:crypto/crypto.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter/services.dart";
 
-import "package:stera/src/modules/source_integrity/android_channel_hash_backend.dart";
-import "package:stera/src/modules/source_integrity/file_identity.dart";
-import "package:stera/src/modules/source_integrity/closed_source_ack.dart";
-import "package:stera/src/modules/source_integrity/session_path.dart";
-import "package:stera/src/modules/source_integrity/source_limits.dart";
-import "package:stera/src/modules/source_integrity/stable_hasher.dart";
+import "package:stateaction_collector/src/modules/source_integrity/android_channel_hash_backend.dart";
+import "package:stateaction_collector/src/modules/source_integrity/file_identity.dart";
+import "package:stateaction_collector/src/modules/source_integrity/closed_source_ack.dart";
+import "package:stateaction_collector/src/modules/source_integrity/session_path.dart";
+import "package:stateaction_collector/src/modules/source_integrity/source_limits.dart";
+import "package:stateaction_collector/src/modules/source_integrity/stable_hasher.dart";
 
 const _channel = MethodChannel(AndroidChannelHashBackend.channelName);
 final _results = <Map<String, Object?>>[];

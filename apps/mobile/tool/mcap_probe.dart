@@ -3,8 +3,8 @@
 
 // ignore_for_file: avoid_print
 
-import "package:stera/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
-import "package:stera/src/services/mcap_reader/mcap_reader.dart";
+import "package:stateaction_collector/src/services/mcap_reader/cdr/ros2_message_decoder.dart";
+import "package:stateaction_collector/src/services/mcap_reader/mcap_reader.dart";
 
 Future<void> main(List<String> args) async {
   final reader = await McapReader.open(args.first);

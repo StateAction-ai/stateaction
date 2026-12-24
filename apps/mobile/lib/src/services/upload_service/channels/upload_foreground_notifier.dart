@@ -1,5 +1,5 @@
 import "package:flutter/foundation.dart";
-import "package:stera/src/services/foreground_notification_service/foreground_notification_service.dart";
+import "package:stateaction_collector/src/services/foreground_notification_service/foreground_notification_service.dart";
 
 /// Upload-specific layer over [ForegroundNotificationService]: owns the upload
 /// notification channel, its fixed notification id, and the pause/resume/cancel

@@ -1,12 +1,12 @@
 import "dart:developer";
 
 import "package:provider/provider.dart";
-import "package:stera/src/core/common/widgets/app_toast.dart";
-import "package:stera/src/core/config/app_config.dart";
-import "package:stera/src/core/router/app_router.dart";
-import "package:stera/src/modules/auth/providers/auth_provider.dart";
-import "package:stera/src/modules/auth/session/auth_services.dart";
-import "package:stera/src/services/api/models/api_failure.dart";
+import "package:stateaction_collector/src/core/common/widgets/app_toast.dart";
+import "package:stateaction_collector/src/core/config/app_config.dart";
+import "package:stateaction_collector/src/core/router/app_router.dart";
+import "package:stateaction_collector/src/modules/auth/providers/auth_provider.dart";
+import "package:stateaction_collector/src/modules/auth/session/auth_services.dart";
+import "package:stateaction_collector/src/services/api/models/api_failure.dart";
 
 /// Cookie bridge between the origin-bound Better Auth [SessionCookieJar] and
 /// the [Api] client. The session cookie is the only human credential: there
