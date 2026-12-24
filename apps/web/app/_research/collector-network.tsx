@@ -9,7 +9,7 @@ import {
 import styles from "./research.module.css";
 
 const joinCollectorHref =
-  "mailto:contact@stateaction.ai?subject=Join%20the%20StateAction%20collector%20network&body=Location%20%2F%20time%20zone%3A%0A%0AAndroid%20phone%20model%3A%0A%0ATask%20specialties%20(electronics%20repair%2C%20hardware%20or%20furniture%20assembly%2C%20mechanical%20maintenance%2C%20lab%20benchwork%2C%20wiring%2Fkitting%2C%20etc.)%3A%0A%0AAvailability%20per%20week%3A%0A";
+  "mailto:hello@stateaction.ai?subject=Join%20the%20StateAction%20collector%20network&body=Location%20%2F%20time%20zone%3A%0A%0AAndroid%20phone%20model%3A%0A%0ATask%20specialties%20(electronics%20repair%2C%20hardware%20or%20furniture%20assembly%2C%20mechanical%20maintenance%2C%20lab%20benchwork%2C%20wiring%2Fkitting%2C%20etc.)%3A%0A%0AAvailability%20per%20week%3A%0A";
 
 const STEPS = [
   {

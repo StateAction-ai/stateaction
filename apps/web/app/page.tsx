@@ -14,7 +14,7 @@ export const metadata = {
 };
 
 const repository = "https://github.com/StateAction-ai/stateaction";
-const contact = "mailto:contact@stateaction.ai";
+const contact = "mailto:hello@stateaction.ai";
 const setup = `${contact}?subject=StateAction%20stack%20setup&body=Lab%20and%20project%3A%0A%0AWhat%20we%20want%20to%20record%3A%0A%0AWhat%20we%20want%20to%20customize%3A%0A`;
 const sample = `${contact}?subject=Free%20egocentric%20sample%20collection&body=Lab%20and%20project%3A%0A%0ATask%20and%20environment%3A%0A%0AOutputs%20needed%3A%0A%0AExpected%20volume%20if%20the%20sample%20fits%3A%0A`;
 
@@ -138,7 +138,7 @@ export default function HomePage() {
             <BrandMark onDark />
             StateAction.ai
           </Link>
-          <a href={contact}>contact@stateaction.ai</a>
+          <a href={contact}>hello@stateaction.ai</a>
         </div>
       </footer>
     </div>

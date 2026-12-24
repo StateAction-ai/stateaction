@@ -153,7 +153,7 @@ Current state read via the API: private, squash merge only, delete-branch-on-mer
 ## 7. Owner decisions (2026-11-23)
 
 1. License: Apache-2.0, final.
-2. Security and conduct contact: `contact@stateaction.ai` (applied in `SECURITY.md` and `CODE_OF_CONDUCT.md`).
+2. The current security and conduct contact is `hello@stateaction.ai` (updated 2026-12-23 in `SECURITY.md` and `CODE_OF_CONDUCT.md`).
 3. History: publish as is. The owner accepted that the personal author email (92 commits) becomes public, after being told that an in-place rewrite cannot clear GitHub's hidden `refs/pull/*`. No rewrite is performed. The dry run and runbook below stay as documentation, and a pre-rewrite backup mirror exists outside the repository.
 4. Section 3 content: publish as is, no redaction.
 5. `stera-sdk` submodule stays (used by `scripts/process_capture.py` and two local-ci stages) and stays in NOTICE. NOTICE holder: `StateAction.ai`.
