@@ -6,7 +6,7 @@ Do not open a public issue for a security problem.
 
 Use GitHub private vulnerability reporting: the repository's **Security** tab,
 then **Report a vulnerability**. If that is unavailable, write to
-contact@stateaction.ai with a description, affected commit or version
+hello@stateaction.ai with a description, affected commit or version
 and reproduction steps.
 
 We acknowledge reports within 5 working days and aim to fix confirmed issues

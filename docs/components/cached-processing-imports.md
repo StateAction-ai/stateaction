@@ -32,10 +32,10 @@ Pass more bundle paths to load more recordings. The command reports the local or
 
 ## Publish to hosted staff
 
-Use the approved hosted window, the documented [Render database access procedure](render-deployment.md), and the production bucket credential. Keep `CACHED_IMPORT_OWNER_DATABASE_URL` in the importing process environment only. An enabled staff email identifies the operator. Supply `--approve-for-data` to approve the imported clips for the staff research dataset.
+Use the approved hosted window, the documented [Render database access procedure](render-deployment.md), and the production bucket credential. Keep `CACHED_IMPORT_OWNER_DATABASE_URL` in the importing process environment only. Set `STAFF_EMAIL` to the email address of your enabled StateAction staff account. Supply `--approve-for-data` to approve the imported clips for the staff research dataset.
 
 ```sh
-agent-resource run -- pnpm --filter @stateaction/server cached-import publish PATH_TO_BUNDLE contact@stateaction.ai --hosted --approve-for-data
+agent-resource run -- pnpm --filter @stateaction/server cached-import publish PATH_TO_BUNDLE "$STAFF_EMAIL" --hosted --approve-for-data
 ```
 
 Hosted import is limited to the approved public IndEgo data. Its license is CC BY 4.0. HomER and its derived results stay on the local fixture stack. Restore the previous database allowlist and verify the read-back after publishing. [IndEgo dataset and attribution](https://huggingface.co/datasets/FraunhoferIPK/IndEgo)

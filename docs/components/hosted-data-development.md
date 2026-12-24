@@ -4,12 +4,12 @@
 
 ## One-time operator setup
 
-Apply the [cached import migration and release](cached-processing-imports.md) first. Use an authorized hosted window for Postgres setup. The database command creates the dedicated login `stateaction_dev_reader` and verifies its grants, INSERT refusal and the read-only session's refusal to create large objects. It writes `~/.config/stateaction/hosted-dev-db.env` with mode 0600. Skip this command if the verified role and file already exist.
+Apply the [cached import migration and release](cached-processing-imports.md) first. Use an authorized hosted window for Postgres setup. The database command creates the dedicated login `stateaction_dev_reader` and verifies its grants, INSERT refusal and the read-only session's refusal to create large objects. It writes `~/.config/stateaction/hosted-dev-db.env` with mode 0600. Set `STAFF_EMAIL` to the email address of your enabled StateAction staff account. Skip this command if the verified role and file already exist.
 
 ```sh
 agent-resource run -- python3 scripts/platform/render_db_session.py \
   --owner-env CACHED_IMPORT_OWNER_DATABASE_URL -- \
-  node scripts/platform/provision-hosted-reader.mjs contact@stateaction.ai
+  node scripts/platform/provision-hosted-reader.mjs "$STAFF_EMAIL"
 ```
 
 In Cloudflare R2, create an account token named `stateaction-hosted-dev-reader` with Object Read only on `stateaction-prod`. Save the dashboard's S3 endpoint, Access Key ID and Secret Access Key in `~/.config/stateaction/r2-prod-read.env` with mode 0600. Use the format below with your settings. [Cloudflare R2 authentication](https://developers.cloudflare.com/r2/api/tokens/)
